@@ -1,14 +1,22 @@
-__pycache__/
+﻿__pycache__/
 *.py[cod]
 *.log
-
-# 运行期垃圾
-*.bak*
-runs.jsonl
-_ref_pov.json
-_req_style.json
-_core/data/out/
-
-# 别人机器上的东西
 .DS_Store
 Thumbs.db
+
+# 本机个人数据，不进仓库（新装后点一次「扫描」自动重建）
+_core/data/items.json
+_core/data/items.backup.*.json
+_core/data/auto_accel.json
+_core/data/auto_accel.backup.*.json
+_core/data/selected.json
+_core/data/selected_prompt.json
+_core/data/forge.json
+_core/data/removed.json
+_core/data/runs.jsonl
+_core/data/_ref_pov.json
+_core/data/_req_style.json
+_core/data/thumbs/
+_core/data/out/
+_core/data/*.bak*
+_core/data/*.backup.*
