@@ -1,0 +1,132 @@
+{
+ "presets": [
+  {
+   "id": "pmwz7zg1t",
+   "name": "画风4",
+   "updated": "2026-11-27T16:52:52.096Z",
+   "chain": [
+    {
+     "loader": "D_Lora\\kieed_moss_friend-000020.safetensors",
+     "weight": 0.75
+    },
+    {
+     "loader": "scan_Lora\\amionstyle-MOSS.safetensors",
+     "weight": 0.55
+    },
+    {
+     "loader": "D_Lora\\SKP_D_v2\\SKP_D_v2.safetensors",
+     "weight": 0.4
+    },
+    {
+     "loader": "D_Lora\\moss鬼针草YPuddin-Chenbin-Moss_Image-v1.safetensors",
+     "weight": 0.3
+    },
+    {
+     "loader": "scan_Lora\\moss-masterpieces-moss-timestep.safetensors",
+     "weight": 0.25
+    }
+   ],
+   "thumb_v": 1795798379164
+  },
+  {
+   "id": "pmwyvcqwx",
+   "name": "画风3",
+   "updated": "2026-11-27T10:59:17.696Z",
+   "chain": [
+    {
+     "loader": "D_Lora\\moss鬼针草YPuddin-Chenbin-Moss_Image-v1.safetensors",
+     "weight": 0.55
+    },
+    {
+     "loader": "scan_Lora\\Moss-画风-nai 其五\\Moss-画风-nai 其五.safetensors",
+     "weight": 0.4
+    },
+    {
+     "loader": "scan_Lora\\amionstyle-MOSS.safetensors",
+     "weight": 0.3
+    },
+    {
+     "loader": "D_Lora\\moss真实细节二次元rda moss1.0.safetensors",
+     "weight": 0.2
+    },
+    {
+     "loader": "scan_Lora\\moss-masterpieces-moss-timestep.safetensors",
+     "weight": 0.2
+    }
+   ],
+   "thumb_v": 1795777172114
+  },
+  {
+   "id": "pmwvza5fr",
+   "name": "画风2",
+   "updated": "2026-11-25T10:25:56.487Z",
+   "chain": [
+    {
+     "loader": "D_Lora\\moss25d-test1.flash.safetensors",
+     "weight": 0.75
+    },
+    {
+     "loader": "scan_Lora\\Moss-画风-高光湿润渲染 nai5其九 V2\\Moss-画风-高光湿润渲染 nai5其九 V2.safetensors",
+     "weight": 0.5
+    },
+    {
+     "loader": "D_Lora\\moss鬼针草YPuddin-Chenbin-Moss_Image-v1.safetensors",
+     "weight": 0.35
+    },
+    {
+     "loader": "D_Lora\\moss真实细节二次元rda moss1.0.safetensors",
+     "weight": 0.3
+    },
+    {
+     "loader": "D_Lora\\moss最终幻想nai3_v1_step2000_(2).safetensors",
+     "weight": 0.3
+    },
+    {
+     "loader": "D_Lora\\moss少把盐nai2_v1_step2000.safetensors",
+     "weight": 0.2
+    },
+    {
+     "loader": "D_Lora\\moss格拉达斯gladas-style-moss_v1b.safetensors",
+     "weight": 0.15
+    }
+   ],
+   "thumb_v": 1795620724922
+  },
+  {
+   "id": "pmwux1h8w",
+   "name": "画风1",
+   "updated": "2026-11-24T16:35:26.480Z",
+   "chain": [
+    {
+     "loader": "D_Lora\\moss鬼针草YPuddin-Chenbin-Moss_Image-v1.safetensors",
+     "weight": 0.5
+    },
+    {
+     "loader": "D_Lora\\moss25d-test1.flash.safetensors",
+     "weight": 0.2
+    },
+    {
+     "loader": "D_Lora\\moss最终幻想nai3_v1_step2000_(2).safetensors",
+     "weight": 0.3
+    },
+    {
+     "loader": "D_Lora\\moss格拉达斯gladas-style-moss_v1b.safetensors",
+     "weight": 0.8
+    },
+    {
+     "loader": "D_Lora\\moss少把盐nai2_v1_step2000.safetensors",
+     "weight": 0.2
+    },
+    {
+     "loader": "D_Lora\\moss真实细节二次元rda moss1.0.safetensors",
+     "weight": 0.3
+    },
+    {
+     "loader": "D_Lora\\moss油画湿润厚涂二次元Nai5其三.safetensors",
+     "weight": 0.4
+    }
+   ],
+   "thumb_v": 1795621073906
+  }
+ ]
+}

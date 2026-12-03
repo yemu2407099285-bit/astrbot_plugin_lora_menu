@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.log
+
+# 运行期垃圾
+*.bak*
+runs.jsonl
+_ref_pov.json
+_req_style.json
+_core/data/out/
+
+# 别人机器上的东西
+.DS_Store
+Thumbs.db

@@ -1,0 +1,2767 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>绘图终端</title>
+<style>
+  :root{
+    --bg:#12151c; --panel:#1a1f2a; --panel2:#222937; --line:#2e3646;
+    --txt:#e6eaf2; --dim:#8b95a8; --acc:#5aa9ff; --ok:#3ecf8e; --warn:#ffb454;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  header{position:sticky;top:0;z-index:10;background:rgba(18,21,28,.94);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:12px 20px}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  h1{font-size:16px;margin:0 16px 0 0;font-weight:600;letter-spacing:.5px}
+  input[type=search]{flex:1;min-width:200px;background:var(--panel);border:1px solid var(--line);
+    color:var(--txt);padding:8px 12px;border-radius:8px;font-size:14px;outline:none}
+  input[type=search]:focus{border-color:var(--acc)}
+  button{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    padding:8px 16px;border-radius:8px;cursor:pointer;font-size:13px;transition:.15s}
+  button:hover{border-color:var(--acc);color:var(--acc)}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#08111e;font-weight:600}
+  button.primary:hover{filter:brightness(1.12);color:#08111e}
+  .count{color:var(--dim);font-size:13px}
+
+  main{display:grid;grid-template-columns:1fr 380px;gap:0;height:calc(100vh - 61px)}
+  .left{overflow-y:auto;padding:16px 20px 60px}
+  .right{border-left:1px solid var(--line);background:var(--panel);display:flex;
+    flex-direction:column;overflow:hidden}
+
+  .cats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .chip{padding:5px 12px;border-radius:20px;background:var(--panel);border:1px solid var(--line);
+    font-size:12px;color:var(--dim);cursor:pointer;user-select:none}
+  .chip.on{background:var(--acc);border-color:var(--acc);color:#08111e;font-weight:600}
+  .chip.sel{border-color:#3f6a52;color:#9fe0b8}
+  .chip.sel.on{background:#2c7a52;border-color:#2c7a52;color:#eafff2}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .card{display:flex;gap:10px;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:10px;cursor:pointer;transition:.12s;position:relative}
+  .card:hover{border-color:#3d4a60;background:var(--panel2)}
+  .card.on{border-color:var(--acc);background:#182335}
+  .card .th{width:64px;height:64px;flex:none;border-radius:8px;overflow:hidden;
+    background:var(--panel2);display:flex;align-items:center;justify-content:center;
+    color:#3a4356;font-size:11px}
+  .card .th img{width:100%;height:100%;object-fit:cover;display:block}
+  .card .th{position:relative}
+  .card .up{position:absolute;left:2px;bottom:2px;width:22px;height:22px;border-radius:6px;
+    border:1px solid var(--line);background:rgba(8,17,30,.8);color:var(--dim);
+    font-size:12px;line-height:1;cursor:pointer;padding:0;opacity:.45;transition:.12s}
+  .card:hover .up{opacity:1}
+  .card .up:hover{color:#cfe3ff;border-color:#4a5a76}
+  .card .del{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:6px;
+    border:1px solid var(--line);background:rgba(8,17,30,.8);color:var(--dim);
+    font-size:13px;line-height:1;cursor:pointer;padding:0;opacity:.4;transition:.12s}
+  .card:hover .del{opacity:1}
+  .card .del:hover{color:#ff9c9c;border-color:#6a3232}
+  .card .del.arm{opacity:1;background:#5a2b2b;color:#ffe2e2;border-color:#8a3a3a}
+  .rmopt{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);
+    padding:0 14px 8px;cursor:pointer;user-select:none}
+  .rmopt code{font-size:11px;color:#9fb4d4}
+  .rmbox{padding:0 14px 10px}
+  .rmhead{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim);cursor:pointer;
+    user-select:none;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+  .rmhead:hover{border-color:#3a4a63}
+  .rmhead b{color:#ffb27a;font-weight:600}
+  .rmtog{margin-left:auto;color:var(--acc)}
+  .rmlist{margin-top:8px;max-height:240px;overflow:auto;border:1px solid var(--line);
+    border-radius:8px;background:var(--bg)}
+  .rmrow{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);
+    font-size:12px}
+  .rmrow:last-child{border-bottom:none}
+  .rmrow .sn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rmrow .st{font-size:10px;padding:1px 6px;border-radius:6px;border:1px solid var(--line);color:var(--dim);flex:none}
+  .rmrow .st.back{color:#8fd6a0;border-color:#2f5a3c}
+  .rmrow .st.trash{color:#ffcf7a;border-color:#5a4a2b}
+  .rmrow .st.gone{color:#ff9c9c;border-color:#6a3232}
+  .rmrow button{padding:3px 9px;font-size:11px;flex:none}
+  .rmfoot{display:flex;gap:8px;padding:8px 10px;border-top:1px solid var(--line)}
+  .rmfoot button{padding:5px 12px;font-size:11px}
+  .rmempty{padding:14px;text-align:center;color:var(--dim);font-size:12px}
+  .card .bd{min-width:0;flex:1}
+  .card .nm{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;margin-bottom:2px;padding-right:18px}
+  .card .ct{font-size:11px;color:var(--acc);margin-bottom:3px}
+  .card .ds{font-size:12px;color:var(--dim);line-height:1.42;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .card .ck{position:absolute;top:8px;right:8px;width:18px;height:18px;border-radius:50%;
+    border:1.5px solid var(--line);background:var(--bg)}
+  .card.on .ck{background:var(--acc);border-color:var(--acc)}
+  .card.on .ck::after{content:"";position:absolute;left:5px;top:2px;width:5px;height:9px;
+    border:2px solid #08111e;border-top:0;border-left:0;transform:rotate(42deg)}
+
+  .rhead{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;
+    align-items:center;justify-content:space-between}
+  .rhead b{font-size:14px}
+  .rlist{flex:1;overflow-y:auto;padding:10px 12px}
+  .ritem{background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+    padding:9px 10px;margin-bottom:8px;cursor:grab}
+  .ritem.drag{opacity:.35}
+  .ritem.over{border-color:var(--acc);border-top:2px solid var(--acc)}
+  .ritem .r1{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+  .ritem .idx{width:18px;height:18px;flex:none;border-radius:5px;background:#2c3547;color:var(--dim);font-size:11px;display:flex;
+    align-items:center;justify-content:center}
+  .ritem .rn{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ritem .rm{background:none;border:0;color:#6b7688;cursor:pointer;
+    font-size:15px;padding:0 2px;line-height:1}
+  .ritem .rm:hover{color:#ff6b6b}
+  .ritem .r2{display:flex;gap:8px;align-items:center}
+  .ritem input[type=range]{flex:1;accent-color:var(--acc);height:4px}
+  .ritem .wv{width:38px;text-align:right;font-size:12px;color:var(--acc);
+    font-variant-numeric:tabular-nums}
+  .ritem .rwrap{display:flex;gap:9px;align-items:center}
+  .ritem .rbody{flex:1;min-width:0}
+  .ritem .rth{width:38px;height:38px;flex:none;border-radius:6px;object-fit:cover;
+    border:1px solid var(--line);background:#1a2230;display:block}
+  .ritem .rth.no{display:flex;align-items:center;justify-content:center;
+    font-size:9px;color:#4d5769;line-height:1}
+  .empty{color:var(--dim);font-size:13px;text-align:center;padding:30px 10px;line-height:1.8}
+  .raccel{border-top:1px solid var(--line);padding:10px 12px;max-height:150px;overflow-y:auto}
+  .raccel .ah{font-size:12px;color:var(--dim);margin-bottom:6px;display:flex;
+    justify-content:space-between;align-items:center}
+  .raccel .ah b{color:var(--warn);font-weight:600}
+  .raccel .ai{font-size:11px;color:#6b7688;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;line-height:1.7}
+  .rfoot{padding:10px 12px;border-top:1px solid var(--line);display:flex;gap:8px}
+  .rfoot button{flex:1}
+  .scan{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+  .scan input{flex:1;min-width:140px;background:var(--bg);border:1px solid var(--line);
+    color:var(--txt);padding:7px 10px;border-radius:7px;font-size:12px;outline:none}
+  .scan input:focus{border-color:var(--acc)}
+  .scan button{padding:7px 12px;font-size:12px}
+  .preset{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .preset .prow{display:flex;gap:8px}
+  .preset input,.preset select{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);
+    color:var(--txt);border-radius:6px;padding:6px 8px;font-size:12px;outline:none}
+  .preset input:focus,.preset select:focus{border-color:var(--acc)}
+  .preset button{padding:6px 10px;font-size:12px;white-space:nowrap}
+  .preset button.danger{color:#ff8f8f;border-color:#5a2b2b}
+  .preset button.danger.arm{background:#5a2b2b;color:#ffe2e2;border-color:#8a3a3a}
+  /* 没有清单了：只有上面那个下拉，选中谁下面直接出谁的预览图，上面不写预设名 */
+  .pgal{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+  .pgal:empty{display:none;border-top:0;margin:0;padding:0}
+  .pthumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:0}
+  .pthumbs .ph{position:relative;width:66px;height:66px;flex:none;border-radius:6px;
+    overflow:hidden;border:1px solid var(--line);background:#1a2230}
+  .pthumbs .ph img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+  .pthumbs .ph .x{position:absolute;top:0;right:0;width:18px;height:18px;line-height:1;
+    border:0;border-radius:0 0 0 6px;background:rgba(10,14,20,.72);color:#ff9a9a;
+    font-size:12px;cursor:pointer;padding:0}
+  .pthumbs .padd{width:66px;height:66px;flex:none;border-radius:6px;border:1px dashed #3a465c;
+    background:#141c28;color:#6f7d92;font-size:11px;display:flex;align-items:center;
+    justify-content:center;cursor:pointer}
+  .pthumbs .padd:hover{border-color:#4a80b8;color:#9cc6f0}
+  .pthumbs .pnone{font-size:11px;color:var(--dim);padding:4px 2px}
+  .pempty{font-size:11px;color:var(--dim);padding:4px 2px}
+  /* 看大图 */
+  #lb{position:fixed;inset:0;z-index:80;background:rgba(6,10,16,.93);display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px}
+  #lb[hidden]{display:none}
+  #lb img{max-width:92vw;max-height:80vh;object-fit:contain;border-radius:8px;
+    box-shadow:0 12px 40px rgba(0,0,0,.6)}
+  #lb .lbinfo{font-size:12px;color:#8fa2bb}
+  #lb .lbclose{position:absolute;top:14px;right:18px;width:34px;height:34px;border-radius:50%;
+    border:1px solid #37445a;background:#121a26;color:#c9d6e8;font-size:18px;cursor:pointer}
+  #lb .lbprev,#lb .lbnext{position:absolute;top:50%;transform:translateY(-50%);width:44px;
+    height:64px;border-radius:8px;border:1px solid #37445a;background:#121a26;color:#c9d6e8;
+    font-size:20px;cursor:pointer}
+  #lb .lbprev{left:16px}
+  #lb .lbnext{right:16px}
+  .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);
+    background:var(--ok);color:#04220f;padding:9px 20px;border-radius:20px;font-size:13px;
+    font-weight:600;opacity:0;transition:.25s;pointer-events:none;z-index:99}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .toast.err{background:#ff6b6b;color:#2a0505}
+  @media(max-width:900px){
+    main{grid-template-columns:1fr;height:auto}
+    .right{border-left:0;border-top:1px solid var(--line);height:auto;max-height:60vh}
+    .left{height:auto}
+    #ppage{grid-template-columns:1fr}
+    #ppage .pside{max-height:36vh;border-right:0;border-bottom:1px solid var(--line)}
+  }
+.hidden{display:none !important}
+  .gwrap{display:flex;flex-direction:column;gap:8px;padding:14px;max-width:720px}
+  .glab{font-size:12px;color:var(--dim)}
+  .gwrap textarea{width:100%;min-height:96px;resize:vertical;background:#0d1624;border:1px solid var(--line);border-radius:8px;color:var(--fg);padding:8px 10px;font:inherit;font-size:13px}
+  .grow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+  .grow input[type=number]{width:76px;background:#0d1624;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:4px 6px;font:inherit}
+  .grow input[type=text]{width:110px;background:#0d1624;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:4px 6px;font:inherit}
+  #gseed{width:132px}
+  .grow select{max-width:340px;background:#0d1624;border:1px solid var(--line);border-radius:6px;color:var(--fg);padding:4px 6px;font:inherit;font-size:12px}
+  .gout{display:flex;flex-wrap:wrap;gap:10px;padding:12px;align-content:flex-start}
+  .gout img{max-width:100%;border-radius:10px;border:1px solid var(--line)}
+  .gout .gph{font-size:12px;color:var(--dim)}
+  .tabs{display:flex;gap:6px}
+  .tabs button{padding:6px 14px;border-radius:8px}
+  .tabs button.on{background:var(--acc);border-color:var(--acc);color:#08111e;font-weight:600}
+  .pzh{margin:0 0 12px;padding:10px 12px;background:rgba(90,160,255,.10);border-left:3px solid #5aa0ff;border-radius:7px;font-size:13.5px;line-height:1.75;color:#dfe9ff}
+  .pzh.none{color:#6b7488;background:rgba(255,255,255,.03);border-left-color:#454b5c;font-size:12.5px}
+  .pzh.auto{background:rgba(224,162,74,.10);border-left-color:#e0a24a}
+  .pzh.auto b{color:#e0a24a;font-weight:600;margin-right:6px}
+  /* 提示词库：分类改左侧竖列，3717 个全在里面 */
+  #ppage{grid-template-columns:212px minmax(0,1fr) 380px}
+  #ppage .pside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;overflow:hidden}
+  #ppage .pside-h{padding:13px 14px 9px;font-size:11.5px;color:var(--dim);letter-spacing:.6px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);flex:none}
+  #ppage .pside-h b{font-weight:600;color:#aab4c8}
+  #ppage #pazcatsel{flex:1;min-width:0;text-align:right;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #ppage .pcq{margin:10px 12px 4px;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--txt);font:inherit;font-size:12.5px;outline:none;flex:none}
+  #ppage .pcq:focus{border-color:var(--acc)}
+  #ppage .pcat-nav{flex:1;overflow-y:auto;padding:8px 8px 18px}
+  #ppage .pcat{position:relative;display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;padding:7px 10px;margin:0 0 2px;border-radius:7px;background:none;border:1px solid transparent;color:#c8d0e0;font:inherit;font-size:12.5px;cursor:pointer;overflow:hidden;transition:.12s}
+  #ppage .pcat>i{position:absolute;left:0;top:3px;bottom:3px;border-radius:6px;background:linear-gradient(90deg,rgba(90,169,255,.34),rgba(90,169,255,.07));pointer-events:none;display:block}
+  #ppage .pcat .nm{position:relative;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #ppage .pcat .ct{position:relative;flex:none;font-size:11px;color:#6f7a90;font-variant-numeric:tabular-nums}
+  #ppage .pcat:hover{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.06)}
+  #ppage .pcat.on{background:rgba(90,169,255,.16);border-color:rgba(90,169,255,.42);box-shadow:inset 2px 0 0 var(--acc);color:#fff;font-weight:600}
+  #ppage .pcat.on .nm{color:#d6e6ff}
+  #ppage .pcat.on>i{background:rgba(90,169,255,.30)}
+  #ppage .pcats-none{padding:12px 6px;font-size:12px;color:#6b7488;line-height:1.6}
+  .pbar{display:flex;gap:10px;align-items:center;margin:0 0 10px}
+  .pstat{font-size:12.5px;color:#8a93a8}
+  .pen{font-size:12.5px;line-height:1.68;color:#9aa3b5;white-space:pre-wrap;word-break:break-word}
+  .pairs{display:flex;flex-direction:column}
+  .pr{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.035);font-size:12.5px;line-height:1.6}
+  .pr:hover{background:rgba(255,255,255,.035)}
+  .pe{color:#98a1b3;word-break:break-word;font-family:ui-monospace,Consolas,monospace}
+  .pz{color:#e2ecff;word-break:break-word}
+  .pz.miss{color:#5c6376;font-style:italic}
+  .pmiss{font-size:11px;color:#7b8395;margin-left:2px}
+  .pzhnote{font-size:11.5px;color:#7b8395;margin-bottom:10px;letter-spacing:.3px}
+  .pzhnote.good{color:#6fbf94}
+  .pzhnote.warn{color:#c9a26a}
+  .pzhbig{font-size:15px;line-height:1.95;color:#e8eeff;letter-spacing:.2px;white-space:pre-wrap}
+  .pentsrc{}
+  .pensrc{margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,.07);font-size:12px;line-height:1.75;color:#8b94a8;font-family:ui-monospace,Consolas,monospace;word-break:break-word}
+  .penterm{margin-top:11px;font-size:11.5px;color:#6f7a92;line-height:1.7}
+  .pval{flex:1;overflow:auto;margin:10px 12px;padding:12px;background:var(--panel2);
+    border:1px solid var(--line);border-radius:9px;font-size:12.5px;line-height:1.68;
+    white-space:pre-wrap;word-break:break-word}
+  .pfoot{padding:10px 12px;border-top:1px solid var(--line);display:flex;gap:8px}
+  .pfoot button{flex:1}
+  /* ── 分类页 ── */
+  .kbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .khint{font-size:11.5px;color:#6b7488}
+  .klist{display:flex;flex-direction:column;gap:6px}
+  .krow{display:flex;gap:10px;align-items:center;background:var(--panel);
+    border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+  .krow:hover{border-color:#3d4a60;background:var(--panel2)}
+  .krow.on{border-color:var(--acc);background:#182335}
+  .krow .kck{width:15px;height:15px;accent-color:var(--acc);flex:none;cursor:pointer}
+  .krow .kthumb{width:38px;height:38px;flex:none;border-radius:6px;overflow:hidden;
+    background:var(--panel2);display:flex;align-items:center;justify-content:center;
+    color:#3a4356;font-size:10px}
+  .krow .kthumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .krow .kmain{flex:1;min-width:0}
+  .krow .kname{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .krow .ksub{font-size:11px;color:#6f7a90;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .krow select{flex:none;width:168px;background:var(--bg);border:1px solid var(--line);
+    color:var(--txt);padding:6px 8px;border-radius:7px;font-size:12px;outline:none;cursor:pointer}
+  .krow select:focus{border-color:var(--acc)}
+  .kbulk{position:sticky;bottom:0;margin-top:12px;display:flex;gap:8px;align-items:center;
+    background:var(--panel2);border:1px solid var(--acc);border-radius:9px;padding:9px 12px;
+    flex-wrap:wrap;font-size:12.5px}
+  .kbulk select{background:var(--bg);border:1px solid var(--line);color:var(--txt);
+    padding:6px 8px;border-radius:7px;font-size:12px;outline:none}
+  .kbulk b{color:var(--acc)}
+  .kman{flex:1;overflow-y:auto;padding:10px 12px}
+  .kmrow{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+  .kmrow input{flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);
+    color:var(--txt);padding:6px 9px;border-radius:7px;font-size:12.5px;outline:none}
+  .kmrow input:focus{border-color:var(--acc)}
+  .kmrow .kn{flex:none;width:28px;text-align:right;font-size:11.5px;color:#6f7a90}
+  .kmrow .kx{flex:none;background:none;border:0;color:#6b7688;cursor:pointer;font-size:15px;
+    padding:0 3px;line-height:1;border-radius:5px}
+  .kmrow .kx:hover{color:#ff6b6b}
+  .kmrow .kx.arm{color:var(--warn);border:1px solid var(--warn);font-size:11px;padding:3px 6px}
+
+  /* ── 标签 / 衣装 / 姿势 三页共用的件 ── */
+  .tline{display:flex;flex-wrap:wrap;gap:5px;padding:9px 14px 0;align-items:center}
+  .tline .lb{font-size:11.5px;color:#6f7a90;margin-right:2px}
+  .tagcard{cursor:pointer}
+  .tagcard.on{border-color:var(--acc);background:rgba(90,160,255,.10)}
+  .tagcard .bd{flex:1;min-width:0}
+  .tagcard .en{font-size:11.5px;color:#7f8aa0;word-break:break-all;margin-top:2px}
+  .tagcard .pz{font-size:11px;color:#5f6a80;margin-left:6px}
+  .tsel{flex:1;overflow:auto;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+  .tsel .empty{color:#6b7488;font-size:12.5px;padding:6px 2px}
+  .ti{display:flex;align-items:center;gap:6px;padding:4px 7px 4px 9px;background:var(--panel2);
+      border:1px solid var(--line);border-radius:7px;font-size:12px}
+  .ti b{font-weight:600;color:#dfe9ff}
+  .ti span{color:#7f8aa0;font-size:11px}
+  .ti i{cursor:pointer;color:#7f8aa0;font-style:normal;padding:0 2px;font-size:13px}
+  .ti i:hover{color:var(--warn)}
+  .viewer{flex:1;overflow:auto;padding:10px 12px}
+  .viewer .big{width:100%;border-radius:9px;background:#0b0e13;display:block}
+  .viewer .vname{font-size:13.5px;font-weight:600;margin:10px 0 5px;line-height:1.5}
+  .viewer .vmeta{font-size:12px;color:var(--dim);line-height:1.75}
+  .viewer .vtags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+  .viewer .vtags b{font-weight:400;font-size:11.5px;padding:2px 7px;border-radius:6px;
+        background:rgba(90,160,255,.12);color:#b9d6ff;border:1px solid rgba(90,160,255,.25)}
+  .viewer .vrow{display:flex;gap:6px;overflow-x:auto;padding:9px 0 4px}
+  .viewer .vrow figure{margin:0;flex:0 0 74px;text-align:center;cursor:pointer}
+  .viewer .vrow img{width:74px;height:98px;object-fit:cover;border-radius:6px;
+        border:2px solid transparent;background:#0b0e13;display:block}
+  .viewer .vrow figure.on img{border-color:var(--acc)}
+  .viewer .vrow figcaption{font-size:10.5px;color:var(--dim);margin-top:3px}
+  .viewer .ph{color:#6b7488;font-size:12.5px;line-height:1.8;padding:4px 0}
+  .more{padding:12px 4px 26px;text-align:center}
+  .more button{padding:7px 20px;border-radius:8px}
+  .more .none{color:#6b7488;font-size:12px}
+
+  /* ══════════ 标签库：照 Prompt Forge 的三栏 ══════════ */
+  #tpage{
+    --t-bg:#0b0c10; --t-panel:#141720; --t-panel2:#191d28;
+    --t-line:#242a38; --t-line2:#2f3646;
+    --t-txt:#e9ecf4; --t-dim:#8b93a7; --t-ink:#c3c9da;
+    --t-acc:#7c5cff; --t-soft:rgba(124,92,255,.16); --t-cyan:#22d3ee;
+    --t-field:#0d1017;
+    display:grid; grid-template-columns:212px minmax(0,1fr) 392px; gap:0;
+    height:calc(100vh - 61px); color:var(--t-txt);
+    background:
+      radial-gradient(1100px 600px at 12% -10%, rgba(124,92,255,.14), transparent 60%),
+      radial-gradient(900px 500px at 100% 0%, rgba(34,211,238,.09), transparent 55%),
+      #0b0c10;
+  }
+  #tpage button{background:none;border:0;color:inherit;font:inherit;padding:0}
+
+  /* 左栏：分类导航 */
+  #tpage .tside{border-right:1px solid var(--t-line);background:transparent;
+    display:flex;flex-direction:column;min-height:0}
+  #tpage .tside-head{padding:14px 16px 8px;font-size:11px;letter-spacing:1.4px;
+    color:var(--t-dim);text-transform:uppercase}
+  #tpage .tcat-nav{flex:1;overflow:auto;padding:0 8px 8px}
+  #tpage .tcat{display:flex;align-items:center;gap:9px;width:100%;padding:8px 10px;
+    border-radius:8px;color:var(--t-ink);font-size:13px;text-align:left;
+    transition:.15s;border:1px solid transparent;cursor:pointer}
+  #tpage .tcat:hover{background:var(--t-panel);color:#fff}
+  #tpage .tcat.on{background:var(--t-soft);border-color:rgba(124,92,255,.4);color:#fff}
+  #tpage .tcat .ico{width:18px;text-align:center;font-size:13px;opacity:.85}
+  #tpage .tcat .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #tpage .tcat .ct{font-size:11px;color:var(--t-dim)}
+  #tpage .tsep{height:1px;background:var(--t-line);margin:8px 10px}
+  #tpage .tside-foot{display:flex;gap:6px;padding:10px;border-top:1px solid var(--t-line)}
+  #tpage .tmini{flex:1;padding:6px 10px;border-radius:9px;background:var(--t-panel);
+    border:1px solid var(--t-line);font-size:12px;color:var(--t-ink);cursor:pointer;transition:.14s}
+  #tpage .tmini:hover{border-color:var(--t-line2);color:#fff}
+  #tpage .tmini.danger:hover{background:rgba(248,113,113,.14);color:#fca5a5;
+    border-color:rgba(248,113,113,.4)}
+
+  /* 中栏：分组标签 */
+  #tpage .tcontent{display:flex;flex-direction:column;min-height:0;min-width:0;background:transparent}
+  #tpage .tchead{display:flex;align-items:center;justify-content:space-between;padding:14px 20px 10px}
+  #tpage .tchead h2{margin:0;font-size:16px;font-weight:650;color:var(--t-txt)}
+  #tpage .tctools{display:flex;align-items:center;gap:14px}
+  #tpage .tmuted{color:var(--t-dim);font-size:12px}
+  #tpage .tchk{display:inline-flex;align-items:center;gap:6px;font-size:12px;
+    color:var(--t-dim);cursor:pointer;user-select:none}
+  #tpage .tchk input{accent-color:var(--t-acc);cursor:pointer}
+  #tpage .tgrid{flex:1;min-height:0;overflow:auto;padding:4px 18px 40px;
+    display:flex;flex-wrap:wrap;gap:7px;align-content:flex-start}
+  #tpage .tgrp{flex:0 0 100%;display:flex;align-items:center;gap:8px;margin:14px 0 4px;
+    font-size:12px;color:var(--t-dim);letter-spacing:.6px;
+    border-bottom:1px dashed var(--t-line);padding-bottom:6px}
+  #tpage .tgrp:first-child{margin-top:2px}
+  #tpage .tgrp b{color:var(--t-txt);font-weight:600}
+  #tpage .tpill{display:inline-flex;align-items:baseline;gap:0;padding:6px 10px;
+    border-radius:999px;background:var(--t-panel);border:1px solid var(--t-line);
+    font-size:12.5px;color:var(--t-txt);transition:.13s;line-height:1.15;
+    max-width:100%;cursor:pointer}
+  #tpage .tpill:hover{background:var(--t-panel2);border-color:var(--t-line2);color:#fff;
+    transform:translateY(-1px)}
+  #tpage .tpill .zh{color:inherit;font-size:11px;opacity:.82}
+  #tpage .tpill.on{background:linear-gradient(135deg,rgba(124,92,255,.34),rgba(34,211,238,.16));
+    border-color:rgba(124,92,255,.65);color:#e6e1ff}
+  #tpage .tpill.on .zh{color:#a9b2ff}
+  #tpage .tpill.on::after{content:"✓";font-size:10px;color:var(--t-cyan)}
+  #tpage .tmore{flex:none;padding:8px 18px 16px;text-align:center;
+    border-top:1px solid var(--t-line)}
+  #tpage .tmore button{padding:7px 18px;border-radius:9px;font-size:12px;cursor:pointer;
+    background:var(--t-panel);border:1px solid var(--t-line);color:var(--t-ink)}
+  #tpage .tmore button:hover{border-color:var(--t-line2);color:#fff}
+  #tpage .tmore .none{color:#5d6579;font-size:12px}
+
+  /* 右栏：已选 + 实时输出 */
+  #tpage .tpanel{border-left:1px solid var(--t-line);background:transparent;
+    display:flex;flex-direction:column;min-height:0}
+  #tpage .tphead{display:flex;align-items:center;justify-content:space-between;
+    gap:8px;padding:12px 14px 6px}
+  #tpage .tseg{display:inline-flex;background:var(--t-panel);border:1px solid var(--t-line);
+    border-radius:9px;padding:2px}
+  #tpage .tseg button{padding:5px 12px;border-radius:7px;font-size:12px;
+    color:var(--t-dim);cursor:pointer;transition:.15s}
+  #tpage .tseg button.on{background:var(--t-soft);color:#fff;
+    box-shadow:inset 0 0 0 1px rgba(124,92,255,.45)}
+  #tpage .ticon{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;
+    background:var(--t-panel);border:1px solid var(--t-line);color:var(--t-dim);
+    font-size:12px;cursor:pointer;flex:none}
+  #tpage .ticon:hover{color:#fca5a5;border-color:rgba(248,113,113,.4)}
+  #tpage .tout-controls{display:flex;gap:8px;align-items:center;padding:0 14px 8px;flex-wrap:wrap}
+  #tpage select{background:var(--t-panel);border:1px solid var(--t-line);border-radius:8px;
+    padding:6px 8px;outline:none;font-size:12px;color:var(--t-txt);cursor:pointer}
+  #tpage select:focus{border-color:var(--t-acc)}
+  #tpage .tsel{flex:1;overflow:auto;padding:0 10px;display:flex;flex-direction:column;gap:4px}
+  #tpage .tsel .empty{padding:26px 12px;text-align:center;color:#5d6579;
+    font-size:12px;line-height:1.7}
+  #tpage .tsi{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px;
+    background:var(--t-panel);border:1px solid var(--t-line);font-size:12px}
+  #tpage .tsi:hover{border-color:var(--t-line2)}
+  #tpage .tsi .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;color:var(--t-txt)}
+  #tpage .tsi .zh{color:rgba(233,236,244,.62);font-size:11px;margin-left:4px}
+  #tpage .tsi .w{color:var(--t-cyan);font-size:10.5px;margin-left:4px;font-variant-numeric:tabular-nums}
+  #tpage .tsi button{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;
+    color:var(--t-dim);font-size:12px;background:rgba(255,255,255,.05);cursor:pointer;flex:none}
+  #tpage .tsi button:hover{background:rgba(248,113,113,.18);color:#fca5a5}
+  #tpage .toutput{border-top:1px solid var(--t-line);padding:10px 12px 12px}
+  #tpage #tout{width:100%;height:118px;resize:vertical;background:var(--t-field);
+    border:1px solid var(--t-line);border-radius:10px;padding:10px;
+    font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:12px;
+    line-height:1.55;outline:none;color:#d7dcec}
+  #tpage #tout:focus{border-color:rgba(124,92,255,.5)}
+  #tpage .tfoot{display:flex;align-items:center;justify-content:space-between;
+    margin-top:8px;gap:8px}
+  #tpage .tstat{color:var(--t-dim);font-size:12px}
+  #tpage .tacts{display:flex;align-items:center;gap:6px}
+  #tpage .tgen{padding:6px 12px;border-radius:8px;font-size:12px;color:var(--t-ink);
+    background:var(--t-panel);border:1px solid var(--t-line);cursor:pointer;transition:.14s}
+  #tpage .tgen:hover{border-color:var(--t-line2);color:#fff}
+  #tpage .tprim{padding:6px 14px;border-radius:8px;color:#fff;
+    font-size:12px;font-weight:600;cursor:pointer;
+    background:linear-gradient(135deg,var(--t-acc),#5b7cfa);
+    box-shadow:0 4px 14px rgba(124,92,255,.3)}
+  #tpage .tprim:hover{filter:brightness(1.12)}
+
+  /* ===== 随机组合弹窗：尺寸/配色/间距照提示词生成器实测值 ===== */
+  #tpage .trand-btn{padding:8px 12px;font-size:14px;color:var(--t-txt);
+    background:var(--t-panel);border:1px solid var(--t-line);border-radius:9px;
+    cursor:pointer;transition:.14s}
+  #tpage .trand-btn:hover{border-color:var(--t-line2);color:#fff}
+  .tmodal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;
+    backdrop-filter:blur(6px);animation:tfade .15s ease;
+    /* 弹窗在 #tpage 之外，--t-* 传不进来，这里自带一份同值变量 */
+    --t-bg:#0b0c10;--t-panel:#141720;--t-panel2:#191d28;--t-line:#242a38;--t-line2:#2f3646;
+    --t-txt:#e9ecf4;--t-dim:#8b93a7;--t-ink:#c3c9da;--t-acc:#7c5cff;
+    --t-soft:rgba(124,92,255,.16);--t-cyan:#22d3ee;--t-field:#0d1017;
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    line-height:normal}
+  .tmodal[hidden]{display:none}
+  @keyframes tfade{from{opacity:0}to{opacity:1}}
+  @keyframes tpop{from{transform:translateY(10px) scale(.985);opacity:0}to{transform:none;opacity:1}}
+  .tmodal-card{width:min(1000px,94vw);max-height:86vh;display:flex;flex-direction:column;
+    background:#0f1117;border:1px solid var(--t-line2);border-radius:16px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);overflow:hidden;animation:tpop .18s ease}
+  .tmodal-card>header{display:flex;align-items:center;justify-content:space-between;
+    padding:14px 18px;border-bottom:1px solid var(--t-line)}
+  .tmodal-card>header h3{margin:0;font-size:15px;font-weight:700;color:var(--t-txt)}
+  .tmodal-card>header .ticon{width:34px;height:34px;padding:1px 6px;font-size:14px;
+    display:grid;place-items:center;background:var(--t-panel);border:1px solid var(--t-line);
+    border-radius:9px;color:var(--t-txt);cursor:pointer}
+  .tmodal-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;
+    padding:12px 18px;border-bottom:1px solid var(--t-line)}
+  .tmodal-tools .tseg{display:inline-flex;width:222px;padding:2px;background:var(--t-panel);
+    border:1px solid var(--t-line);border-radius:9px}
+  .tmodal-tools .tseg button{flex:1 1 0;padding:0 8px;height:26px;line-height:26px;font-size:12px;
+    color:var(--t-dim);border-radius:7px;cursor:pointer;transition:.15s;white-space:nowrap}
+  .tmodal-tools .tseg button.on{background:var(--t-soft);color:#fff;
+    box-shadow:inset 0 0 0 1px rgba(124,92,255,.45)}
+  .tchklabel{display:inline-flex;align-items:center;gap:6px;font-size:12px;
+    color:var(--t-dim);cursor:pointer;user-select:none}
+  .tchklabel input{accent-color:var(--t-acc);cursor:pointer}
+  .tmodal .tprim{padding:0 14px;height:35px;font-size:14px;font-weight:600;color:#fff;
+    background:linear-gradient(135deg,#7c5cff,#5b7cfa);border:0;border-radius:9px;
+    box-shadow:0 4px 14px rgba(124,92,255,.35);cursor:pointer;transition:.15s}
+  .tmodal .tprim:hover{filter:brightness(1.08)}
+  .trand-preview{flex:1;min-height:0;overflow:auto;padding:14px 18px;
+    display:flex;flex-direction:column;gap:12px}
+  .trand-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .trand-chips .tpill2{padding:5px 10px;font-size:11.5px;border-radius:999px;
+    color:var(--t-txt);background:var(--t-panel);border:1px solid var(--t-line);
+    cursor:pointer;transition:.13s}
+  .trand-chips .tpill2:hover{border-color:rgba(248,113,113,.5);color:#f87171;
+    text-decoration:line-through}
+  .trand-chips .tpill2 .zh{color:var(--t-dim);margin-left:4px}
+  .trand-out textarea{width:100%;height:120px;padding:10px;font-size:12px;line-height:1.6;
+    color:var(--t-txt);background:var(--t-field);border:1px solid var(--t-line);
+    border-radius:10px;font-family:ui-monospace,Consolas,monospace;
+    resize:vertical;outline:none}
+  .trand-out .trow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+    justify-content:flex-end;margin-top:8px}
+  .trand-out .trow .tmuted{margin-right:auto;font-size:12px;color:var(--t-dim)}
+  .trand-out .tghost{padding:8px 12px;font-size:14px;color:var(--t-txt);height:37px;
+    background:var(--t-panel);border:1px solid var(--t-line);border-radius:9px;cursor:pointer}
+  .trand-out .tghost:hover{border-color:var(--t-line2);color:#fff}
+</style>
+<script>
+/* 面板钩子：AstrBot 的插件视图跑在 sandbox="allow-scripts allow-forms allow-downloads"
+   的 iframe 里 —— 没有 allow-same-origin，页面自己发出去的请求不带 Dashboard 身份，
+   打 /api/plug/... 一律 401，图也 401。所以这里把 fetch 全接到 AstrBotPluginView
+   bridge 上，由宿主持身份去敲插件的转发口；图片走 /media?b64=1 拿回 base64 再塞 data URI。 */
+(function () {
+  var PLUGIN = "astrbot_plugin_lora_menu";
+  var PREFIX = "/api/plug/" + PLUGIN + "/";
+  var HARD_IMG = PREFIX + "img/";
+  var LOCAL = "127.0.0.1:5178";
+  var API_RE = /^\/(api\/|thumb\/|preset-thumb\/)/;
+  var BRIDGE = null;
+
+  function waitBridge() {
+    if (BRIDGE) return Promise.resolve(BRIDGE);
+    return new Promise(function (res, rej) {
+      var t0 = Date.now();
+      (function poll() {
+        var b = window.AstrBotPluginView;
+        if (b) {
+          BRIDGE = b;
+          // SDK 的 makeRequest 不等 readyPromise，握手没完就发请求会悬在那儿，
+          // 所以这里先等 ready()，等不到也放行（八秒后照发，免得整页卡死）。
+          var go = function () { res(b); };
+          try {
+            if (typeof b.ready === "function") {
+              Promise.race([
+                Promise.resolve(b.ready()).catch(function () {}),
+                new Promise(function (r) { setTimeout(r, 8000); })
+              ]).then(go, go);
+              return;
+            }
+          } catch (e) {}
+          res(b);
+          return;
+        }
+        if (Date.now() - t0 > 25000) { rej(new Error("页面桥没就绪，宿主没把 bridge 注入进来")); return; }
+        setTimeout(poll, 40);
+      })();
+    });
+  }
+
+  function mkResp(data) {
+    var s = "null";
+    try { s = JSON.stringify(data === undefined ? null : data); } catch (e) {}
+    return {
+      ok: true, status: 200, statusText: "OK", url: "", redirected: false, type: "basic", bodyUsed: false,
+      headers: {
+        get: function (k) { return /^content-type$/i.test(k) ? "application/json; charset=utf-8" : null; },
+        has: function (k) { return /^content-type$/i.test(k); }
+      },
+      json: function () { return Promise.resolve(data); },
+      text: function () { return Promise.resolve(s); },
+      clone: function () { return mkResp(data); }
+    };
+  }
+
+  // 把话摊平：/api/plug/<插件>/img/thumb/x -> /thumb/x ；http://127.0.0.1:5178/thumb/x -> /thumb/x
+  function target(u) {
+    var k = u.indexOf(LOCAL);
+    if (k >= 0) return u.slice(k + LOCAL.length) || "/";
+    if (u.indexOf(HARD_IMG) === 0) return "/" + u.slice(HARD_IMG.length);
+    if (u.indexOf(PREFIX) === 0) return "/api/" + u.slice(PREFIX.length);
+    return u;
+  }
+  function ours(u) {
+    return API_RE.test(u) || u.indexOf(PREFIX) === 0 || u.indexOf(LOCAL) >= 0;
+  }
+  function isImg(t) {
+    return /^\/(thumb\/|preset-thumb\/|api\/thumb\/)/.test(t) || /^\/api\/out(\?|$)/.test(t);
+  }
+
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  var nativeOpen = window.open;
+
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : (input && input.url) || "";
+    if (!ours(url)) return nativeFetch ? nativeFetch(input, init) : Promise.reject(new Error("这种请求接不了：" + url));
+    var t = target(url);
+    var method = ((init && init.method) || (input && input.method) || "GET").toUpperCase();
+    return waitBridge().then(function (b) {
+      if (isImg(t)) return b.apiGet("media", { p: t, b64: 1 });
+      if (method === "GET" || method === "HEAD") return b.apiGet("proxy", { p: t });
+      var body = init && init.body;
+      if (body == null) return b.apiPost("proxy", { __target: t, __payload: {} });
+      if (typeof body === "string") {
+        try { body = JSON.parse(body); } catch (e) { return b.apiPost("proxy", { __target: t, __payload: {} }); }
+      }
+      if (typeof FormData !== "undefined" && body instanceof FormData) throw new Error("文件上传还得走 bridge.upload，这一版先没接");
+      if (typeof Blob !== "undefined" && body instanceof Blob) throw new Error("文件上传还得走 bridge.upload，这一版先没接");
+      return b.apiPost("proxy", { __target: t, __payload: body });
+    }).then(function (r) {
+      if (r && typeof r.b64 !== "undefined") return mkResp({ ok: !!r.ok, status: r.status, mime: r.mime, len: r.len });
+      return mkResp(r);
+    });
+  };
+
+  // 沙箱没给 allow-popups，"看原图"开不了新窗口，直接熄火
+  window.open = function (u, n, f) {
+    if (typeof u === "string" && ours(u)) return null;
+    return nativeOpen ? nativeOpen.call(window, u, n, f) : null;
+  };
+
+  var Q = [], ACT = 0;
+  function pump() {
+    while (ACT < 4 && Q.length) {
+      (function (job) {
+        ACT++;
+        waitBridge()
+          .then(function (b) { return b.apiGet("media", { p: job.t, b64: 1 }); })
+          .then(function (r) {
+            if (r && r.b64) job.el.setAttribute("src", "data:" + (r.mime || "image/webp") + ";base64," + r.b64);
+            else if (!job.el.getAttribute("src")) job.el.setAttribute("src", job.u);
+          })
+          .catch(function () { if (!job.el.getAttribute("src")) job.el.setAttribute("src", job.u); })
+          .then(function () { ACT--; pump(); });
+      })(Q.shift());
+    }
+  }
+  function fixImg(el) {
+    if (!el || el.tagName !== "IMG") return;
+    var sp = el.getAttribute("src");
+    if (!sp || el.getAttribute("data-lz") === sp) return;
+    if (!ours(sp)) return;
+    el.setAttribute("data-lz", sp);
+    el.removeAttribute("src");
+    Q.push({ el: el, u: sp, t: target(sp) });
+    pump();
+  }
+  function sweep() {
+    var ls = document.getElementsByTagName("img");
+    for (var i = 0; i < ls.length; i++) fixImg(ls[i]);
+  }
+
+  try {
+    new MutationObserver(function (ms) {
+      for (var i = 0; i < ms.length; i++) {
+        var m = ms[i];
+        if (m.type === "attributes") { fixImg(m.target); continue; }
+        var ns = m.addedNodes || [];
+        for (var j = 0; j < ns.length; j++) {
+          var n = ns[j];
+          if (!n || n.nodeType !== 1) continue;
+          if (n.tagName === "IMG") fixImg(n);
+          else if (n.getElementsByTagName) {
+            var ks = n.getElementsByTagName("img");
+            for (var k = 0; k < ks.length; k++) fixImg(ks[k]);
+          }
+        }
+      }
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  } catch (e) {}
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sweep);
+  else sweep();
+
+  window.__loraMenuBridge = { target: target, wait: waitBridge };
+})();
+</script>
+</head>
+<body>
+
+<header>
+  <div class="row">
+    <h1>绘图终端</h1>
+    <div class="tabs"><button id="tabLora" class="on">LoRA</button><button id="tabCat">分类</button><button id="tabPrompt">提示词库</button><button id="tabTag">标签库</button><button id="tabCost">衣装库</button><button id="tabPose">姿势库</button><button id="tabGen">出图</button></div>
+    <input type="search" id="q" placeholder="搜名字、分类、说明…（比如 丝袜 / 平涂 / 加速）">
+    <span class="count" id="cnt"></span>
+    <button id="clear">清空勾选</button>
+  </div>
+</header>
+
+<main id="lpage">
+  <div class="left">
+    <div class="cats" id="cats"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="right">
+    <div class="rhead">
+      <b>挂载链</b>
+      <span class="count" id="rcnt">0 条</span>
+    </div>
+    <div class="rlist" id="rlist"></div>
+    <div class="raccel" id="raccel"></div>
+    <div class="preset">
+      <div class="prow">
+        <input id="psName" placeholder="给这套挂载起个名字">
+        <button id="psSave">存成预设</button>
+      </div>
+      <div class="prow">
+        <select id="psSel"><option value="">选一个预设…</option></select>
+        <button id="psApply">应用</button>
+        <button id="psDel" class="danger">删除</button>
+      </div>
+      <div class="pgal" id="psGal"></div>
+    </div>
+    <div class="scan">
+      <input id="dirIn" placeholder="填一个目录，扫里面的 lora（比如 D:\Lora\别的文件夹）">
+      <button id="dirGo">扫描</button>
+    </div>
+    <label class="rmopt"><input type="checkbox" id="rmFile"> 删的时候把文件也挪进同目录 <code>_trash</code></label>
+    <div class="rmbox">
+      <div class="rmhead" id="rmHead">删过的：<span id="rmCount">—</span> 条 <span class="rmtog" id="rmTog">展开</span></div>
+      <div class="rmlist hidden" id="rmList"></div>
+    </div>
+    <div class="rfoot">
+      <button class="primary" id="save">保存</button>
+      <button id="reload">重读</button>
+    </div>
+  </div>
+</main>
+
+<main id="kpage" class="hidden">
+  <div class="left">
+    <div class="cats" id="kcats"></div>
+    <div class="kbar">
+      <button id="kall">全选</button>
+      <span class="count" id="kstat"></span>
+      <span class="khint">每条右边那个下拉一改就存，不用点保存</span>
+    </div>
+    <div class="klist" id="klist"></div>
+    <div class="kbulk hidden" id="kbulk">
+      <span>已选 <b id="knum">0</b> 条，一起归到</span>
+      <select id="kto"></select>
+      <button class="primary" id="kapply">应用</button>
+      <button id="kclr">取消</button>
+    </div>
+  </div>
+  <div class="right">
+    <div class="rhead"><b>分类</b><span class="count" id="kmcnt"></span></div>
+    <div class="kman" id="kman"></div>
+    <div class="scan">
+      <input id="knew" placeholder="新分类的名字（比如 达妮娅专用）">
+      <button id="knewGo">新建</button>
+    </div>
+  </div>
+</main>
+
+<main id="gpage" class="hidden">
+  <div class="left">
+    <div class="gwrap">
+      <label class="glab">正向（挂载链会一起带上）</label>
+      <textarea id="gpos" placeholder="写画面，比如：一个女孩坐在窗边，逆光，蓝发"></textarea>
+      <label class="glab">负向</label>
+      <textarea id="gneg" placeholder="不要什么就写在这儿"></textarea>
+      <div class="grow">
+        <label>模型 <select id="gModel"></select></label>
+        <label>工作流 <select id="gWf"><option value="">内置模板（走勾选链）</option></select></label>
+      </div>
+      <div class="grow">
+        <label>步数 <input id="gsteps" type="number" min="1" max="80" value="32"></label>
+        <label>cfg <input id="gcfg" type="number" min="0" max="30" step="0.1" value="1"></label>
+        <label>宽 <input id="gw" type="number" min="256" max="2048" step="64" value="1024"></label>
+        <label>高 <input id="gh" type="number" min="256" max="2048" step="64" value="1536"></label>
+        <label>种子 <input id="gseed" type="number" min="0" value="0"></label>
+      </div>
+      <div class="grow">
+        <label>采样器 <input id="gsampler" type="text" value="euler"></label>
+        <label>调度 <input id="gsched" type="text" value="simple"></label>
+      </div>
+      <div class="grow">
+        <button class="primary" id="gRun">出图</button>
+        <span class="count" id="gstat">ComfyUI 状态未知</span>
+      </div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="rhead"><b>出来的图</b><span class="count" id="gcnt"></span></div>
+    <div class="gout" id="gout"></div>
+  </div>
+</main>
+
+<main id="ppage" class="hidden">
+  <aside class="pside">
+    <div class="pside-h"><b>分类</b><span id="pazcatsel"></span></div>
+    <input class="pcq" id="pcq" type="search" placeholder="搜分类…" autocomplete="off">
+    <nav class="pcat-nav" id="pcats"></nav>
+  </aside>
+  <div class="left">
+    <div class="pbar">
+      <button class="primary" id="pauto">一键翻译</button>
+      <button id="pimprt" title="导入 Gallery 导出的 manifest.json（一份一个文件，存在 prompt-lib/imported/）">导入资源包</button>
+      <span class="pstat" id="pazstat"></span>
+    </div>
+    <div class="grid" id="pgrid"></div>
+  </div>
+  <div class="right">
+    <div class="rhead">
+      <b>选中的那条</b>
+      <span class="count" id="pstate">没选</span>
+    </div>
+    <div class="pval" id="pval">左边点一条，这里显示整段词。</div>
+    <div class="pfoot">
+      <button class="primary" id="pcopy">复制这段</button>
+      <button id="pnone">不选</button>
+    </div>
+  </div>
+</main>
+
+<main id="tpage" class="hidden">
+  <aside class="tside">
+    <div class="tside-head">分类</div>
+    <nav class="tcat-nav" id="tcatnav"></nav>
+    <div class="tside-foot">
+      <button class="tmini" id="timprt">导入</button>
+      <button class="tmini" id="texp">导出</button>
+      <button class="tmini danger" id="tclr">清空</button>
+    </div>
+  </aside>
+  <section class="tcontent">
+    <div class="tchead">
+      <h2 id="ttitle">全部</h2>
+      <div class="tctools">
+        <button class="trand-btn" id="trand" title="从各分类随机抽一组，约等于一次灵感开局">🎲 随机组合</button>
+        <label class="tchk"><input type="checkbox" id="tzh" checked>中文对照</label>
+        <span class="tmuted" id="tres">0 项</span>
+      </div>
+    </div>
+    <div class="tgrid" id="tgrid"></div>
+    <div class="tmore" id="tmore"></div>
+  </section>
+  <aside class="tpanel">
+    <div class="tphead">
+      <div class="tseg">
+        <button id="tpos" class="on">正向</button>
+        <button id="tneg">负面</button>
+      </div>
+      <button class="ticon" id="tclear2" title="清空">×</button>
+    </div>
+    <div class="tout-controls">
+      <select id="tsyntax">
+        <option value="sd">SD / WebUI（权重解析）</option>
+        <option value="zh">中文逗号</option>
+        <option value="line">一行一个</option>
+      </select>
+      <label class="tchk"><input type="checkbox" id="tesc" checked>括号转义</label>
+      <label class="tchk"><input type="checkbox" id="tsort" checked>语义排序</label>
+    </div>
+    <div class="tsel" id="tsel"></div>
+    <div class="toutput">
+      <textarea id="tout" placeholder="勾选左侧标签后，这里会实时生成提示词"></textarea>
+      <div class="tfoot">
+        <span class="tstat" id="tostat">0 个标签 · 约 0 tokens</span>
+        <div class="tacts">
+          <button class="tgen" id="tgen">生图</button>
+          <button class="tprim" id="tcopy2">复制</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<main id="cpage" class="hidden">
+  <div class="left">
+    <div class="tline"><span class="lb">风格</span><div class="cats" id="cstyle"></div></div>
+    <div class="tline"><span class="lb">分类</span><div class="cats" id="ccats"></div></div>
+    <div class="grid" id="cgrid"></div>
+    <div class="more" id="cmore"></div>
+  </div>
+  <div class="right">
+    <div class="rhead">
+      <b>这套衣装</b>
+      <span class="count" id="cstate">没选</span>
+    </div>
+    <div class="viewer" id="cval"><div class="ph">左边点一套，这里出大图、单品标签和英文关键词。</div></div>
+    <div class="pfoot">
+      <button class="primary" id="ccopy">复制关键词</button>
+      <button id="copen">看原图</button>
+    </div>
+  </div>
+</main>
+
+<main id="opage" class="hidden">
+  <div class="left">
+    <div class="tline"><span class="lb">体系</span><div class="cats" id="osys"></div></div>
+    <div class="tline"><span class="lb">动作</span><div class="cats" id="ocats"></div></div>
+    <div class="grid" id="ogrid"></div>
+    <div class="more" id="omore"></div>
+  </div>
+  <div class="right">
+    <div class="rhead">
+      <b>这个姿势</b>
+      <span class="count" id="ostate">没选</span>
+    </div>
+    <div class="viewer" id="oval"><div class="ph">左边点一组，这里出各个角度，点缩略图换大图。</div></div>
+    <div class="pfoot">
+      <button class="primary" id="ocopy">复制姿势 id</button>
+      <button id="oopen">看原图</button>
+    </div>
+  </div>
+</main>
+
+<div class="tmodal" id="trandModal" hidden>
+  <div class="tmodal-card">
+    <header>
+      <h3>🎲 随机生成提示词</h3>
+      <button class="ticon" id="trandClose" title="关闭">×</button>
+    </header>
+    <div class="tmodal-tools">
+      <div class="tseg" id="trandScene">
+        <button data-scene="portrait" class="on">角色特写</button>
+        <button data-scene="full">全身立绘</button>
+        <button data-scene="scenery">场景插画</button>
+      </div>
+      <label class="tchklabel"><input type="checkbox" id="trandArtist" checked>含画师</label>
+      <label class="tchklabel"><input type="checkbox" id="trandQuality" checked>含质量词</label>
+      <label class="tchklabel"><input type="checkbox" id="trandNsfw">含 NSFW</label>
+      <label class="tchklabel"><input type="checkbox" id="trandDice" checked>随机性拉满</label>
+      <button class="tprim" id="trandReroll">再摇一次</button>
+    </div>
+    <div class="trand-preview">
+      <div class="trand-chips" id="trandChips"></div>
+      <div class="trand-out">
+        <textarea id="trandOutput" readonly spellcheck="false"></textarea>
+        <div class="trow">
+          <span class="tmuted" id="trandStat"></span>
+          <button class="tghost" id="trandCopy">复制</button>
+          <button class="tprim" id="trandApply">应用到已选</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div id="lb" hidden>
+  <button class="lbclose" title="关掉（Esc）">×</button>
+  <button class="lbprev" title="上一张（←）">‹</button>
+  <img alt="">
+  <button class="lbnext" title="下一张（→）">›</button>
+  <div class="lbinfo"></div>
+</div>
+
+<script>
+let ITEMS = [];
+let ACCEL = [];          // 加速器：自动挂，不进勾选
+let CHAIN = [];          // [{loader, weight}]
+let catOn = null;
+let q = '';
+
+const $ = id => document.getElementById(id);
+
+function toast(msg, err){
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.className = 'toast' + (err ? ' err' : ''), 1900);
+}
+
+function chainHas(loader){ return chainIdxOf(loader) >= 0; }
+
+function renderCats(){
+  const set = new Map();
+  for (const it of ITEMS) set.set(it.cat, (set.get(it.cat) || 0) + 1);
+  const cats = [...set.entries()].sort((a,b) => b[1] - a[1]);
+  const box = $('cats');
+  box.innerHTML = '';
+  const mk = (label, n, key) => {
+    const d = document.createElement('div');
+    d.className = 'chip' + (catOn === key ? ' on' : '');
+    d.textContent = n === null ? label : `${label} ${n}`;
+    d.onclick = () => { catOn = (catOn === key ? null : key); renderCats(); renderGrid(); };
+    box.appendChild(d);
+  };
+  mk('全部', ITEMS.length, null);
+  // 已选：勾进挂载链的那些，点一下只看它们
+  const nSel = CHAIN.length;
+  const dSel = document.createElement('div');
+  dSel.className = 'chip sel' + (catOn === '__sel' ? ' on' : '');
+  dSel.textContent = '已选 ' + nSel;
+  dSel.title = '只看已经勾进挂载链的 lora';
+  dSel.onclick = () => { catOn = (catOn === '__sel' ? null : '__sel'); renderCats(); renderGrid(); };
+  box.appendChild(dSel);
+  for (const [c, n] of cats) mk(c, n, c);
+}
+
+function filtered(){
+  const kw = q.trim().toLowerCase();
+  return ITEMS.filter(it => {
+    // 「已选」是个特殊分类：只看已经勾进挂载链的
+    if (catOn === '__sel') { if (!chainHas(it.loader)) return false; }
+    else if (catOn && it.cat !== catOn) return false;
+    if (!kw) return true;
+    return (it.stem + ' ' + it.cat + ' ' + it.desc + ' ' + it.folder).toLowerCase().includes(kw);
+  });
+}
+
+function renderGrid(){
+  const list = filtered();
+  const g = $('grid');
+  g.innerHTML = '';
+  if (!list.length) {
+    g.innerHTML = '<div class="empty">没搜到。<br>换个词试试，或者点上面的「全部」。</div>';
+  }
+  for (const it of list) {
+    const ci = chainIdxOf(it.loader);
+    const on = ci >= 0;
+    const c = document.createElement('div');
+    c.className = 'card' + (on ? ' on' : '');
+    c.innerHTML = `
+      <div class="th" title="点左下角小图钉换预览图">
+        ${it.thumb ? `<img loading="lazy" decoding="async" src="/api/plug/astrbot_plugin_lora_menu/img/thumb/${it.id}?v=${it.thumb_v || 0}" alt="">` : '无图'}
+        <button class="up" title="换预览图">＋</button>
+        <button class="del" title="从菜单里删掉这条（点两次）">×</button>
+      </div>
+      <div class="bd">
+        <div class="nm" title="${esc(it.loader)}">${esc(it.stem)}</div>
+        <div class="ct">${on ? `<b>#${ci + 1} · ${Number(CHAIN[ci].weight).toFixed(2)}</b> · ` : ''}${esc(it.cat)} · ${it.size_mb}MB</div>
+        <div class="ds" title="${esc(it.desc_full || it.desc || '')}">${esc(it.desc)}</div>
+      </div>
+      <div class="ck"></div>`;
+    c.querySelector('.up').onclick = (e) => { e.stopPropagation(); pickThumb(it); };
+    const del = c.querySelector('.del');
+    del.onclick = (e) => {
+      e.stopPropagation();
+      if (!del.classList.contains('arm')) { del.classList.add('arm'); setTimeout(() => del.classList.remove('arm'), 2600); return; }
+      del.classList.remove('arm');
+      removeItem(it);
+    };
+    c.onclick = () => toggle(it);
+    g.appendChild(c);
+  }
+  if (MODE === 'lora') $('cnt').textContent = `${list.length} / ${ITEMS.length} 条`;
+}
+
+function esc(s){
+  return String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+}
+
+// 同一条 lora 的 loader 有好几种写法：带不带 .safetensors、D_Lora\ 还是 scan_Lora\、
+// 或者只剩个裸文件名。整条路径全等比不出东西，只按文件名比。
+function normLora(s){
+  return String(s == null ? '' : s).replace(/\\/g, '/').split('/').pop()
+    .replace(/\.safetensors$/i, '').trim().toLowerCase();
+}
+function findLora(loader){
+  const k = normLora(loader);
+  return ITEMS.find(x => x.loader === loader)
+      || ACCEL.find(x => x.loader === loader)
+      || ITEMS.find(x => normLora(x.loader) === k || normLora(x.file) === k)
+      || ACCEL.find(x => normLora(x.loader) === k || normLora(x.file) === k)
+      || null;
+}
+function chainIdxOf(loader){
+  const k = normLora(loader);
+  return CHAIN.findIndex(c => c.loader === loader || normLora(c.loader) === k);
+}
+function shortName(loader){
+  return String(loader == null ? '' : loader).replace(/\\/g, '/').split('/').pop()
+    .replace(/\.safetensors$/i, '');
+}
+
+function toggle(it){
+  const i = chainIdxOf(it.loader);
+  if (i >= 0) CHAIN.splice(i, 1);
+  else CHAIN.push({ loader: it.loader, weight: 1.0 });
+  renderGrid(); renderChain();
+}
+
+// 删一条：默认只从这个菜单里拿掉，文件不动；勾了下面那个小框才把文件挪进 _trash
+async function removeItem(it){
+  const box = $('rmFile');
+  const trash = !!(box && box.checked);
+  let j = null;
+  try {
+    const r = await fetch('/api/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [it.id], trash })
+    });
+    const t = await r.text();
+    try { j = JSON.parse(t); }
+    catch { throw new Error('服务端回 ' + r.status + '：' + t.slice(0, 60)); }
+  } catch (e) {
+    return toast('删失败：' + e.message, true);
+  }
+  if (!j || !j.ok) return toast('删失败：' + ((j && j.error) || '不知道为啥'), true);
+
+  CHAIN = CHAIN.filter(c => normLora(c.loader) !== normLora(it.loader));
+  ITEMS = ITEMS.filter(x => x.id !== it.id);
+  ACCEL = ACCEL.filter(x => x.id !== it.id);
+  renderGrid(); renderCats(); renderChain(); renderAccel(); kRender();
+
+  let msg = '删了「' + it.stem + '」，还剩 ' + j.left + ' 条';
+  if (j.trashed) msg += '；文件挪进 _trash 了';
+  if (j.trashErr && j.trashErr.length) msg += '；没挪成：' + j.trashErr[0];
+  toast(msg);
+}
+
+function renderChain(){
+  const box = $('rlist');
+  box.innerHTML = '';
+  $('rcnt').textContent = CHAIN.length + ' 条';
+  if (!CHAIN.length){
+    box.innerHTML = '<div class="empty">还没勾。<br>左边点卡片就加到这儿，<br>加进来的能拖着换顺序。</div>';
+    return;
+  }
+  CHAIN.forEach((c, i) => {
+    const it = findLora(c.loader)
+            || { stem: shortName(c.loader), cat: '' };
+    const d = document.createElement('div');
+    d.className = 'ritem';
+    d.draggable = true;
+    d.dataset.i = i;
+    d.innerHTML = `
+      <div class="rwrap">
+        ${it.thumb
+          ? `<img class="rth" loading="lazy" decoding="async" src="/api/plug/astrbot_plugin_lora_menu/img/thumb/${it.id}?v=${it.thumb_v || 0}" alt="">`
+          : '<div class="rth no">无图</div>'}
+        <div class="rbody">
+          <div class="r1">
+            <span class="idx">${i + 1}</span>
+            <span class="rn" title="${esc(c.loader)}">${esc(it.stem)}</span>
+            <button class="rm" title="去掉">×</button>
+          </div>
+          <div class="r2">
+            <input type="range" min="0" max="2" step="0.05" value="${c.weight}">
+            <span class="wv">${Number(c.weight).toFixed(2)}</span>
+          </div>
+        </div>
+      </div>`;
+    d.querySelector('.rm').onclick = e => {
+      e.stopPropagation();
+      CHAIN.splice(i, 1); renderGrid(); renderChain();
+    };
+    const sl = d.querySelector('input');
+    sl.oninput = () => {
+      c.weight = Number(sl.value);
+      d.querySelector('.wv').textContent = c.weight.toFixed(2);
+    };
+    sl.onclick = e => e.stopPropagation();
+    // 权重滑块在整条可拖的行里面，一按就变成拖整条（像拖图片那样）。
+    // 手指/鼠标落到滑块上时先把这一行的 draggable 关掉，松手再打开。
+    sl.onpointerdown = e => { e.stopPropagation(); d.draggable = false; };
+    sl.onpointerup = () => { d.draggable = true; };
+    sl.onpointercancel = () => { d.draggable = true; };
+    sl.ondragstart = e => { e.preventDefault(); e.stopPropagation(); };
+
+    d.ondragstart = e => { e.dataTransfer.setData('text/plain', String(i)); d.classList.add('drag'); };
+    d.ondragend = () => { d.classList.remove('drag'); };
+    d.ondragover = e => { e.preventDefault(); d.classList.add('over'); };
+    d.ondragleave = () => { d.classList.remove('over'); };
+    d.ondrop = e => {
+      e.preventDefault(); d.classList.remove('over');
+      const from = Number(e.dataTransfer.getData('text/plain'));
+      const to = i;
+      if (Number.isNaN(from) || from === to) return;
+      const [mv] = CHAIN.splice(from, 1);
+      CHAIN.splice(to, 0, mv);
+      renderChain();
+    };
+    box.appendChild(d);
+  });
+}
+
+function renderAccel(){
+  const box = $('raccel');
+  if (!ACCEL.length){ box.innerHTML = ''; return; }
+  let h = `<div class="ah"><span>加速器（自动）</span><b>${ACCEL.length} 条</b></div>`;
+  h += '<div class="ai">不用勾——跑图时按底模自动配。</div>';
+  for (const a of ACCEL) h += `<div class="ai" title="${esc(a.loader)}">· ${esc(a.stem || shortName(a.loader))}</div>`;
+  box.innerHTML = h;
+}
+
+// ─────────── 预设：一套挂载存下来，能套回去也能删 ───────────
+let PS = [];
+
+function psRender(){
+  const sel = $('psSel');
+  const was = sel.value;
+  sel.innerHTML = '<option value="">选一个预设…</option>' + PS.map(x =>
+    `<option value="${esc(x.id)}">${esc(x.name)}（${x.count} 条）</option>`).join('');
+  sel.value = PS.some(x => x.id === was) ? was : '';
+  const cur = sel.value;   // 上面选了哪个，下面才显示哪个的预览图
+
+  const gal = $('psGal');
+  if (!gal) return;
+  // 没有清单卡片了：只有上面这个下拉，选中谁，下面就出谁的图
+  if (!PS.length) { gal.innerHTML = '<div class="pempty">还没有存过预设</div>'; return; }
+  const p = PS.find(x => x.id === cur);
+  if (!p) { gal.innerHTML = ''; return; }
+  const ts = Array.isArray(p.thumbs) ? p.thumbs : [];
+  const bar = ts.map((t, i) => `
+      <div class="ph" data-f="${esc(t.file)}">
+        <img loading="lazy" decoding="async" alt="${esc(t.file)}"
+             src="/api/plug/astrbot_plugin_lora_menu/img/preset-thumb/${encodeURIComponent(p.id)}/${encodeURIComponent(t.file)}?v=${t.v || 0}">
+        <button class="x" title="删掉这张">×</button>
+      </div>`).join('');
+  gal.innerHTML = `<div class="pthumbs">
+        ${ts.length ? bar : '<span class="pnone">还没有图</span>'}
+        <div class="padd" title="加预览图（可以一次选好几张）">＋图</div>
+      </div>`;
+  gal.querySelectorAll('.ph img').forEach((img, i) => {
+    img.onclick = (e) => { e.stopPropagation(); openLB(p, ts, i); };
+  });
+  gal.querySelectorAll('.ph .x').forEach((btn, i) => {
+    btn.onclick = (e) => { e.stopPropagation(); psDelThumb(p, ts[i].file); };
+  });
+  const add = gal.querySelector('.padd');
+  if (add) add.onclick = (e) => { e.stopPropagation(); psPickThumb(p); };
+}
+
+// 点图看大图：一套预设的几张并排翻
+let LB = { list: [], i: 0, p: null };
+function openLB(p, list, i){
+  LB = { list: list.slice(), i: i | 0, p };
+  const box = $('lb');
+  if (!box) return;
+  box.hidden = false;
+  lbShow();
+}
+function lbShow(){
+  const box = $('lb');
+  if (!box || box.hidden) return;
+  const t = LB.list[LB.i];
+  if (!t) return closeLB();
+  const img = box.querySelector('img');
+  img.src = `/api/plug/astrbot_plugin_lora_menu/img/preset-thumb/${encodeURIComponent(LB.p.id)}/${encodeURIComponent(t.file)}?v=${t.v || 0}`;
+  box.querySelector('.lbinfo').textContent =
+    `${LB.p.name} · ${LB.i + 1} / ${LB.list.length} · ${t.file}`;
+  const many = LB.list.length > 1;
+  box.querySelector('.lbprev').style.display = many ? '' : 'none';
+  box.querySelector('.lbnext').style.display = many ? '' : 'none';
+}
+function lbStep(n){
+  const len = LB.list.length;
+  if (!len) return;
+  LB.i = (LB.i + n + len) % len;
+  lbShow();
+}
+function closeLB(){
+  const box = $('lb');
+  if (box) { box.hidden = true; box.querySelector('img').src = ''; }
+}
+
+// 删掉某张
+async function psDelThumb(p, file){
+  try {
+    const r = await fetch(`/api/plug/astrbot_plugin_lora_menu/img/preset-thumb/${encodeURIComponent(p.id)}?del=${encodeURIComponent(file)}`,
+      { method: 'POST' });
+    const txt = await r.text();
+    let j = null;
+    try { j = JSON.parse(txt); } catch { throw new Error(`服务端回 ${r.status}：${txt.slice(0, 60)}`); }
+    if (!j.ok) throw new Error(j.error || '没删掉');
+    p.thumbs = j.thumbs || [];
+    p.hasThumb = p.thumbs.length > 0;
+    closeLB();
+    psRender();
+    toast('删了');
+  } catch (e) {
+    toast('没删掉：' + (e.message || e), true);
+  }
+}
+
+// 给预设加预览图：一次可以选好几张，图落到 D:\Lora\预览图\<预设名>\
+function psPickThumb(p){
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.multiple = true;
+  inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp';
+  inp.onchange = async () => {
+    const fs_ = Array.from(inp.files || []);
+    if (!fs_.length) return;
+    let ok = 0, bad = '';
+    for (const f of fs_) {
+      if (f.size > 12 * 1048576) { bad = '有张超过 12MB 了'; continue; }
+      try {
+        const r = await fetch('/api/plug/astrbot_plugin_lora_menu/img/preset-thumb/' + encodeURIComponent(p.id), {
+          method: 'POST',
+          headers: { 'Content-Type': f.type || 'image/png', 'X-Filename': encodeURIComponent(f.name) },
+          body: f,
+        });
+        const txt = await r.text();
+        let j = null;
+        try { j = JSON.parse(txt); } catch { throw new Error(`服务端回 ${r.status}：${txt.slice(0, 60)}`); }
+        if (!j.ok) throw new Error(j.error || '没存上');
+        p.thumbs = j.thumbs || [];
+        p.hasThumb = p.thumbs.length > 0;
+        p.thumb_v = j.v || Date.now();
+        ok++;
+      } catch (e) {
+        bad = e.message || String(e);
+      }
+    }
+    psRender();
+    if (ok) toast(ok > 1 ? `加了 ${ok} 张` : '图加上了');
+    else toast('没加上：' + (bad || '不知道为啥'), true);
+  };
+  inp.click();
+}
+
+// 灯箱的键盘与点击
+document.addEventListener('keydown', (e) => {
+  const box = $('lb');
+  if (!box || box.hidden) return;
+  if (e.key === 'Escape') closeLB();
+  else if (e.key === 'ArrowLeft') lbStep(-1);
+  else if (e.key === 'ArrowRight') lbStep(1);
+});
+(() => {
+  const box = $('lb');
+  if (!box) return;
+  box.querySelector('.lbclose').onclick = closeLB;
+  box.querySelector('.lbprev').onclick = (e) => { e.stopPropagation(); lbStep(-1); };
+  box.querySelector('.lbnext').onclick = (e) => { e.stopPropagation(); lbStep(1); };
+  // 点空白处关掉（点在图和按钮上不关）
+  box.onclick = (e) => { if (e.target === box) closeLB(); };
+})();
+
+async function psLoad(){
+  try {
+    const j = await (await fetch('/api/presets')).json();
+    PS = Array.isArray(j.presets) ? j.presets : [];
+  } catch { PS = []; }
+  psRender();
+}
+
+// ============ 删过的名单：能看、能找回 ============
+let RM = [];
+const RM_LABEL = { back: '文件还在', trash: '在 _trash', gone: '文件没了' };
+
+function rmRender(){
+  $('rmCount').textContent = RM.length;
+  const box = $('rmList');
+  if (!RM.length) {
+    box.innerHTML = '<div class="rmempty">没删过东西</div>';
+    return;
+  }
+  box.innerHTML = RM.map((r, i) => `
+    <div class="rmrow">
+      <span class="sn" title="${esc(r.loader)}">${esc(r.stem)}</span>
+      <span class="st ${esc(r.state)}">${esc(RM_LABEL[r.state] || r.state)}</span>
+      <button data-ri="${i}">恢复</button>
+    </div>`).join('') +
+    `<div class="rmfoot"><button class="primary" id="rmAll">全部恢复（${RM.length}）</button></div>`;
+  box.querySelectorAll('button[data-ri]').forEach(b => {
+    b.onclick = () => rmRestore([RM[+b.dataset.ri].loader]);
+  });
+  const all = $('rmAll');
+  if (all) all.onclick = () => rmRestore(RM.map(r => r.loader));
+}
+
+async function rmLoad(){
+  try {
+    const r = await fetch('/api/removed');
+    const txt = await r.text();
+    let j; try { j = JSON.parse(txt); } catch { throw new Error(`服务端回 ${r.status}：${txt.slice(0, 60)}`); }
+    RM = Array.isArray(j.rows) ? j.rows : [];
+  } catch (e) { RM = []; toast('读删过名单失败：' + e.message, true); }
+  rmRender();
+}
+
+async function rmRestore(loaders){
+  if (!loaders.length) return;
+  try {
+    const r = await fetch('/api/removed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ loaders })
+    });
+    const txt = await r.text();
+    let j; try { j = JSON.parse(txt); } catch { throw new Error(`服务端回 ${r.status}：${txt.slice(0, 60)}`); }
+    if (!j.ok) return toast('没恢复成：' + j.error, true);
+    await rmLoad();
+    // 恢复只把名字从黑名单里放出来；条目本身要靠扫一遍才回来
+    if (j.restored > 0) {
+      toast('放出来了，正在扫回来…');
+      try {
+        const r2 = await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dir: 'F:\\ComfyUI-aki-v3.2\\ComfyUI\\models\\loras' })
+        });
+        const j2 = await r2.json();
+        await load();
+        const bits = [`放回 ${j.restored} 条`, `扫回来 ${j2.added + j2.addedAccel} 条`];
+        if (j2.renamed) bits.push(`改名更新 ${j2.renamed}`);
+        if (j2.dropped) bits.push(`文件没了移走 ${j2.dropped}`);
+        if (j.movedBack) bits.push(`从 _trash 搬回 ${j.movedBack}`);
+        if (j.backErr && j.backErr.length) bits.push(`搬不动 ${j.backErr.length}`);
+        toast(bits.join('，'));
+        return;
+      } catch { /* 扫失败就只报放回 */ }
+    }
+    const bits = [`放回 ${j.restored} 条`];
+    if (j.movedBack) bits.push(`从 _trash 搬回 ${j.movedBack}`);
+    if (j.backErr && j.backErr.length) bits.push(`搬不动 ${j.backErr.length}`);
+    toast(bits.join('，'));
+  } catch (e) {
+    toast('没恢复成：' + e.message, true);
+  }
+}
+
+$('rmHead').onclick = async () => {
+  const box = $('rmList');
+  const opening = box.classList.contains('hidden');
+  box.classList.toggle('hidden', !opening);
+  $('rmTog').textContent = opening ? '收起' : '展开';
+  if (opening) await rmLoad();
+};
+
+// 从下拉里换预设，也立刻展开那个的预览图
+$('psSel').onchange = () => psRender();
+
+$('psSave').onclick = async () => {
+  const name = $('psName').value.trim();
+  if (!name) return toast('先给它起个名字', true);
+  if (!CHAIN.length) return toast('一条都没勾，存下去也是空的', true);
+  const r = await fetch('/api/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'save', name, chain: CHAIN })
+  });
+  const j = await r.json();
+  if (!j.ok) return toast('没存上：' + j.error, true);
+  $('psName').value = '';
+  await psLoad();
+  toast(j.replaced ? `「${j.name}」覆盖好了，${j.count} 条` : `「${j.name}」存好了，${j.count} 条`);
+};
+
+$('psApply').onclick = async () => {
+  const id = $('psSel').value;
+  if (!id) return toast('先在右边选一个预设', true);
+  const r = await fetch('/api/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'apply', id })
+  });
+  const j = await r.json();
+  if (!j.ok) return toast('没套上：' + j.error, true);
+  CHAIN = Array.isArray(j.chain) ? j.chain.slice() : [];
+  renderGrid(); renderChain();
+  toast(`套上了「${j.name}」，${j.count} 条`);
+};
+
+$('psDel').onclick = async () => {
+  const id = $('psSel').value;
+  const btn = $('psDel');
+  if (!id) return toast('先在右边选一个预设', true);
+  if (!btn.classList.contains('arm')) {
+    btn.classList.add('arm');
+    btn.textContent = '再点一次删掉';
+    clearTimeout(btn._h);
+    btn._h = setTimeout(() => { btn.classList.remove('arm'); btn.textContent = '删除'; }, 2600);
+    return;
+  }
+  clearTimeout(btn._h);
+  btn.classList.remove('arm');
+  btn.textContent = '删除';
+  const r = await fetch('/api/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'delete', id })
+  });
+  const j = await r.json();
+  if (!j.ok) return toast('没删掉：' + j.error, true);
+  await psLoad();
+  toast(`「${j.name}」删了，还剩 ${j.left} 个`);
+};
+
+// ─────────── 分类页 ───────────
+let KQ = '';
+let KC = [];
+let KCAT_ON = null;
+const KSEL = new Set();
+
+function kOptions(cur) {
+  const names = KC.map(c => c.name);
+  if (names.indexOf('未分类') < 0) names.push('未分类');
+  return names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+}
+
+function kFiltered() {
+  const kw = KQ.trim().toLowerCase();
+  return ITEMS.filter(it => {
+    if (KCAT_ON && (it.cat || '未分类') !== KCAT_ON) return false;
+    if (!kw) return true;
+    return (it.stem + ' ' + (it.cat || '') + ' ' + (it.desc || '') + ' ' + (it.folder || '')).toLowerCase().indexOf(kw) >= 0;
+  });
+}
+
+function kRenderCats() {
+  const box = $('kcats');
+  box.innerHTML = '';
+  const mk = (label, n, key) => {
+    const d = document.createElement('div');
+    d.className = 'chip' + (KCAT_ON === key ? ' on' : '');
+    d.textContent = label + ' ' + n;
+    d.onclick = () => { KCAT_ON = (KCAT_ON === key ? null : key); kRender(); };
+    box.appendChild(d);
+  };
+  mk('全部', ITEMS.length, null);
+  for (const c of KC) mk(c.name, c.count, c.name);
+}
+
+function kRow(it) {
+  const cur = it.cat || '未分类';
+  const d = document.createElement('div');
+  d.className = 'krow' + (KSEL.has(it.id) ? ' on' : '');
+  d.innerHTML =
+    '<input type="checkbox" class="kck"' + (KSEL.has(it.id) ? ' checked' : '') + '>' +
+    '<div class="kthumb">' + (it.thumb ? '<img loading="lazy" src="/api/plug/astrbot_plugin_lora_menu/img/thumb/' + it.id + '?v=' + (it.thumb_v || 0) + '" alt="">' : '无图') + '</div>' +
+    '<div class="kmain">' +
+      '<div class="kname" title="' + esc(it.loader) + '">' + esc(it.stem) + '</div>' +
+      '<div class="ksub">' + esc(it.folder) + ' · ' + it.size_mb + 'MB</div>' +
+    '</div>' +
+    '<select class="ksel">' + kOptions(cur) + '</select>';
+  d.querySelector('.kck').onchange = e => {
+    if (e.target.checked) KSEL.add(it.id); else KSEL.delete(it.id);
+    d.classList.toggle('on', e.target.checked);
+    kBar();
+  };
+  d.querySelector('.ksel').onchange = e => kAssign([it.id], e.target.value);
+  return d;
+}
+
+function kBar() {
+  const list = kFiltered();
+  const all = list.length > 0 && list.every(it => KSEL.has(it.id));
+  $('kall').textContent = all ? '取消全选' : '全选这 ' + list.length + ' 条';
+  $('kbulk').classList.toggle('hidden', KSEL.size === 0);
+  if (KSEL.size) {
+    $('knum').textContent = KSEL.size;
+    $('kto').innerHTML = kOptions($('kto').value || '');
+  }
+}
+
+function kRenderMan() {
+  const box = $('kman');
+  box.innerHTML = '';
+  $('kmcnt').textContent = KC.length + ' 个';
+  if (!KC.length) {
+    box.innerHTML = '<div class="empty">还没有分类。<br>底下新建一个，再来这边把条目挑过去。</div>';
+    return;
+  }
+  for (const c of KC) {
+    const d = document.createElement('div');
+    d.className = 'kmrow';
+    d.innerHTML = '<input value="' + esc(c.name) + '" spellcheck="false"><span class="kn">' + c.count + '</span>' +
+                  '<button class="kx" title="删掉这个分类（里面的条目落到「未分类」）">×</button>';
+    const inp = d.querySelector('input');
+    inp.onkeydown = e => {
+      if (e.key === 'Enter') inp.blur();
+      if (e.key === 'Escape') { inp.value = c.name; inp.blur(); }
+    };
+    inp.onblur = () => {
+      const to = inp.value.trim();
+      if (!to || to === c.name) { inp.value = c.name; return; }
+      kPost('/api/cats', { op: 'rename', from: c.name, to: to });
+    };
+    const x = d.querySelector('.kx');
+    let armed = null;
+    x.onclick = () => {
+      if (armed) { clearTimeout(armed); armed = null; kPost('/api/cats', { op: 'delete', name: c.name }); return; }
+      x.classList.add('arm');
+      x.textContent = '真删';
+      armed = setTimeout(() => { armed = null; x.classList.remove('arm'); x.textContent = '×'; }, 3000);
+    };
+    box.appendChild(d);
+  }
+}
+
+function kRender() {
+  kRenderCats();
+  const list = kFiltered();
+  const cnt = list.length + ' / ' + ITEMS.length + ' 条';
+  $('kstat').textContent = cnt;
+  if (MODE === 'cat') $('cnt').textContent = cnt;
+  const box = $('klist');
+  box.innerHTML = '';
+  if (!list.length) box.innerHTML = '<div class="empty">没搜到。</div>';
+  for (const it of list) box.appendChild(kRow(it));
+  kBar();
+  kRenderMan();
+}
+
+async function kPost(url, payload) {
+  let r, txt;
+  try {
+    r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    txt = await r.text();
+  } catch (e) {
+    toast('连不上服务：' + (e.message || e), true);
+    return null;
+  }
+  let j = null;
+  try { j = JSON.parse(txt); } catch {
+    toast('服务端回 ' + r.status + '：' + txt.slice(0, 60), true);
+    return null;
+  }
+  if (!j.ok) {
+    toast(j.error || '没成', true);
+    await load();
+    return null;
+  }
+  await load();
+  return j;
+}
+
+async function kAssign(ids, cat) {
+  if (!ids.length) return;
+  if (!cat) { kRender(); return; }
+  const j = await kPost('/api/item-cat', { ids: ids, cat: cat });
+  if (j) {
+    KSEL.clear();
+    toast(j.n ? '挪了 ' + j.n + ' 条 → ' + cat : '它们本来就在这一类');
+  }
+}
+
+$('kall').onclick = () => {
+  const list = kFiltered();
+  const all = list.length > 0 && list.every(it => KSEL.has(it.id));
+  for (const it of list) { if (all) KSEL.delete(it.id); else KSEL.add(it.id); }
+  kRender();
+};
+
+$('kapply').onclick = () => kAssign([...KSEL], $('kto').value);
+$('kclr').onclick = () => { KSEL.clear(); kRender(); };
+
+$('knewGo').onclick = async () => {
+  const nm = $('knew').value.trim();
+  if (!nm) return toast('先写个名字', true);
+  const j = await kPost('/api/cats', { op: 'add', name: nm });
+  if (j) { $('knew').value = ''; toast('建好了：' + nm); }
+};
+$('knew').onkeydown = e => { if (e.key === 'Enter') $('knewGo').onclick(); };
+
+function pickThumb(it){
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/png,image/jpeg,image/webp,image/gif';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (f.size > 12 * 1048576) return toast('图太大了，12MB 以内', true);
+    try {
+      // 服务端那条路由其实是 /thumb/<id>，以前写成了 /api/thumb/ —— 404 回的是纯文本
+      // 「not found」，硬 JSON.parse 就炸成 Unexpected token 'o'。这里两边都兜住。
+      const r = await fetch('/api/plug/astrbot_plugin_lora_menu/img/thumb/' + encodeURIComponent(it.id), {
+        method: 'POST',
+        headers: { 'Content-Type': f.type || 'image/png', 'X-Filename': encodeURIComponent(f.name) },
+        body: f,
+      });
+      const txt = await r.text();
+      let j = null;
+      try { j = JSON.parse(txt); } catch { throw new Error(`服务端回 ${r.status}：${txt.slice(0, 60)}`); }
+      if (!j.ok) throw new Error(j.error || '没存上');
+      it.thumb = j.thumb;
+      it.thumb_v = Date.now();
+      renderGrid();
+      kRender();
+      toast('预览图换好了');
+    } catch (e) {
+      toast('没换成：' + (e.message || e), true);
+    }
+  };
+  inp.click();
+}
+
+async function load(){
+  const j = await (await fetch('/api/items')).json();
+  ITEMS = Array.isArray(j) ? j : (j.items || []);
+  ACCEL = Array.isArray(j) ? [] : (j.accel || []);
+  const sel = await (await fetch('/api/selected')).json();
+  CHAIN = Array.isArray(sel.chain) ? sel.chain.slice() : [];
+  try {
+    const cj = await (await fetch('/api/cats')).json();
+    KC = Array.isArray(cj.cats) ? cj.cats : [];
+  } catch { KC = []; }
+  await psLoad();
+  rmLoad();
+  renderCats(); renderGrid(); renderChain(); renderAccel(); kRender();
+}
+
+$('q').oninput = e => {
+  const v = e.target.value;
+  if (MODE === 'prompt') { Pq = v; pRender(); return; }
+  if (MODE === 'tag') {
+    TQ = v;
+    if (v) { TK = ''; TC = ''; TPG = ''; }      // 搜索走全库，别被左栏的类目卡住
+    clearTimeout(TQ_t); TQ_t = setTimeout(tGo, 260); return;
+  }
+  if (MODE === 'cost') { CQ = v; clearTimeout(CQ_t); CQ_t = setTimeout(cGo, 260); return; }
+  if (MODE === 'pose') { OQ = v; clearTimeout(OQ_t); OQ_t = setTimeout(oGo, 260); return; }
+  if (MODE === 'cat') { KQ = v; kRender(); return; }
+  q = v; renderGrid();
+};
+
+$('save').onclick = async () => {
+  const r = await fetch('/api/selected', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chain: CHAIN })
+  });
+  const j = await r.json();
+  if (j.ok) toast(`存好了，${j.count} 条`);
+  else toast('没存上：' + j.error, true);
+};
+
+$('reload').onclick = () => load().then(() => toast('重读完了'));
+
+$('dirGo').onclick = async () => {
+  const dir = $('dirIn').value.trim();
+  if (!dir) return toast('先填一个目录', true);
+  const btn = $('dirGo');
+  btn.disabled = true; btn.textContent = '扫着…';
+  try {
+    const r = await fetch('/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dir })
+    });
+    const j = await r.json();
+    if (!j.ok) { toast('没扫成：' + j.error, true); return; }
+    await load();
+    const bits = [`扫到 ${j.files} 个`, `新加 ${j.added + j.addedAccel} 条`];
+    if (j.addedAccel) bits.push(`其中加速器 ${j.addedAccel}`);
+    if (j.skipped) bits.push(`已有的跳过 ${j.skipped}`);
+    if (j.renamed) bits.push(`改名更新 ${j.renamed}`);
+    if (j.dropped) bits.push(`文件没了移走 ${j.dropped}`);
+    if (j.infoFilled) bits.push(`补简介 ${j.infoFilled}`);
+    toast(bits.join('，'));
+  } catch (e) {
+    toast('没扫成：' + e.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = '扫描';
+  }
+};
+
+$('dirIn').onkeydown = e => { if (e.key === 'Enter') $('dirGo').click(); };
+$('pcq').oninput = e => { PCQ.q = e.target.value; pRenderCats(); };
+$('pcq').onkeydown = e => { if (e.key === 'Escape') { e.target.value = ''; PCQ.q = ''; pRenderCats(); } };
+
+$('clear').onclick = () => { CHAIN = []; renderGrid(); renderChain(); };
+
+// ============ 提示词库那一页 ============
+let MODE = 'lora';
+let PL = [], PC = [], PCat = null, Pq = '', PSEL = null;
+let PVAL_TEXT = '';
+
+let PC_DIRTY = true;
+const PCQ = { q: '' };
+
+function pRenderCats(){
+  const nav = $('pcats');
+  const q = PCQ.q.trim().toLowerCase();
+  const list = q ? PC.filter(c => c.name.toLowerCase().includes(q)) : PC;
+  let max = 1;
+  for (const c of PC) if (c.count > max) max = c.count;
+  if (PL.length > max) max = PL.length;
+  let h = `<button class="pcat ${PCat ? '' : 'on'}" data-c="" title="全部 ${PL.length} 条"><i style="width:100%"></i><span class="nm">全部</span><span class="ct">${PL.length}</span></button>`;
+  for (const c of list) {
+    const pct = Math.max(3, Math.round(Math.sqrt(c.count / max) * 100));
+    h += `<button class="pcat ${PCat === c.name ? 'on' : ''}" data-c="${esc(c.name)}" title="${esc(c.name)} · ${c.count} 条"><i style="width:${pct}%"></i><span class="nm">${esc(c.name)}</span><span class="ct">${c.count}</span></button>`;
+  }
+  if (!list.length) h += '<div class="pcats-none">没有叫这个的分类。<br>换个词试试。</div>';
+  nav.innerHTML = h;
+  nav.querySelectorAll('.pcat').forEach(el => {
+    el.onclick = () => {
+      PCat = el.dataset.c || null;
+      nav.querySelectorAll('.pcat').forEach(b => b.classList.toggle('on', (b.dataset.c || '') === (PCat || '')));
+      $('pazcatsel').textContent = PCat || '';
+      pRenderGrid();
+    };
+  });
+  $('pazcatsel').textContent = PCat || '';
+}
+
+function pRenderGrid(){
+  const kw = Pq.trim().toLowerCase();
+  const rows = PL.filter(it => (!PCat || it.c === PCat) && (!kw || it.n.toLowerCase().includes(kw)));
+  const box = $('pgrid');
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty">没搜到。<br>换个词试试，或者点左边的「全部」。</div>';
+    return;
+  }
+  const cut = 400;
+  box.innerHTML = rows.slice(0, cut).map(it => `
+    <div class="card ${PSEL && PSEL.name === it.n ? 'on' : ''}" data-n="${esc(it.n)}">
+      <div class="bd">
+        <div class="nm" title="${esc(it.n)}">${esc(it.n)}</div>
+        <div class="ct">${esc(it.c)} · ${it.z ? `中文 ${it.zl} 字` : `原文 ${it.l} 字符`}</div>
+        <div class="ds">点一下就用这条（词库只挂一条）</div>
+      </div>
+      <div class="ck"></div>
+    </div>`).join('')
+    + (rows.length > cut ? `<div class="empty">下面还有 ${rows.length - cut} 条没画出来（一共 ${rows.length} 条，只渲染前 ${cut} 条）。<br>搜索和分类是对全部 ${PL.length} 条筛的，直接打字找。</div>` : '');
+  box.querySelectorAll('.card').forEach(el => { el.onclick = () => pPick(el.dataset.n); });
+}
+
+function pRender(){
+  if (PC_DIRTY) { PC_DIRTY = false; pRenderCats(); }
+  pRenderGrid();
+}
+
+function fillPval(it, emptyText){
+  const v = $('pval');
+  if (!it) {
+    const z = document.createElement('div');
+    z.className = 'pzh none';
+    z.textContent = emptyText || '左边点一条，这里显示整段词。';
+    v.innerHTML = ''; v.appendChild(z);
+    PVAL_TEXT = '';
+    return;
+  }
+  PVAL_TEXT = it.value || '';
+  const pairs = it.pairs || [];
+  const hits = pairs.filter(x => x.zh);
+  const zh = (it.zh || '').trim();
+
+  v.innerHTML = '';
+
+  // 顶部说明：这条中文是怎么来的
+  const note = document.createElement('div');
+  note.className = 'pzhnote';
+  const kind = it.auto === 3 ? '整段译'
+    : (it.auto === 2 ? '词表拼接 · 待重译'
+    : (it.auto === 1 ? '旧摘要 · 待重译'
+    : (zh ? '旧摘要 · 待重译' : '还没中文')));
+  note.textContent = zh
+    ? kind + ' · ' + zh.length + ' 字 / 原文 ' + (it.value || '').length + ' 字符'
+    : '还没中文 · 原文 ' + (it.value || '').length + ' 字符';
+  note.className = 'pzhnote' + (it.auto === 3 ? ' good' : (zh ? ' warn' : ''));
+  v.appendChild(note);
+
+  // 中文整段
+  const body = document.createElement('div');
+  body.className = 'pzhbig' + (zh ? '' : ' none');
+  body.textContent = zh || '（这条还没有中文）';
+  v.appendChild(body);
+
+  // 词典命中（体现「标签库有就用库里的意思」）
+  if (hits.length) {
+    const tm = document.createElement('div');
+    tm.className = 'penterm';
+    const uniq = [];
+    const seen = {};
+    for (const x of hits) { if (!seen[x.zh]) { seen[x.zh] = 1; uniq.push(x.en + ' → ' + x.zh); } }
+    // 只露一行，明细放 title，鼠标停上去才看
+    tm.textContent = '标签库命中 ' + hits.length + ' 处（' + uniq.length + ' 个术语）';
+    tm.title = uniq.join(String.fromCharCode(10));
+    v.appendChild(tm);
+  }
+
+  // 英文原文
+  const enAll = document.createElement('div');
+  enAll.className = 'pensrc';
+  enAll.textContent = '原文：' + (it.value || '');
+  v.appendChild(enAll);
+}
+
+async function pPick(name){
+  try {
+    const r = await fetch('/api/prompt-selected', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    const j = await r.json();
+    if (!j.ok) return toast('没选上：' + j.error, true);
+    const r2 = await fetch('/api/prompt?name=' + encodeURIComponent(name));
+    const it = await r2.json();
+    PSEL = { name: it.name, cat: it.cat, value: it.value, zh: it.zh || '', auto: it.auto || 0, pairs: it.pairs || [] };
+    fillPval(PSEL);
+    $('pstate').textContent = it.name;
+    pRender();
+    toast('用上这条了：' + it.name);
+  } catch (e) {
+    toast('没选上：' + e.message, true);
+  }
+}
+
+async function pLoad(){
+  const j = await (await fetch('/api/prompts')).json();
+  PL = j.items || [];
+  PC = j.cats || [];
+  PC_DIRTY = true;
+  const s = await (await fetch('/api/prompt-selected')).json();
+  if (s && s.item && s.item.name) {
+    let pj = {};
+    try { pj = await (await fetch('/api/prompt?name=' + encodeURIComponent(s.item.name))).json(); } catch (e) {}
+    PSEL = { name: s.item.name, cat: s.item.cat, value: s.item.value, zh: s.item.zh || '', auto: s.item.auto || 0, pairs: pj.pairs || [] };
+    fillPval(PSEL);
+    $('pstate').textContent = s.item.name;
+  } else {
+    PSEL = null;
+    fillPval(null);
+    $('pstate').textContent = '没选';
+  }
+  pRender();
+  pAutoLabel();
+}
+
+// ── 导入资源包（Gallery 导出的 manifest.json）──
+async function pImport(){
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const lower = f.name.toLowerCase();
+    let nm = lower.endsWith('.json') ? f.name.slice(0, -5) : f.name;
+    $('pazstat').textContent = '正在读 ' + f.name + '…';
+    try {
+      const txt = await f.text();
+      $('pazstat').textContent = '读到 ' + (txt.length / 1048576).toFixed(1) + 'MB，正在导入…';
+      let data = null;
+      try { data = JSON.parse(txt); } catch (e) { throw new Error('不是合法的 JSON'); }
+      // 图库导出里 images 那几万条远程图链接服务端根本不用，先剥掉再传，不然包会大三四倍
+      if (Array.isArray(data.prompts)) {
+        data = { version: data.version || 2, rootCategoryName: data.rootCategoryName || '', categories: data.categories || [], prompts: data.prompts };
+      }
+      if (data.rootCategoryName) nm = String(data.rootCategoryName).trim() || nm;
+      const r = await fetch('/api/prompts/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nm, data })
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || '服务器没收下');
+      await pLoad();
+      $('pazstat').textContent = '导入 ' + j.added + ' 条，现在共 ' + j.total + ' 条 / ' + j.cats + ' 类';
+      toast('导入 ' + j.added + ' 条，现在共 ' + j.total + ' 条');
+    } catch (e) {
+      $('pazstat').textContent = '';
+      toast('导入没成：' + e.message, true);
+    }
+  };
+  inp.click();
+}
+$('pimprt').onclick = pImport;
+
+// ── 一键自动翻译 ──
+let AZT = null, AZTMR = 0;
+function pAutoLabel(){
+  const miss = PL.filter(x => !x.z).length;
+  $('pauto').textContent = miss ? `一键翻译缺的 ${miss} 条` : '补齐检查';
+}
+function pAutoPoll(){
+  clearTimeout(AZTMR);
+  AZTMR = setTimeout(async () => {
+    try {
+      const j = await (await fetch('/api/auto-zh')).json();
+      $('pauto').disabled = !!j.running;
+      if (j.running) {
+        $('pazstat').textContent = `翻到 ${j.done}/${j.total}` + (j.failed ? `，失败 ${j.failed}` : '');
+        return pAutoPoll();
+      }
+      if (AZT) {
+        AZT = null;
+        $('pazstat').textContent = `翻完了，成功 ${j.done} 条` + (j.failed ? `，失败 ${j.failed}` : '');
+        await pLoad();
+        pAutoLabel();
+      }
+    } catch (e) {}
+  }, 1500);
+}
+$('pauto').onclick = async () => {
+  const miss = PL.filter(x => !x.z).length;
+  if (!miss) return toast('全都有中文了');
+  if (!confirm(`有 ${miss} 条还没中文。只查本地短语词表拼，不叫任何模型（不占显卡、不花钱）——翻过的会记住，下次不重复翻。跑起来很快。`)) return;
+  $('pauto').disabled = true;
+  $('pazstat').textContent = '正在起翻译…';
+  try {
+    const r = await fetch('/api/auto-zh', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'auto' })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '起不来');
+    AZT = j;
+    $('pazstat').textContent = `已开始 ${j.total} 条`;
+    pAutoPoll();
+  } catch (e) {
+    toast('起不来：' + e.message, true);
+    $('pauto').disabled = false;
+    $('pazstat').textContent = '';
+  }
+};
+
+
+const PAGES = ['lora', 'cat', 'prompt', 'tag', 'cost', 'pose', 'gen'];
+
+function showPage(which, noHash){
+  MODE = which;
+  // 记进地址栏，刷新能停在原处
+  if (!noHash && PAGES.includes(which)) {
+    const want = which === 'lora' ? '' : '#' + which;
+    if ((location.hash || '') !== want) {
+      try { history.replaceState(null, '', want || location.pathname + location.search); }
+      catch { location.hash = want; }
+    }
+  }
+  [['tabLora','lora'],['tabCat','cat'],['tabPrompt','prompt'],['tabTag','tag'],['tabCost','cost'],['tabPose','pose'],['tabGen','gen']]
+    .forEach(([id, k]) => $(id).classList.toggle('on', which === k));
+  [['lpage','lora'],['kpage','cat'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['gpage','gen']]
+    .forEach(([id, k]) => $(id).classList.toggle('hidden', which !== k));
+  const qEl = $('q');
+  qEl.value = '';
+  qEl.placeholder = {
+    lora: '搜名字、分类、说明…（比如 丝袜 / 平涂 / 加速）',
+    cat: '搜名字、目录…（在这堆 lora 里找人）',
+    prompt: '搜词条名…（比如 自拍 / 裸胸 / 户外）',
+    tag: '搜标签…中文英文都行（比如 甘雨 / 微笑 / 丝袜）',
+    cost: '搜衣装…（比如 牛仔 / 针织 / 连衣裙 / 黑色）',
+    pose: '搜姿势…（比如 坐姿 / 跪立 / 趴卧，或 P012）',
+    gen: ''
+  }[which] || '';
+  // 标签库自己带计数和清空，顶栏这两件就别重复露出来
+  const t = which === 'tag' ? 'none' : '';
+  $('cnt').style.display = t;
+  $('clear').style.display = t;
+  if (which === 'lora') { q = ''; renderGrid(); }
+  else if (which === 'cat') { KQ = ''; kRender(); }
+  else if (which === 'prompt') { Pq = ''; pRender(); }
+  else if (which === 'tag') { TQ = ''; tGo(); }
+  else if (which === 'cost') { CQ = ''; cGo(); }
+  else if (which === 'pose') { OQ = ''; oGo(); }
+  else if (which === 'gen') { gInit(); }
+}
+
+$('tabLora').onclick = () => showPage('lora');
+$('tabCat').onclick = () => showPage('cat');
+$('tabPrompt').onclick = () => showPage('prompt');
+$('tabTag').onclick = () => showPage('tag');
+$('tabCost').onclick = () => showPage('cost');
+$('tabPose').onclick = () => showPage('pose');
+$('tabGen').onclick = () => showPage('gen');
+
+// —— 出图：直接敲 ComfyUI，勾好的链一起带上 ——
+let GREADY = false, GPID = '', GTP = null;
+async function gInit(){
+  if (GREADY) return;
+  GREADY = true;
+  try {
+    const r = await fetch('/api/studio'); const j = await r.json();
+    const on = j.comfy && j.comfy.online;
+    $('gstat').textContent = on ? 'ComfyUI 在线' : 'ComfyUI 没开（8188 空着）';
+    const p = (j.forge && j.forge.params) || {};
+    if (p.steps) $('gsteps').value = p.steps;
+    if (p.cfg != null && p.cfg !== '') $('gcfg').value = p.cfg;
+    if (p.w) $('gw').value = p.w;
+    if (p.h) $('gh').value = p.h;
+    if (p.seed) $('gseed').value = p.seed;
+    if (p.sampler) $('gsampler').value = p.sampler;
+    if (p.scheduler) $('gsched').value = p.scheduler;
+    const sel = $('gModel');
+    sel.innerHTML = '';
+    for (const m of (Array.isArray(j.models) ? j.models : [])) {
+      const o = document.createElement('option');
+      o.value = (m.src || 'unet') + '|' + m.name;
+      o.textContent = (m.src === 'ckpt' ? 'CKPT · ' : 'UNET · ') + m.name;
+      sel.appendChild(o);
+    }
+    if (p.base) {
+      const v = (p.kind || 'unet') + '|' + p.base;
+      if ([...sel.options].some(o => o.value === v)) sel.value = v;
+    }
+    const ws = $('gWf');
+    try {
+      const wr = await fetch('/api/workflows'); const wj = await wr.json();
+      for (const f of (wj.files || [])) {
+        const o = document.createElement('option');
+        o.value = f.name; o.textContent = f.name;
+        ws.appendChild(o);
+      }
+      if (wj.current) ws.value = wj.current;
+    } catch (e) {}
+    sel.onchange = saveGen; ws.onchange = saveGen;
+    gHint();
+    if (Array.isArray(j.forge && j.forge.positive) && !$('gpos').value) {
+      const t = j.forge.positive.map(e => e && e.text).filter(Boolean).join(', ');
+      if (t) $('gpos').value = t;
+    }
+    if (Array.isArray(j.forge && j.forge.negative) && !$('gneg').value) {
+      const t = j.forge.negative.map(e => e && e.text).filter(Boolean).join(', ');
+      if (t) $('gneg').value = t;
+    }
+  } catch (e) { $('gstat').textContent = '读不到服务状态'; }
+}
+async function saveGen(){
+  const parts = $('gModel').value.split('|');
+  const kind = parts.shift();
+  const base = parts.join('|');
+  try {
+    await fetch('/api/gen/settings', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ params: { base, kind }, workflow: $('gWf').value }) });
+    gHint();
+  } catch (e) { toast('没存上', true); }
+}
+function gHint(){
+  const wf = $('gWf').value;
+  const parts = $('gModel').value.split('|'); parts.shift();
+  const base = parts.join('|');
+  $('gstat').textContent = (wf ? '走工作流：' + wf : '内置模板（勾选链一起上）') + (base ? ' · ' + base.split('\\').pop() : '');
+}
+async function gRun(){
+  const pos = $('gpos').value.trim();
+  if (!pos) return toast('正向先写点东西', true);
+  const loras = CHAIN.map(c => ({ loader: c.loader, weight: c.weight }));
+  const mp = $('gModel').value.split('|'); const gkind = mp.shift(); const gbase = mp.join('|');
+  const gwf = $('gWf').value;
+  const gparams = {
+    steps: +$('gsteps').value || 32,
+    cfg: ($('gcfg').value === '' ? 1 : +$('gcfg').value),
+    w: +$('gw').value || 896,
+    h: +$('gh').value || 1344,
+    seed: +$('gseed').value || Math.floor(Math.random() * 1e9),
+    sampler: ($('gsampler').value || 'euler').trim(),
+    scheduler: ($('gsched').value || 'simple').trim(),
+    base: gbase, kind: gkind, workflow: gwf
+  };
+  // 出图前把这一套参数记进存档，下次打开界面还是这套
+  try {
+    await fetch('/api/gen/settings', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ params: gparams, workflow: gwf }) });
+  } catch (e) {}
+  $('gstat').textContent = '发出去等图…';
+  $('gRun').disabled = true;
+  let j;
+  try {
+    const r = await fetch('/api/gen', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        pos, neg: $('gneg').value, loras,
+        params: gparams
+      })
+    });
+    const t = await r.text();
+    try { j = JSON.parse(t); } catch { throw new Error('服务端回 ' + r.status + '：' + t.slice(0, 60)); }
+  } catch (e) {
+    $('gstat').textContent = String(e.message || e);
+    $('gRun').disabled = false; return;
+  }
+  if (!j.ok) { $('gstat').textContent = j.error || '没发出去'; $('gRun').disabled = false; return; }
+  GPID = j.pid;
+  $('gstat').textContent = '送进去了，' + j.nodes + ' 个节点，挂 ' + loras.length + ' 条 lora';
+  if (GTP) clearInterval(GTP);
+  GTP = setInterval(gPoll, 1500);
+}
+async function gPoll(){
+  if (!GPID) return;
+  let j;
+  try { const r = await fetch('/api/gen?pid=' + encodeURIComponent(GPID)); j = await r.json(); }
+  catch { return; }
+  if (j.state === 'done') {
+    clearInterval(GTP); GTP = null; GPID = '';
+    $('gRun').disabled = false;
+    $('gstat').textContent = '出完了';
+    for (const im of (j.images || [])) {
+      const i = document.createElement('img');
+      i.src = im.url;
+      $('gout').prepend(i);
+    }
+    $('gcnt').textContent = $('gout').children.length + ' 张';
+  } else if (j.state === 'error') {
+    clearInterval(GTP); GTP = null; GPID = '';
+    $('gRun').disabled = false;
+    $('gstat').textContent = 'ComfyUI 报错了：' + JSON.stringify(j.error || j.msg || '').slice(0, 200);
+  } else {
+    $('gstat').textContent = j.msg || '正在出图';
+  }
+}
+$('gRun').onclick = gRun;
+
+$('pcopy').onclick = async () => {
+  if (!PSEL) return toast('还没选', true);
+  try { await navigator.clipboard.writeText(PVAL_TEXT || ''); toast('英文原文复制好了'); }
+  catch { toast('复制不了，手动选一下', true); }
+};
+
+$('pnone').onclick = async () => {
+  try {
+    await fetch('/api/prompt-selected', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '' })
+    });
+    PSEL = null;
+    fillPval(null);
+    $('pstate').textContent = '没选';
+    pRender();
+    toast('不挂了');
+  } catch (e) { toast('没撤掉：' + e.message, true); }
+};
+
+async function getJSON(u){
+  const r = await fetch(u);
+  if (!r.ok) throw new Error(u + ' → ' + r.status);
+  return r.json();
+}
+async function postJSON(u, obj){
+  const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
+  if (!r.ok) throw new Error(u + ' → ' + r.status);
+  return r.json();
+}
+function chipRow(box, arr, cur, onPick){
+  box.innerHTML = '';
+  arr.forEach(x => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (cur === x.v ? ' on' : '');
+    b.textContent = x.n;
+    b.onclick = () => onPick(x.v);
+    box.appendChild(b);
+  });
+}
+
+/* ══════════ 标签库（照 Prompt Forge 的三栏） ══════════ */
+const TLIM = 120;
+// 左栏每一项前面那个小图标，照参照物那样一类一个
+const TICO = {
+  character: '\u{1F3AD}', artist: '\u{1F3A8}', copyright: '\u{1F4D6}', general: '\u25C8',
+  '物件': '\u{1F9F0}', '主题': '\u2726', '服装': '\u{1F457}', '外貌': '\u{1F441}\uFE0F',
+  '构图': '\u{1F5BC}\uFE0F', '动作': '\u{1F938}', '性相关': '\u{1F51E}', '其它': '\u2026',
+  '全部': '\u25A6', '自定义': '\u2B50',
+};
+let TQ = '', TK = '', TC = '', TL = [], Ttot = 0, TOFF = 0, TQ_t = null;
+let TSIDE = 'pos';                  // pos 正向 / neg 负面，两边各自一套
+let TPOS = [], TNEG = [];
+let TPG = '';                       // 左栏选中的语义分类（照提示词生成器那套）
+let TNAV = null;                    // 左栏只算一次，之后缓存
+const TSEL = () => (TSIDE === 'pos' ? TPOS : TNEG);
+
+async function tGo(){ TOFF = 0; TL = []; await tLoad(); }
+async function tMore(){ TOFF += TLIM; await tLoad(); }
+
+async function tLoad(){
+  const p = new URLSearchParams();
+  if (TK) p.set('kind', TK);
+  if (TC) p.set('cat', TC);
+  if (TQ) p.set('q', TQ);
+  if (TPG) p.set('pg', TPG);
+  p.set('limit', TLIM); p.set('offset', TOFF);
+  let d;
+  try { d = await getJSON('/api/tags?' + p.toString()); }
+  catch (e) { return toast('标签库没读上：' + e.message, true); }
+  Ttot = d.total;
+  TL = TOFF === 0 ? d.items : TL.concat(d.items);
+  if (!TNAV) {
+    const ks = d.kinds.filter(x => x.c > 0);
+    const tot = ks.reduce((s, x) => s + x.c, 0);
+    const rest = d.cats.filter(x => x.name !== '其它' && x.name !== '自定义').sort((a, b) => b.count - a.count);
+    const oth = d.cats.find(x => x.name === '其它');
+    const pg = (d.pgcats || []).filter(x => !/^成人/.test(x.name));
+    const diy = d.cats.find(x => x.name === '自定义');
+    TNAV = {
+      tot,
+      pg: pg.map(x => ({ nm: x.name, ct: x.count, pg: x.name, ico: x.icon || '◇' })),
+      kinds: ks.map(x => ({ nm: x.n, ct: x.c, kind: x.k, ico: TICO[x.k] || '\u25C8' })),
+      cats: rest.map(x => ({ nm: x.name, ct: x.count, cat: x.name, ico: TICO[x.name] || '\u25C6' }))
+        .concat(oth ? [{ nm: oth.name, ct: oth.count, cat: oth.name, ico: TICO['其它'] }] : []),
+      diy: { nm: '自定义', ct: diy ? diy.count : 0, cat: '自定义', ico: TICO['自定义'] },
+    };
+  }
+  if (TOFF === 0) tNavRender();
+  tRender(); tSelRender();
+}
+
+function tNavRender(){
+  const nav = $('tcatnav'); nav.innerHTML = '';
+  const mk = (o, on, all) => {
+    const b = document.createElement('button');
+    b.className = 'tcat' + (on ? ' on' : '');
+    b._o = all ? { ct: o.ct, all: 1 } : o;
+    b.innerHTML = `<span class="ico">${o.ico || '·'}</span><span class="nm">${esc(o.nm)}</span><span class="ct">${o.ct}</span>`;
+    b.onclick = () => {
+      TK = o.kind || ''; TC = o.cat || ''; TPG = o.pg || '';
+      TQ = ''; $('q').value = '';       // 点了类目就把搜索收回去，别两个筛子叠着
+      tGo();
+    };
+    nav.appendChild(b);
+  };
+  const sep = () => { const d = document.createElement('div'); d.className = 'tsep'; nav.appendChild(d); };
+  mk({ nm: '全部', ct: TNAV.tot, ico: TICO['全部'] }, !TK && !TC && !TPG, 1);
+  if ((TNAV.pg || []).length) { sep(); TNAV.pg.forEach(o => mk(o, TPG === o.pg && !TK && !TC)); }
+  sep();
+  mk(TNAV.diy, TC === '自定义' && !TPG && !TK);
+  tNavUpd();
+}
+
+function tNavUpd(){                        // 左栏那个「已选/总数」跟着右栏动
+  const sel = TSEL();
+  document.querySelectorAll('#tcatnav .tcat').forEach(b => {
+    const o = b._o, ct = b.querySelector('.ct');
+    if (!o || !ct) return;
+    let n = 0;
+    if (o.all) n = sel.length;
+    else if (o.pg) n = sel.filter(x => (x.pc || '') === o.pg).length;
+    else if (o.kind) n = sel.filter(x => x.k === o.kind).length;
+    else if (o.cat) n = sel.filter(x => (x.cat || '其它') === o.cat).length;
+    ct.textContent = n ? n + '/' + o.ct : String(o.ct);
+  });
+}
+
+function tRender(){
+  const g = $('tgrid'); g.innerHTML = '';
+  const showZh = $('tzh').checked;
+  const sel = TSEL();
+  const has = new Set(sel.map(x => x.t));
+  if (!TL.length) g.innerHTML = '<div class="tgrp"><b>这一条没搜到</b></div>';
+  const realCt = (name, fb) => {          // 分组头上的数要跟左边分类那一栏对得上
+    if (!TNAV) return fb;
+    const c = TNAV.cats.find(x => x.cat === name) || TNAV.kinds.find(x => x.kind === name) || (TNAV.pg || []).find(x => x.pg === name);
+    return c ? c.ct : fb;
+  };
+  const groups = new Map();
+  TL.forEach(it => {
+    const k = TPG ? (it.pc || '其它') : (it.cat || '其它');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  });
+  groups.forEach((arr, name) => {
+    const solo = groups.size === 1 || !!TQ || !!TPG;   // 搜索结果只有一个筐，别挂「其它」那种筐名
+    if (!solo) {
+      const h = document.createElement('div');
+      h.className = 'tgrp';
+      h.innerHTML = `<b>${esc(name)}</b><span>— ${realCt(name, arr.length)}</span>`;
+      g.appendChild(h);
+    }
+    arr.forEach(it => {
+      const b = document.createElement('button');
+      b.className = 'tpill' + (has.has(it.t) ? ' on' : '');
+      b.innerHTML = esc(it.t)
+        + (showZh && it.zh ? `<span class="zh">（${esc(it.zh)}）</span>` : '');
+      b.onclick = (ev) => {
+        const box = TSEL();
+        const i = box.findIndex(x => x.t === it.t);
+        if (i >= 0) box.splice(i, 1);
+        else box.push({ t: it.t, zh: it.zh, cat: it.cat, pc: it.pc || '', w: ev.shiftKey ? 1.2 : 1 });
+        tRender(); tSelRender();
+      };
+      g.appendChild(b);
+    });
+  });
+  const kn = TK ? ((TNAV.kinds.find(x => x.kind === TK) || {}).nm || '') : '';
+  $('ttitle').textContent = TQ ? `搜「${TQ}」` : (TPG || TC || kn || '全部');
+  $('tres').textContent = `${Ttot} 项`;
+  const mm = $('tmore');
+  if (TL.length < Ttot) {
+    mm.innerHTML = '';
+    const b = document.createElement('button');
+    b.textContent = `再看一批（还剩 ${Ttot - TL.length}）`;
+    b.onclick = tMore; mm.appendChild(b);
+  } else mm.innerHTML = TL.length ? '<div class="none">到底了</div>' : '';
+}
+
+function tSelRender(){
+  const box = $('tsel'); box.innerHTML = '';
+  const sel = TSEL();
+  if (!sel.length) box.innerHTML = '<div class="empty">还没有选择提示词<br>点左侧标签即可加入（Shift+点击 = 权重 1.2）</div>';
+  sel.forEach((x, i) => {
+    const s = document.createElement('div');
+    s.className = 'tsi';
+    s.innerHTML = `<span class="tx">${esc(x.t)}`
+      + (x.w !== 1 ? `<span class="w">:${x.w}</span>` : '')
+      + (x.zh ? `<span class="zh">（${esc(x.zh)}）</span>` : '')
+      + `</span><button title="移掉">×</button>`;
+    s.querySelector('button').onclick = () => { sel.splice(i, 1); tRender(); tSelRender(); };
+    box.appendChild(s);
+  });
+  const mode = $('tsyntax').value;
+  let arr = sel.slice();
+  if ($('tsort').checked && TNAV) {           // 语义排序：同一分类的挨在一起
+    const ord = TNAV.cats.map(c => c.cat);
+    const ix = x => { const i = ord.indexOf(x.cat || '其它'); return i < 0 ? 999 : i; };
+    arr = arr.map((x, i) => ({ x, k: ix(x), i }))
+      .sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.x);
+  }
+  const escing = $('tesc').checked;
+  const list = arr.map(x => {
+    let s = mode === 'zh' ? (x.zh || x.t) : x.t;
+    if (escing) s = s.replace(/([()])/g, '\\$1');    // 括号转义，别被当成权重语法
+    if (x.w !== 1) s = `(${s}:${x.w})`;
+    return s;
+  });
+  $('tout').value = mode === 'line' ? list.join('\n') : list.join(', ');
+  const chars = list.join(', ').length;
+  $('tostat').textContent = `${sel.length} 个标签 · 约 ${sel.length ? Math.ceil(chars / 4) : 0} tokens`;
+  tNavUpd();
+}
+
+async function tCopyAll(){
+  const sel = TSEL();
+  if (!sel.length) return toast('还没挑', true);
+  try { await navigator.clipboard.writeText($('tout').value); toast(`复制了 ${sel.length} 个标签`); }
+  catch { $('tout').select(); toast('复制不了，已经全选，按 Ctrl+C', true); }
+}
+
+function tExport(){
+  if (!TL.length) return toast('还没有标签可导出', true);
+  const txt = TL.map(x => x.t).join(String.fromCharCode(10));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+  a.download = `标签库_${TL.length}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`导出了 ${TL.length} / ${Ttot} 个标签`);
+}
+
+// 导入：txt 一行一个（tag 或 tag,中文 或 tag<TAB>中文）、json 数组也行，都进「自定义」
+function tImport(){
+  const f = document.createElement('input');
+  f.type = 'file';
+  f.accept = '.txt,.json,text/plain,application/json';
+  f.onchange = async () => {
+    const file = f.files && f.files[0];
+    if (!file) return;
+    try { await tImportText(await file.text()); }
+    catch (e) { toast('这个文件读不动：' + e.message, true); }
+  };
+  f.click();
+}
+
+// 解析 + 上传，单独拎出来，好拿文本直接测
+async function tImportText(raw){
+  const s = String(raw || '').trim();
+  if (!s) return toast('这个文件是空的', true);
+  let add = [];
+  if (s[0] === '[' || s[0] === '{') {
+    const j = JSON.parse(s);
+    // Gallery 导出的资源包：里面是「整串提示词」，不是一个个标签，转去提示词库
+    if (j && Array.isArray(j.prompts) && j.prompts.length) {
+      toast('这是提示词资源包（' + j.prompts.length + ' 条），正在导进提示词库…');
+      const smart = {
+        version: j.version || 2,
+        rootCategoryName: j.rootCategoryName || '',
+        categories: j.categories || [],
+        prompts: j.prompts
+      };
+      const pr = await fetch('/api/prompts/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'gallery-' + Date.now(), data: smart })
+      });
+      const pj = await pr.json();
+      if (!pj.ok) return toast('导入没成：' + (pj.error || '服务器没收下'), true);
+      await pLoad();
+      toast('这个包是提示词不是标签，已经进「提示词库」了：' + pj.added + ' 条');
+      return pj;
+    }
+    const arr = Array.isArray(j) ? j : (j.items || []);
+    add = arr.map(x => (typeof x === 'string' ? { t: x, zh: '' } : { t: (x && x.t) || '', zh: (x && x.zh) || '' }));
+  } else {
+    add = s.split(/\r?\n/).map(line => {
+      const m = line.trim();
+      if (!m) return null;
+      const c = m.indexOf(',');
+      if (c > 0) return { t: m.slice(0, c).trim(), zh: m.slice(c + 1).trim() };
+      const t = m.indexOf(String.fromCharCode(9));
+      if (t > 0) return { t: m.slice(0, t).trim(), zh: m.slice(t + 1).trim() };
+      return { t: m, zh: '' };
+    }).filter(Boolean);
+  }
+  add = add.filter(x => x && x.t);
+  if (!add.length) return toast('里面没读出标签', true);
+  // 同一批里自己撞自己的先合成一条；后面那条带中文的补上前面的空
+  const seen = new Map();
+  for (const x of add) {
+    const p = seen.get(x.t);
+    if (!p) seen.set(x.t, x);
+    else if (!p.zh && x.zh) p.zh = x.zh;
+  }
+  const uniq = [...seen.values()];
+  const r = await postJSON('/api/tags/custom', { add: uniq });
+  TNAV = null;                            // 左栏那条「自定义」的条数要跟着涨
+  await tGo();
+  if (!r.added) toast(`这 ${r.dup} 条都已经有了，一个没加`, true);
+  else if (r.dup) toast(`导入 ${r.added} 个，跳过 ${r.dup} 个已有的（自定义共 ${r.total} 个）`);
+  else toast(`导入 ${r.added} 个标签，自定义共 ${r.total} 个`);
+  return r;
+}
+
+$('timprt').onclick = tImport;
+$('texp').onclick = tExport;
+$('tcopy2').onclick = tCopyAll;
+$('tclr').onclick = () => { TPOS = []; TNEG = []; tRender(); tSelRender(); };
+$('tclear2').onclick = () => { TSEL().length = 0; tRender(); tSelRender(); };
+$('tpos').onclick = () => { TSIDE = 'pos'; $('tpos').classList.add('on'); $('tneg').classList.remove('on'); tRender(); tSelRender(); };
+$('tneg').onclick = () => { TSIDE = 'neg'; $('tneg').classList.add('on'); $('tpos').classList.remove('on'); tRender(); tSelRender(); };
+
+// ===== 随机组合（照提示词生成器的做法规复刻：三套场景 + 四个开关 + 再摇一次） =====
+const RAND_SCENE = {
+  portrait: ['base', 'body', 'hair', 'face', 'expression', 'clothing', 'accessory', 'lighting', 'camera', 'composition'],
+  full: ['base', 'body', 'hair', 'face', 'expression', 'pose', 'clothing', 'accessory', 'lighting', 'camera', 'composition'],
+  scenery: ['base', 'body', 'hair', 'face', 'expression', 'pose', 'clothing', 'environment', 'weather', 'lighting', 'props']
+};
+const RAND_DENY = /\b(nsfw|explicit|questionable|sensitive|nude|topless|bottomless|rating)\b/i;
+const RAND_BASE_DENY = /\b(boy|boys|man|men|male|multiple|crowd)\b/i;
+let RPGC = null, RSCN = 'portrait', RNSFW = false, RSEL = [];
+const randChance = p => Math.random() < p;
+const randPick1 = a => (a && a.length) ? a[Math.floor(Math.random() * a.length)] : null;
+const isNsfwCat = id => /^nsfw_/.test(String(id));
+
+async function tRandCats(){
+  if (RPGC) return RPGC;
+  const r = await fetch('/api/tags/pgcat');
+  const j = await r.json();
+  RPGC = j.cats || [];
+  return RPGC;
+}
+function randPickTag(id){
+  const c = (RPGC || []).find(x => x.id === id);
+  if (!c) return null;
+  return randPick1(RNSFW ? c.tags : c.tags.filter(t => !RAND_DENY.test(t.t)));
+}
+function tRandGen(){
+  const out = [], seen = new Set();
+  const add = t => {
+    if (!t || !t.t) return;
+    const k = String(t.t).toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!k || seen.has(k)) return;
+    seen.add(k); out.push({ t: t.t, zh: t.zh || '' });
+  };
+  if ($('trandQuality').checked) { add({ t: 'masterpiece', zh: '杰作' }); add({ t: 'best quality', zh: '最佳质量' }); }
+  if ($('trandArtist').checked) add(randPickTag('artist'));
+  for (const id of RAND_SCENE[RSCN]) {
+    if (id === 'base') {
+      const c = (RPGC || []).find(x => x.id === 'base');
+      if (c) add(randPick1(c.tags.filter(t => !RAND_DENY.test(t.t) && !RAND_BASE_DENY.test(t.t))));
+      continue;
+    }
+    if (!randChance(0.78)) continue;
+    add(randPickTag(id));
+  }
+  if (RNSFW && Math.random() < 0.85) {
+    const ns = (RPGC || []).filter(c => isNsfwCat(c.id));
+    const c1 = randPick1(ns); if (c1) add(randPick1(c1.tags));
+    if (randChance(0.35)) { const c2 = randPick1(ns); if (c2) add(randPick1(c2.tags)); }
+  }
+  if ($('trandDice').checked) {
+    const pool = (RPGC || []).filter(c => c.id !== 'negative' && (RNSFW || !isNsfwCat(c.id)));
+    for (let i = 0; i < 8; i++) { const c = randPick1(pool); if (c) add(randPick1(c.tags)); }
+  }
+  RSEL = out;
+  tRandShow();
+}
+function tRandShow(){
+  $('trandChips').innerHTML = RSEL.map((t, i) =>
+    `<span class="tpill2" data-i="${i}" title="点击移除">${esc(t.t)}`
+    + (t.zh ? `<span class="zh">(${esc(t.zh)})</span>` : '') + `</span>`).join('');
+  const txt = RSEL.map(t => t.t).join(', ');
+  $('trandOutput').value = txt;
+  $('trandStat').textContent = `${RSEL.length} 个标签 · 约 ${txt ? Math.ceil(txt.length / 4) : 0} tokens`;
+}
+$('trand').onclick = async () => {
+  $('trandModal').hidden = false;
+  await tRandCats();
+  tRandGen();
+};
+$('trandClose').onclick = () => { $('trandModal').hidden = true; };
+$('trandReroll').onclick = () => tRandGen();
+['trandArtist', 'trandQuality', 'trandDice'].forEach(id => { $(id).onchange = () => tRandGen(); });
+$('trandNsfw').onchange = () => { RNSFW = $('trandNsfw').checked; };   // 照参照物：这个只存状态，不重摇
+$('trandScene').onclick = e => {
+  const b = e.target.closest('button[data-scene]');
+  if (!b) return;
+  RSCN = b.dataset.scene;
+  [...$('trandScene').children].forEach(x => x.classList.toggle('on', x === b));
+  tRandGen();
+};
+$('trandChips').onclick = e => {
+  const p = e.target.closest('.tpill2');
+  if (!p) return;
+  RSEL.splice(Number(p.dataset.i), 1);
+  tRandShow();
+};
+$('trandCopy').onclick = async () => {
+  const v = $('trandOutput').value;
+  if (!v) return toast('还没有标签', true);
+  try { await navigator.clipboard.writeText(v); toast(`复制了 ${RSEL.length} 个随机标签`); }
+  catch { $('trandOutput').select(); toast('复制不了，已经全选，按 Ctrl+C', true); }
+};
+$('trandApply').onclick = () => {
+  if (!RSEL.length) return toast('还没有标签可加', true);
+  if (TSIDE !== 'pos') { TSIDE = 'pos'; $('tpos').classList.add('on'); $('tneg').classList.remove('on'); }
+  const box = TSEL();
+  let n = 0;
+  for (const t of RSEL) {
+    if (box.some(x => x.t === t.t)) continue;
+    box.push({ t: t.t, zh: t.zh, cat: '', pc: '', w: 1 });
+    n++;
+  }
+  $('trandModal').hidden = true;
+  tRender(); tSelRender();
+  toast(n ? `已加入 ${n} 个随机标签` : '这些都已经在已选里了');
+};
+$('tzh').onchange = () => tRender();
+$('tsyntax').onchange = () => tSelRender();
+$('tesc').onchange = () => tSelRender();
+$('tsort').onchange = () => tSelRender();
+$('tgen').onclick = () => {
+  if (!TPOS.length && !TNEG.length) return toast('还没挑标签', true);
+  $('tabGen').click();
+  toast(`正向 ${TPOS.length} / 负面 ${TNEG.length}，去出图页搭`);
+};
+
+/* ══════════ 衣装库 ══════════ */
+const CLIM = 60;
+let CS = '', CC = '', CQ = '', CL = [], CSEL = null, Ctot = 0, COFF = 0, CQ_t = null;
+
+async function cGo(){ COFF = 0; CL = []; await cLoad(); }
+async function cMore(){ COFF += CLIM; await cLoad(); }
+
+async function cLoad(){
+  const p = new URLSearchParams();
+  if (CS) p.set('style', CS);
+  if (CC) p.set('cat', CC);
+  if (CQ) p.set('q', CQ);
+  p.set('limit', CLIM); p.set('offset', COFF);
+  let d;
+  try { d = await getJSON('/api/costumes?' + p.toString()); }
+  catch (e) { return toast('衣装库没读上：' + e.message, true); }
+  Ctot = d.total;
+  CL = COFF === 0 ? d.items : CL.concat(d.items);
+  if (COFF === 0) {
+    const c = d.counts || {};
+    chipRow($('cstyle'),
+      [{ n: `全部 ${c.all || d.total}`, v: '' }, { n: `写实 ${c.real || 0}`, v: 'real' }, { n: `二次元 ${c.anime || 0}`, v: 'anime' }],
+      CS, v => { CS = v; CC = ''; cGo(); });
+    chipRow($('ccats'),
+      [{ n: '全部', v: '' }].concat(d.cats.map(x => ({ n: `${x.name} ${x.count}`, v: x.name }))),
+      CC, v => { CC = v; cGo(); });
+  }
+  cRender();
+}
+
+function cRender(){
+  const g = $('cgrid'); g.innerHTML = '';
+  if (!CL.length) g.innerHTML = '<div class="ph" style="padding:20px 14px">没搜到这套。</div>';
+  CL.forEach(it => {
+    const d = document.createElement('div');
+    d.className = 'card';
+    if (CSEL && CSEL.id === it.id) d.style.borderColor = 'var(--acc)';
+    d.innerHTML = `<div class="th"><img loading="lazy" src="${it.thumb}" onerror="this.onerror=null;this.src='${it.full}'"></div>`
+      + '<div class="bd">'
+      + `<div class="nm">${esc(it.name)}</div>`
+      + `<div class="ct">${esc(it.cat)} · ${it.style === 'anime' ? '二次元' : '写实'}${it.adult ? ' · R18' : ''}</div>`
+      + `<div class="ds">${esc(it.kw)}</div>`
+      + '</div>';
+    d.onclick = () => { CSEL = it; cRender(); cShow(it); };
+    g.appendChild(d);
+  });
+  $('cnt').textContent = `${CL.length} / ${Ctot} 套`;
+  const mm = $('cmore');
+  if (CL.length < Ctot) {
+    mm.innerHTML = '';
+    const b = document.createElement('button');
+    b.textContent = `再看一批（还剩 ${Ctot - CL.length}）`;
+    b.onclick = cMore; mm.appendChild(b);
+  } else mm.innerHTML = CL.length ? '<div class="none">到底了</div>' : '';
+}
+
+function cShow(it){
+  $('cstate').textContent = `${it.id} · ${it.cat}`;
+  const v = $('cval');
+  v.innerHTML = `<img class="big" src="${it.full}" onerror="this.onerror=null;this.src='${it.thumb}'">`
+    + `<div class="vname">${esc(it.name)}</div>`
+    + `<div class="vmeta">${it.id} · ${esc(it.cat)} · ${it.style === 'anime' ? '二次元' : '写实'}${it.adult ? ' · 成人向' : ''}</div>`
+    + `<div class="vtags">${(it.tags || []).map(t => `<b>${esc(t)}</b>`).join('')}</div>`
+    + `<div class="vmeta" style="margin-top:9px">${esc(it.kw)}</div>`;
+  v.scrollTop = 0;
+}
+
+$('ccopy').onclick = async () => {
+  if (!CSEL) return toast('还没挑', true);
+  try { await navigator.clipboard.writeText(CSEL.kw); toast('关键词复制好了'); }
+  catch { toast('复制不了，手动选一下', true); }
+};
+$('copen').onclick = () => {
+  if (!CSEL) return toast('还没挑', true);
+  window.open(CSEL.full, '_blank');
+};
+
+/* ══════════ 姿势库 ══════════ */
+const OLIM = 60;
+let OS = '', OC = '', OQ = '', OL = [], OSEL = null, Otot = 0, OOFF = 0, OQ_t = null, OSYS = null;
+
+async function oGo(){ OOFF = 0; OL = []; await oLoad(); }
+async function oMore(){ OOFF += OLIM; await oLoad(); }
+
+async function oLoad(){
+  const p = new URLSearchParams();
+  if (OS) p.set('sys', OS);
+  if (OC) p.set('cat', OC);
+  if (OQ) p.set('q', OQ);
+  p.set('limit', OLIM); p.set('offset', OOFF);
+  let d;
+  try { d = await getJSON('/api/poses?' + p.toString()); }
+  catch (e) { return toast('姿势库没读上：' + e.message, true); }
+  Otot = d.total; OSYS = d.systems || [];
+  OL = OOFF === 0 ? d.items : OL.concat(d.items);
+  if (OOFF === 0) {
+    chipRow($('osys'),
+      [{ n: `全部 ${d.poseCount || d.total}`, v: '' }].concat(OSYS.map(x => ({ n: `${x.name} ${x.poseCount}`, v: x.id }))),
+      OS, v => { OS = v; OC = ''; oGo(); });
+    chipRow($('ocats'),
+      [{ n: '全部', v: '' }].concat(d.cats.map(x => ({ n: `${x.name} ${x.count}`, v: x.name }))),
+      OC, v => { OC = v; oGo(); });
+  }
+  oRender();
+}
+
+function oRender(){
+  const g = $('ogrid'); g.innerHTML = '';
+  if (!OL.length) g.innerHTML = '<div class="ph" style="padding:20px 14px">没搜到这个姿势。</div>';
+  OL.forEach(it => {
+    const v0 = it.views && it.views[0] ? it.views[0] : null;
+    const d = document.createElement('div');
+    d.className = 'card';
+    if (OSEL && OSEL.id === it.id) d.style.borderColor = 'var(--acc)';
+    d.innerHTML = `<div class="th">${v0 ? `<img loading="lazy" src="${v0.thumb}" onerror="this.onerror=null;this.src='${v0.full}'">` : ''}</div>`
+      + '<div class="bd">'
+      + `<div class="nm">${esc(it.name)}</div>`
+      + `<div class="ct">${esc(it.cat)} · ${esc(it.code)} · ${(it.views || []).length} 个角度</div>`
+      + `<div class="ds">${esc(it.system)}</div>`
+      + '</div>';
+    d.onclick = () => { OSEL = it; oRender(); oShow(it, 0); };
+    g.appendChild(d);
+  });
+  $('cnt').textContent = `${OL.length} / ${Otot} 组`;
+  const mm = $('omore');
+  if (OL.length < Otot) {
+    mm.innerHTML = '';
+    const b = document.createElement('button');
+    b.textContent = `再看一批（还剩 ${Otot - OL.length}）`;
+    b.onclick = oMore; mm.appendChild(b);
+  } else mm.innerHTML = OL.length ? '<div class="none">到底了</div>' : '';
+}
+
+function oShow(it, idx){
+  const vw = it.views[idx] || it.views[0];
+  $('ostate').textContent = `${it.code} · ${it.views.length} 个角度`;
+  const v = $('oval');
+  v.innerHTML = `<img class="big" src="${vw.full}" onerror="this.onerror=null;this.src='${vw.thumb}'">`
+    + `<div class="vname">${esc(it.name)}</div>`
+    + `<div class="vmeta">${esc(it.id)} · ${esc(it.system)} · ${esc(it.cat)} · 当前 ${esc(vw.angle)}</div>`
+    + '<div class="vrow">' + it.views.map((x, i) =>
+      `<figure class="${i === idx ? 'on' : ''}" data-i="${i}">`
+      + `<img loading="lazy" src="${x.thumb}" onerror="this.onerror=null;this.src='${x.full}'">`
+      + `<figcaption>${esc(x.angle)}</figcaption></figure>`).join('') + '</div>';
+  v.querySelectorAll('.vrow figure').forEach(f => {
+    f.onclick = () => oShow(it, +f.dataset.i);
+  });
+}
+
+$('ocopy').onclick = async () => {
+  if (!OSEL) return toast('还没挑', true);
+  try { await navigator.clipboard.writeText(OSEL.id); toast('姿势 id 复制好了'); }
+  catch { toast('复制不了，手动选一下', true); }
+};
+$('oopen').onclick = () => {
+  if (!OSEL) return toast('还没挑', true);
+  window.open(OSEL.views[0].full, '_blank');
+};
+
+load();
+pLoad().catch(e => toast('提示词库没读上：' + e.message, true));
+
+// 地址后面带 #tag / #cost / #pose / #prompt / #cat / #gen 就直接开到那一页
+const _hashGo = () => {
+  const h = (location.hash || '').replace('#', '');
+  if (PAGES.includes(h) && MODE !== h) showPage(h, true);
+};
+setTimeout(_hashGo, 60);
+window.addEventListener('hashchange', _hashGo);
+</script>
+</body>
+</html>

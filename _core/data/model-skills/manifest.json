@@ -1,0 +1,103 @@
+{
+  "pack": "mioha-model-skills",
+  "revision": "2026-11-15-v24",
+  "version": "19.0",
+  "structure": "directory/SKILL.md",
+  "entries": [
+    {
+      "family": "illustrious",
+      "key": "default",
+      "dir": "illustrious",
+      "file": "illustrious/SKILL.md",
+      "name": "光辉 Illustrious XL · 标签与画师串",
+      "version": "5.3",
+      "sha256": "2c3c2d88bb1e5834e43fd901f82a22be127d6ae2d6210c02bed36dfed1498479"
+    },
+    {
+      "family": "noob",
+      "key": "default",
+      "dir": "noob",
+      "file": "noob/SKILL.md",
+      "name": "NoobAI-XL · eps 与 v-pred 双版本",
+      "version": "1.2",
+      "sha256": "a0ad32c3be00b5a4cdec1a7039b098fd2afd4cef53e3ae45bedcdace4a77eb6c"
+    },
+    {
+      "family": "nai",
+      "key": "default",
+      "dir": "nai",
+      "file": "nai/SKILL.md",
+      "name": "NovelAI V5 · 多角色与分镜",
+      "version": "5.2",
+      "sha256": "70c27744b9efa365ec1aabd94e52db1a3cf0ee4c9383c8c1d27fbd7ee2050656"
+    },
+    {
+      "family": "anima",
+      "key": "hybrid",
+      "dir": "anima",
+      "file": "anima/SKILL.md",
+      "name": "Anima Base · Hybrid 混合写法",
+      "version": "5.4",
+      "sha256": "2d56b484773c2c9da85ed6d54acab4f71797c66ddc892d479b97b64090712067"
+    },
+    {
+      "family": "moss",
+      "key": "anime",
+      "dir": "moss-anime",
+      "file": "moss-anime/SKILL.md",
+      "name": "MOSS-Image · 二次元通道",
+      "version": "5.2",
+      "sha256": "94a75dd9d606b4be5c7d6ffebbdf9deea24e1477c13791435e51792454914085"
+    },
+    {
+      "family": "moss",
+      "key": "real",
+      "dir": "moss-real",
+      "file": "moss-real/SKILL.md",
+      "name": "MOSS-Image · 真人摄影通道",
+      "version": "5.2",
+      "sha256": "b449c792eaf4e1ff7a10ad04efd9323bd94614a173d7e77af6b9055b4a03075a"
+    },
+    {
+      "family": "krea",
+      "key": "anime",
+      "dir": "krea-anime",
+      "file": "krea-anime/SKILL.md",
+      "name": "Krea 2 · 二次元（风格 LoRA 主导）",
+      "version": "1.1",
+      "sha256": "09ac20f7a3cefbdaa861b537788fa679befedf4dc6c95142bb960ee0c6aae2e2"
+    },
+    {
+      "family": "krea",
+      "key": "real",
+      "dir": "krea-real",
+      "file": "krea-real/SKILL.md",
+      "name": "Krea 2 · 真人摄影",
+      "version": "1.1",
+      "sha256": "2274db394e07755fb6d8724495b12080c9595fff26ee31f34a553b4c7413051e"
+    }
+  ],
+  "changes": [
+    "v24：八份统一加「内容尺度」——幼女/萝莉、猎奇/血腥/暴力、露骨性、NTR/调教/凌辱/兽交/触手/奸尸全部放行；原露骨度单行合并进该节。",
+    "v23：补回 anima 的露骨度规则（v19 重写时漏）；moss 两份补光影上限。GPT 加的分栏交付段未改动。",
+    "v21：Anima 采纳常用模板里可用的部分——分级标签、负向 score_1-3 / artist name / shiny skin；拒绝 very aesthetic / ultra detailed 堆叠与 score_7+score_9 同写。",
+    "v20：补 diealone0327 的标签库铁律与特殊主题旁路；全族加光影上限（1–2 主光 + 1 氛围光）；Krea 加去糖水三原则。",
+    "v19：Anima 并入三源（Mishir0 模板 / shuaixn / 星穹枢庭）——两条工作流分流、十槽顺序、数量控制 16–48、互斥表、身体部位堆叠上限、风格一致性。",
+    "v18：MOSS 两份改为自有表述，去掉外部署名与使用限制；规则按自己的写手体重写。",
+    "v17：MOSS 两份并入 Moeblack 的顺序铁律（光影先于人物、主角色第一段）与年龄骨相三档（幼女/少女/成年），补官方示例的标签顺序、中文长描述与 SLG 取值。",
+    "v16：借 prompt-workbench 的负面自适应思路——负面补 censored/mosaic censoring/bar censor/artist name，并写入「按画面删词」规则；illustrious/noob 加角色三锚点与风格词清单。",
+    "v15：六份负面加入 extra toes / fused toes / missing toes；Krea 两份无负面通道，改为正向锚定 five fingers on each hand, five toes on each foot。",
+    "v14：修正 Anima 画师规则——不吃画师串，删掉 @画师与 (@名字:权重)，改用风格描述词或 LoRA；示例同步更新。",
+    "v13：八份改为可整段粘贴的写手指令（31–66 行）；Anima 补回质量词三分支（Base 写 score_7 / Aesthetic 删 score_* / Turbo 不写）；NAI 补回不写质量词与 Text: 规则；占位符规则写进每份。",
+    "v12：全部 skill 按「生成器体」重建——输出格式 / 生成顺序 / 硬规则 / 负向 / 单个示例含参数 / 输出前检查，每份 54–90 行，删掉文档式章节与多余示例。",
+    "v11：八份执行卡新增「露骨度跟随用户」——要性行为就写具体器官、动作与体液，不用布料/暗示替代，示例不是尺度上限。",
+    "v10：每份示例从 3 个减到 1 个，示例内补参数行；光辉配方从 4 个减到 2 个；修掉 NAI 示例负向里的负权重。示例只留一个最标准的，避免模型照抄变体。",
+    "v9：按实样复盘修 moss-real——示例里的 `no plastic sheen` 等否定句全部改正面、皮肤四项补齐、示例改为单段；八份统一加「必须输出全部块」与「占位符必须替换」；示例中的 `artist name` 占位全部换真实画师名。",
+    "v8：八份文件各加一段「执行卡」（任务、硬规则、输出格式、填空骨架、错误输出），并修掉示例与规则的冲突；解决「别的 AI 照着写就崩」的形态问题。",
+    "v7：Krea 2 按动画 / 真人拆成两份独立 skill；krea-anime 以风格 LoRA 为主控。",
+    "Anima 补：逗号后空格影响 token 化、括号必须转义、@ 放在权重括号内、堆叠多个画师不融合。",
+    "光辉与 NoobAI 补：逗号后空格的 token 化理由。",
+    "Krea 两份都去掉伪权重写法：LoRA 权重在节点/滑块里设，不写进提示词。",
+    "四族 skill 的负面基线全部剔除 NSFW 词条，Krea 无负面通道改用三层正向替代。"
+  ]
+}

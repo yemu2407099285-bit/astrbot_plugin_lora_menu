@@ -1,0 +1,62 @@
+{
+  "base_url": {
+    "description": "面板后端地址（插件自己起的，默认 5179；外面那个 5178 关掉不影响）",
+    "type": "string",
+    "default": "http://127.0.0.1:5179"
+  },
+  "server_script": {
+    "description": "server.mjs 绝对路径（留空 = 用插件自带的 _core/server.mjs）",
+    "type": "string",
+    "default": ""
+  },
+  "node_path": {
+    "description": "node.exe 路径，留空则自动找",
+    "type": "string",
+    "default": ""
+  },
+  "autostart": {
+    "description": "插件启动时若面板服务没在跑，自动拉起",
+    "type": "bool",
+    "default": true
+  },
+  "workflow": {
+    "description": "出图用哪个工作流文件，留空用管理器当前默认",
+    "type": "string",
+    "default": ""
+  },
+  "gen_timeout_s": {
+    "description": "等一张图最多多少秒",
+    "type": "int",
+    "default": 420
+  },
+  "poll_interval_s": {
+    "description": "轮询出图状态的间隔（秒）",
+    "type": "int",
+    "default": 3
+  },
+  "max_images": {
+    "description": "一次最多发几张图回聊天",
+    "type": "int",
+    "default": 2
+  },
+  "default_steps": {
+    "description": "强制步数，0 = 不干预、用工作流自带",
+    "type": "int",
+    "default": 0
+  },
+  "guide_in_system_prompt": {
+    "description": "在系统提示里告诉模型可以调 lora_draw 出图",
+    "type": "bool",
+    "default": true
+  },
+  "presets_file": {
+    "description": "presets.json 绝对路径（留空 = 用插件里 _core/data/presets.json）",
+    "type": "string",
+    "default": ""
+  },
+  "negative": {
+    "description": "负向词（留空则用你管理器 forge.json 里存的那串）",
+    "type": "string",
+    "default": ""
+  }
+}

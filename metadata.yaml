@@ -1,0 +1,10 @@
+name: astrbot_plugin_lora_menu
+desc: 绘图终端 —— 聊天里换画风、改 lora 权重、直接出图，不依赖外面那个 5178
+author: xixi
+version: 1.2.0
+repo: ""
+views:
+  - name: lora-menu
+    title: 绘图终端
+    target: plugin_page
+    description: 勾 lora、拖权重、换画风、直接出图；数据与后端都在插件里，5178 关了照常能用

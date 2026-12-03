@@ -1,0 +1,21 @@
+{
+ "loaders": [
+  "scan_Lora\\MOSS-Kedama(玉之けだま) Art Style\\MOSS-Kedama 玉之けだま 艺术风格.safetensors",
+  "scan_Lora\\Munji_MOSSV1\\MUNJI style MOSS __ Anima.safetensors",
+  "scan_Lora\\nai3_v3_step2268\\FFstyle Anima_Moss Base_Moss Heal.safetensors",
+  "scan_Lora\\sby1_epoch14\\sby1_epoch14.safetensors",
+  "scan_Lora\\SKP_D_v2\\SKP_D_v2.safetensors",
+  "scan_Lora\\Tta_ms_v1.1\\Tta_ms_v1.1.safetensors",
+  "D_Lora\\FFstyle Anima_Moss Heal.safetensors",
+  "D_Lora\\少把盐 Moss Heal.safetensors",
+  "D_Lora\\MOSS-Kedama(玉之けだま) Art Style\\MOSS-Kedama 玉之けだま 艺术风格.safetensors",
+  "scan_Lora\\mento_tag_lora_raw.safetensors",
+  "scan_Lora\\moss_context_detaile_tweaker_20261018_rank2.safetensors",
+  "scan_Lora\\rhasta_moss_style_heal_lora_rd32_15MP-step_00005280.safetensors",
+  "scan_Lora\\SKP_mossv2.safetensors",
+  "scan_Lora\\vermeil_2000steps.safetensors",
+  "scan_Lora\\hh48288196_mi1.safetensors",
+  "scan_Lora\\kieed_moss_friend-000020.safetensors",
+  "scan_Lora\\konya.safetensors"
+ ]
+}

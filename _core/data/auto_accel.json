@@ -1,0 +1,62 @@
+[
+ {
+  "id": "90a1fca7a5b7",
+  "loader": "Krea2-N\\Krea2-KREA2turboNSW.safetensors",
+  "file": "Krea2-KREA2turboNSW.safetensors",
+  "stem": "Krea2-KREA2turboNSW",
+  "folder": "Krea2-N",
+  "src": "builtin",
+  "cat": "加速器·Krea2",
+  "desc": "Krea2 的 turbo 加速，少步数出图。",
+  "size_mb": 27.3,
+  "thumb": null
+ },
+ {
+  "id": "4a77ec800b64",
+  "loader": "moss_image\\MOSS-Image-Base-8-steps.safetensors",
+  "file": "MOSS-Image-Base-8-steps.safetensors",
+  "stem": "MOSS-Image-Base-8-steps",
+  "folder": "moss_image",
+  "src": "builtin",
+  "cat": "加速器",
+  "desc": "配 moss base 底模的 8 步加速，自动挂，不占你的勾选。",
+  "size_mb": 1134.1,
+  "thumb": null
+ },
+ {
+  "id": "05cff1225698",
+  "loader": "moss_image\\MOSS-Image-SFT-8-steps.safetensors",
+  "file": "MOSS-Image-SFT-8-steps.safetensors",
+  "stem": "MOSS-Image-SFT-8-steps",
+  "folder": "moss_image",
+  "src": "builtin",
+  "cat": "加速器",
+  "desc": "配 moss sft 底模的 8 步加速，自动挂，不占你的勾选。",
+  "size_mb": 1134.1,
+  "thumb": null
+ },
+ {
+  "id": "88b16f6e9484",
+  "loader": "moss_image\\MOSS-Image-SFT-8steps-DMD_latest.safetensors",
+  "file": "MOSS-Image-SFT-8steps-DMD_latest.safetensors",
+  "stem": "MOSS-Image-SFT-8steps-DMD_latest",
+  "folder": "moss_image",
+  "src": "builtin",
+  "cat": "加速器",
+  "desc": "SFT 的 DMD 蒸馏版 8 步加速，自动挂，不占你的勾选。",
+  "size_mb": 1134.1,
+  "thumb": null
+ },
+ {
+  "id": "91d1ce2217b9",
+  "loader": "anima-turbo-lora-v0.2.safetensors",
+  "file": "anima-turbo-lora-v0.2.safetensors",
+  "stem": "anima-turbo-lora-v0.2",
+  "folder": "根目录",
+  "src": "builtin",
+  "cat": "加速器·anima",
+  "desc": "anima 的加速器，少步数出图，试构图时省时间。",
+  "size_mb": 142,
+  "thumb": null
+ }
+]

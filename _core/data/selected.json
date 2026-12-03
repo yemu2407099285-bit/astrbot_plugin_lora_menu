@@ -1,0 +1,26 @@
+{
+ "updated": "2026-12-02T13:53:20.384Z",
+ "note": "恢复：画风3（插件试接口时被覆盖，按前三条权重对回来）",
+ "chain": [
+  {
+   "loader": "D_Lora\\moss鬼针草YPuddin-Chenbin-Moss_Image-v1.safetensors",
+   "weight": 0.55
+  },
+  {
+   "loader": "scan_Lora\\Moss-画风-nai 其五\\Moss-画风-nai 其五.safetensors",
+   "weight": 0.4
+  },
+  {
+   "loader": "scan_Lora\\amionstyle-MOSS.safetensors",
+   "weight": 0.3
+  },
+  {
+   "loader": "D_Lora\\moss真实细节二次元rda moss1.0.safetensors",
+   "weight": 0.2
+  },
+  {
+   "loader": "scan_Lora\\moss-masterpieces-moss-timestep.safetensors",
+   "weight": 0.2
+  }
+ ]
+}
