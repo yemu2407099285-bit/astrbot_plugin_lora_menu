@@ -2,6 +2,7 @@
 // 起法：双击 起服务.bat，或者 node server.mjs
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +35,7 @@ const PORT = Number(process.env.LORA_MENU_PORT || 5179);
 // 缩略图要缩一下再用（81 张原图合起来两百多兆，直接当缩略图滚动会卡）
 // 系统里本来就有这个 ffmpeg，不额外装东西
 const FFMPEG = process.env.FFMPEG_PATH
-  || path.join(process.env.USERPROFILE || 'C:/Users/24070', '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
+  || path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
 let HAS_FF = false;
 try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
