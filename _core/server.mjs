@@ -1186,27 +1186,38 @@ const MANGA_DIR = path.join(HERE, 'manga');
 const MANGA_PORT = Number(process.env.LORA_MENU_MANGA_PORT || 5199);
 let MANGA_PROC = null;
 
-function mangaPing() {
+function mangaHealth() {
   return new Promise((ok) => {
     const rq = http.get({ host: '127.0.0.1', port: MANGA_PORT, path: '/api/health', timeout: 800 }, (r) => {
-      r.resume();
-      ok(true);
+      let s = '';
+      r.setEncoding('utf8');
+      r.on('data', (d) => { s += d; });
+      r.on('end', () => { try { ok(JSON.parse(s)); } catch (e) { ok({}); } });
     });
-    rq.on('error', () => ok(false));
-    rq.on('timeout', () => { rq.destroy(); ok(false); });
+    rq.on('error', () => ok(null));
+    rq.on('timeout', () => { rq.destroy(); ok(null); });
   });
 }
+async function mangaPing() { return (await mangaHealth()) !== null; }
 
 async function ensureManga() {
   const entry = path.join(MANGA_DIR, 'server.mjs');
   if (!fs.existsSync(entry)) return { ok: false, error: '漫画工作台没装进来：' + entry };
-  if (await mangaPing()) return { ok: true, port: MANGA_PORT, url: `http://127.0.0.1:${MANGA_PORT}/`, spawned: false };
+  const ARCHIVE = path.join(DATA, 'manga', 'archive');
+  const h = await mangaHealth();
+  if (h) {
+    const a = String(h.archive || '');
+    if (a && path.resolve(a).toLowerCase() !== path.resolve(ARCHIVE).toLowerCase()) {
+      return { ok: false, error: `端口 ${MANGA_PORT} 被别的旧进程占着（它用的是 ${a}），先把它关掉` };
+    }
+    return { ok: true, port: MANGA_PORT, url: `http://127.0.0.1:${MANGA_PORT}/`, spawned: false };
+  }
   try {
     const env = Object.assign({}, process.env, {
       PORT: String(MANGA_PORT),
       HOST: '127.0.0.1',
       MOSS_CONFIG: path.join(DATA, 'manga', 'config'),
-      MOSS_ARCHIVE: path.join(DATA, 'manga', 'archive'),
+      MOSS_ARCHIVE: ARCHIVE,
     });
     MANGA_PROC = spawn(process.execPath, [entry], { cwd: MANGA_DIR, env, stdio: 'ignore', windowsHide: true });
     MANGA_PROC.on('exit', () => { MANGA_PROC = null; });

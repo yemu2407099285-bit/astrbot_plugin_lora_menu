@@ -2054,6 +2054,7 @@ async function mInit(){
   retry.style.display = 'none';
   try {
     const r = await fetch('/api/manga/url');
+    if (!r.ok) throw new Error(r.status === 404 ? '插件还是旧版：点插件卡片上的 ↻ 重载一下，再回来看' : '接口返回 ' + r.status);
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || '漫画工作台没起来');
     fr.onload = () => { wait.classList.remove('on'); MREADY = true; MLOADING = false; };
