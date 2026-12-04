@@ -1,8 +1,8 @@
 name: astrbot_plugin_lora_menu
 desc: 绘图终端 —— 聊天里换画风、改 lora 权重、直接出图，不依赖外面那个 5178
 author: xixi
-version: 1.2.0
-repo: ""
+version: 1.2.1
+repo: "https://github.com/yemu2407099285-bit/astrbot_plugin_lora_menu"
 views:
   - name: lora-menu
     title: 绘图终端

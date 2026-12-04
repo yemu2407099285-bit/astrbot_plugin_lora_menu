@@ -954,7 +954,19 @@ function injectWorkflow(graph, o) {
   }
   // 勾了 lora 就以勾的为准：先把图里所有 lora 节点从连线里剥掉，再把勾选链接到采样器 model 入口
   const loras = Array.isArray(o.loras) ? o.loras : [];
-  if (sampler && loras.length) {
+  // 图里有 WWYLoraStack（LoRA 堆）时，勾选写进堆里，不再额外叠 LoraLoaderModelOnly 链
+  const stackId = sampler ? Object.keys(graph).find(id => graph[id] && graph[id].class_type === 'WWYLoraStack') : null;
+  if (stackId && loras.length) {
+    const list = loras.filter(l => l && (l.loader || l.name)).map(l => ({
+      name: l.loader || l.name,
+      strength: Number.isFinite(+l.weight) ? +l.weight : 1,
+    }));
+    if (list.length) {
+      graph[stackId].inputs.lora_stack = JSON.stringify({ loras: list });
+      graph[stackId].inputs.enabled = true;
+      notes.push('lora 写进 LoRA 堆 ' + list.length + ' 条');
+    }
+  } else if (sampler && loras.length) {
     const isLora = id => !!(graph[id] && /^LoraLoader/.test(graph[id].class_type));
     const resolve = (id) => {
       let cur = id, n = 0;
@@ -1050,17 +1062,20 @@ function injectWorkflow(graph, o) {
     }
   }
   // SaveImage 的文件名前缀：展开 %date:...%，清掉 Windows 非法字符（':' 会写成 NTFS 数据流，图就“消失”）
-  const stamp = (() => {
-    const d = new Date(), p = n => String(n).padStart(2, '0');
-    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  })();
+  const _now = new Date(), _p = n => String(n).padStart(2, '0');
+  const stamp = `${_now.getFullYear()}${_p(_now.getMonth() + 1)}${_p(_now.getDate())}${_p(_now.getHours())}${_p(_now.getMinutes())}${_p(_now.getSeconds())}`;
+  const dayDir = `${_now.getFullYear()}-${_p(_now.getMonth() + 1)}-${_p(_now.getDate())}`;
   for (const id of Object.keys(graph)) {
     const nd = graph[id];
     if (!nd || !/SaveImage/.test(String(nd.class_type))) continue;
     let pre = String((nd.inputs && nd.inputs.filename_prefix) || 'forge/out');
+    // 先把「只要日期」的那类展开成 2026-12-04，剩下的整体换成长时间戳
+    pre = pre.replace(/%date:[^%]*?-MM[^%]*?%/g, dayDir);
     pre = pre.replace(/%date:[^%]*%/g, stamp);
+    // 没写目录就默认按天归档，避免全堆在根目录
+    if (!pre.includes('/')) pre = dayDir + '/' + pre;
     pre = pre.split('/').map(seg => seg.replace(/[<>:"\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '')).filter(Boolean).join('/');
-    nd.inputs.filename_prefix = pre || 'forge/out';
+    nd.inputs.filename_prefix = pre || (dayDir + '/forge_out');
   }
   return notes;
 }
@@ -2140,8 +2155,24 @@ const server = http.createServer(async (req, res) => {
     if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
     const pr = Object.assign({}, F.params || {}, j.params || {});
     const loras = Array.isArray(j.loras) ? j.loras : [];
+    let graph = null, notes = [], syncedChain = 0;
+    // 显式传了 loras 就同步进挂载链（selected.json），私聊群聊一个口径：
+    // 谁挑的 lora 和权重，面板上挂着的就得是哪一套，不然下次在面板点出图会对不上。
+    if (loras.length) {
+      try {
+        const cleanChain = loras
+          .filter(c => c && typeof c.loader === 'string' && c.loader)
+          .map(c => {
+            const w = Number(c.weight);
+            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, w)) : 1.0 };
+          });
+        if (cleanChain.length) {
+          writeJSON(SEL_F, { updated: new Date().toISOString(), note: '出图时同步（本次提交）', chain: cleanChain });
+          syncedChain = cleanChain.length;
+        }
+      } catch (e) {}
+    }
     const wfName = String(pr.workflow || j.workflow || '');
-    let graph = null, notes = [];
     if (wfName) {
       const file = wfPath(wfName);
       if (!file) return send(res, 400, JSON.stringify({ ok: false, error: '工作流文件不在了：' + wfName }));
@@ -2163,6 +2194,7 @@ const server = http.createServer(async (req, res) => {
       }).graph;
     }
     if (j.dry) return send(res, 200, JSON.stringify({ ok: true, dry: true, notes, nodes: Object.keys(graph).length, graph }));
+    if (syncedChain) notes = notes.concat(['lora 已同步到挂载链 ' + syncedChain + ' 条']);
     let r;
     try {
       r = await comfyCall('/prompt', {

@@ -718,6 +718,44 @@ class LoraMenuPlugin(Star):
             logger.exception(f"[{PLUGIN_NAME}] /lora 出错")
             yield event.plain_result(f"出错了：{e}")
 
+    # ---------- 工作流代号 ----------
+
+    FLOWS = {
+        "m1": "MOSS全家桶.json",
+        "m2": "MOSS-Image-文生图-12步-Turbo.json",
+    }
+
+    async def _switch_flow(self, event: AstrMessageEvent, code: str):
+        if not event.is_admin():
+            return
+        name = self.FLOWS.get(code)
+        if not name:
+            return
+        try:
+            j = await self.api(
+                "POST",
+                "/api/gen/settings",
+                {"params": {"workflow": name}},
+                timeout=30,
+            )
+            if not (j or {}).get("ok"):
+                raise BridgeError(f"写工作流失败：{j}")
+            logger.info(f"[{PLUGIN_NAME}] 切到 {code} = {name}")
+            yield event.plain_result("切换成功")
+        except Exception as e:
+            logger.warning(f"[{PLUGIN_NAME}] 切 {code} 失败：{e}")
+            yield event.plain_result(f"切不过去：{e}")
+
+    @filter.command("m1")
+    async def cmd_m1(self, event: AstrMessageEvent):
+        async for r in self._switch_flow(event, "m1"):
+            yield r
+
+    @filter.command("m2")
+    async def cmd_m2(self, event: AstrMessageEvent):
+        async for r in self._switch_flow(event, "m2"):
+            yield r
+
     # ---------- LLM 工具 ----------
 
     @filter.llm_tool(name="lora_presets")
