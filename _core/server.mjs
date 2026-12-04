@@ -1178,6 +1178,50 @@ async function comfyCall(p, opt) {
 // 生成任务内存表：pid → {started, base, state, msg, images}
 const GEN = new Map();
 
+/* ══════════ 漫画工作台（moss-manga-studio）══════════
+   它是个自带前端的独立小服务，前端全用绝对路径（/api/...、/app.mjs），
+   挂到 /manga/ 子路径下会全断，所以让它自己占一个端口，这边用 iframe 嵌。
+   进程由本服务拉起，数据落到 plugin_data 里（跟着 DATA 走，插件更新不丢）。 */
+const MANGA_DIR = path.join(HERE, 'manga');
+const MANGA_PORT = Number(process.env.LORA_MENU_MANGA_PORT || 5199);
+let MANGA_PROC = null;
+
+function mangaPing() {
+  return new Promise((ok) => {
+    const rq = http.get({ host: '127.0.0.1', port: MANGA_PORT, path: '/api/health', timeout: 800 }, (r) => {
+      r.resume();
+      ok(true);
+    });
+    rq.on('error', () => ok(false));
+    rq.on('timeout', () => { rq.destroy(); ok(false); });
+  });
+}
+
+async function ensureManga() {
+  const entry = path.join(MANGA_DIR, 'server.mjs');
+  if (!fs.existsSync(entry)) return { ok: false, error: '漫画工作台没装进来：' + entry };
+  if (await mangaPing()) return { ok: true, port: MANGA_PORT, url: `http://127.0.0.1:${MANGA_PORT}/`, spawned: false };
+  try {
+    const env = Object.assign({}, process.env, {
+      PORT: String(MANGA_PORT),
+      HOST: '127.0.0.1',
+      MOSS_CONFIG: path.join(DATA, 'manga', 'config'),
+      MOSS_ARCHIVE: path.join(DATA, 'manga', 'archive'),
+    });
+    MANGA_PROC = spawn(process.execPath, [entry], { cwd: MANGA_DIR, env, stdio: 'ignore', windowsHide: true });
+    MANGA_PROC.on('exit', () => { MANGA_PROC = null; });
+    MANGA_PROC.on('error', () => { MANGA_PROC = null; });
+    MANGA_PROC.unref();
+  } catch (e) {
+    return { ok: false, error: '拉不起来：' + (e.message || e) };
+  }
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (await mangaPing()) return { ok: true, port: MANGA_PORT, url: `http://127.0.0.1:${MANGA_PORT}/`, spawned: true };
+  }
+  return { ok: false, error: `漫画工作台 20 秒没起来（端口 ${MANGA_PORT}）` };
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   const p = decodeURIComponent(u.pathname);
@@ -1191,6 +1235,12 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/items') {
     reloadItems();
     return send(res, 200, JSON.stringify({ items: ITEMS, accel: ACCEL }));
+  }
+
+  // 漫画工作台：拿到它的地址（顺手把子进程拉起来）
+  if (p === '/api/manga/url') {
+    const st = await ensureManga();
+    return send(res, 200, JSON.stringify(st));
   }
 
   // 一键翻译：POST { mode: 'auto'|'all', model?, limit? } → 起后台任务
@@ -2263,6 +2313,10 @@ function require_md5(s) {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`lora 菜单起在 http://127.0.0.1:${PORT}/`);
+  // 漫画工作台先在后台拉起来，点菜单时就不用等
+  ensureManga().then((st) => {
+    console.log(st.ok ? `  漫画工作台 ${st.url}${st.spawned ? '（刚拉起）' : '（已在线）'}` : `  漫画工作台没起来：${st.error}`);
+  }).catch(() => {});
   console.log(`条目 ${ITEMS.length}，缩略图 ${ITEMS.filter(i => i.thumb).length}，加速器 ${ACCEL.length}`);
   console.log(`预设预览图放 ${GALLERY}`);
   try {

@@ -27,6 +27,14 @@
   .count{color:var(--dim);font-size:13px}
 
   main{display:grid;grid-template-columns:1fr 380px;gap:0;height:calc(100vh - 61px)}
+  /* 漫画工作台：整块给 iframe，不留边 */
+  #mpage{display:block;position:relative;padding:0;height:calc(100vh - 61px)}
+  #mpage.hidden{display:none}
+  #mframe{width:100%;height:100%;border:0;display:block;background:#0d1016}
+  .mwait{position:absolute;inset:0;display:none;flex-direction:column;gap:10px;
+    align-items:center;justify-content:center;background:var(--bg);color:var(--dim);font-size:13px}
+  .mwait.on{display:flex}
+  .mdim{color:#5f6a7d;font-size:12px;max-width:70%;text-align:center}
   .left{overflow-y:auto;padding:16px 20px 60px}
   .right{border-left:1px solid var(--line);background:var(--panel);display:flex;
     flex-direction:column;overflow:hidden}
@@ -660,12 +668,17 @@
 <header>
   <div class="row">
     <h1>绘图终端</h1>
-    <div class="tabs"><button id="tabLora" class="on">LoRA</button><button id="tabCat">分类</button><button id="tabPrompt">提示词库</button><button id="tabTag">标签库</button><button id="tabCost">衣装库</button><button id="tabPose">姿势库</button><button id="tabGen">出图</button></div>
+    <div class="tabs"><button id="tabLora" class="on">LoRA</button><button id="tabCat">分类</button><button id="tabPrompt">提示词库</button><button id="tabTag">标签库</button><button id="tabCost">衣装库</button><button id="tabPose">姿势库</button><button id="tabGen">出图</button><button id="tabManga">漫画工作台</button></div>
     <input type="search" id="q" placeholder="搜名字、分类、说明…（比如 丝袜 / 平涂 / 加速）">
     <span class="count" id="cnt"></span>
     <button id="clear">清空勾选</button>
   </div>
 </header>
+
+<main id="mpage" class="hidden">
+  <iframe id="mframe" title="漫画工作台" src="about:blank"></iframe>
+  <div id="mwait" class="mwait"><div>漫画工作台正在启动…</div><div id="mmsg" class="mdim"></div><button id="mretry" class="primary" style="display:none">再试一次</button></div>
+</main>
 
 <main id="lpage">
   <div class="left">
@@ -1979,7 +1992,7 @@ $('pauto').onclick = async () => {
 };
 
 
-const PAGES = ['lora', 'cat', 'prompt', 'tag', 'cost', 'pose', 'gen'];
+const PAGES = ['lora', 'cat', 'prompt', 'tag', 'cost', 'pose', 'gen', 'manga'];
 
 function showPage(which, noHash){
   MODE = which;
@@ -1991,9 +2004,9 @@ function showPage(which, noHash){
       catch { location.hash = want; }
     }
   }
-  [['tabLora','lora'],['tabCat','cat'],['tabPrompt','prompt'],['tabTag','tag'],['tabCost','cost'],['tabPose','pose'],['tabGen','gen']]
+  [['tabLora','lora'],['tabCat','cat'],['tabPrompt','prompt'],['tabTag','tag'],['tabCost','cost'],['tabPose','pose'],['tabGen','gen'],['tabManga','manga']]
     .forEach(([id, k]) => $(id).classList.toggle('on', which === k));
-  [['lpage','lora'],['kpage','cat'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['gpage','gen']]
+  [['lpage','lora'],['kpage','cat'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['gpage','gen'],['mpage','manga']]
     .forEach(([id, k]) => $(id).classList.toggle('hidden', which !== k));
   const qEl = $('q');
   qEl.value = '';
@@ -2017,6 +2030,7 @@ function showPage(which, noHash){
   else if (which === 'cost') { CQ = ''; cGo(); }
   else if (which === 'pose') { OQ = ''; oGo(); }
   else if (which === 'gen') { gInit(); }
+  else if (which === 'manga') { mInit(); }
 }
 
 $('tabLora').onclick = () => showPage('lora');
@@ -2026,6 +2040,31 @@ $('tabTag').onclick = () => showPage('tag');
 $('tabCost').onclick = () => showPage('cost');
 $('tabPose').onclick = () => showPage('pose');
 $('tabGen').onclick = () => showPage('gen');
+$('tabManga').onclick = () => showPage('manga');
+
+// —— 漫画工作台：它自己占一个端口，这边只嵌个 iframe；第一次点才去拉 ——
+let MREADY = false, MLOADING = false;
+async function mInit(){
+  const fr = $('mframe'), wait = $('mwait'), msg = $('mmsg'), retry = $('mretry');
+  retry.onclick = () => { MREADY = false; MLOADING = false; mInit(); };
+  if (MREADY || MLOADING) return;
+  MLOADING = true;
+  wait.classList.add('on');
+  msg.textContent = '';
+  retry.style.display = 'none';
+  try {
+    const r = await fetch('/api/manga/url');
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '漫画工作台没起来');
+    fr.onload = () => { wait.classList.remove('on'); MREADY = true; MLOADING = false; };
+    fr.src = j.url;
+    setTimeout(() => { if (MLOADING) { wait.classList.remove('on'); MREADY = true; MLOADING = false; } }, 5000);
+  } catch (e) {
+    MLOADING = false;
+    msg.textContent = e.message || String(e);
+    retry.style.display = '';
+  }
+}
 
 // —— 出图：直接敲 ComfyUI，勾好的链一起带上 ——
 let GREADY = false, GPID = '', GTP = null;
