@@ -1,0 +1,85 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#EEF9FF", "#3498DB", "#FF6B9D", "#FFE055", "#24304A"],
+    "caption": "Bright airy daytime anime doujinshi cover illustration, new layout L5 rounded window pane background grid, All characters are adult women in their twenties, crisp afternoon window light, sky blue, pink, and yellow pastel gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines."
+  },
+  "items": [
+    {
+      "label": "object",
+      "caption": "Background rounded window pane panel one at upper left with thin white gutter and black frame line.",
+      "bbox": [32, 208, 496, 624],
+      "tags": ["window_panel_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Background rounded window pane panel two at upper right with thin white gutter and black frame line.",
+      "bbox": [528, 208, 992, 624],
+      "tags": ["window_panel_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Background rounded window pane panel three at mid left with thin white gutter and black frame line.",
+      "bbox": [32, 656, 496, 1072],
+      "tags": ["window_panel_3"]
+    },
+    {
+      "label": "character",
+      "caption": "Foreground main heroine leaning close toward viewer in front of the rounded window grid, sunlight streaming over shoulder, teasing expression.",
+      "bbox": [192, 336, 944, 1536]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props overlapping both the foreground heroine and window pane frames.",
+      "bbox": [16, 192, 1008, 1520],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant sky-blue Japanese title with white outline across top.",
+      "text": "窓辺のひそかな誘惑",
+      "bbox": [48, 32, 976, 176]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle beneath title.",
+      "text": "DAYLIGHT WINDOW PERSPECTIVE",
+      "bbox": [144, 176, 880, 224]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 128, 976, 208]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge at lower right.",
+      "text": "完全保存版",
+      "bbox": [768, 1312, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Yellow tilted label at lower left.",
+      "text": "限定スペシャル",
+      "bbox": [32, 1184, 368, 1296]
+    },
+    {
+      "label": "text",
+      "caption": "Speech bubble near heroine face.",
+      "text": "外から見えちゃうよ？",
+      "bbox": [48, 720, 320, 864]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten note along bottom.",
+      "text": "次の駅まで、降りられないね♡",
+      "bbox": [160, 1408, 736, 1488]
+    }
+  ]
+}

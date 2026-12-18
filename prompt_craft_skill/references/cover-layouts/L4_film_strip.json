@@ -1,0 +1,91 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#FFF5EE", "#FF5277", "#FFC845", "#292D3E", "#64DFDF"],
+    "caption": "Bright sunlit anime doujinshi cover illustration, new layout L4 vertical cinema film strip along left edge, All characters are adult women in their twenties, soft pink, amber, and cyan gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Large heroine occupying the right two-thirds of the canvas in three-quarter close-up, bright golden daylight from right, teasing face looking over shoulder with a slight smile.",
+      "bbox": [336, 176, 1008, 1520]
+    },
+    {
+      "label": "object",
+      "caption": "Vertical black sprocket-hole film strip frame along the left edge holding four stacked film frames.",
+      "bbox": [16, 144, 320, 1424],
+      "tags": ["film_strip_container"]
+    },
+    {
+      "label": "object",
+      "caption": "Film frame one at top of strip showing playful wink.",
+      "bbox": [48, 176, 288, 448],
+      "tags": ["film_panel_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Film frame two showing flustered half-dressed action.",
+      "bbox": [48, 480, 288, 752],
+      "tags": ["film_panel_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Film frame three showing close-up hand and prop interaction.",
+      "bbox": [48, 784, 288, 1056],
+      "tags": ["film_panel_3"]
+    },
+    {
+      "label": "object",
+      "caption": "Film frame four at bottom of strip showing sweet tired smile.",
+      "bbox": [48, 1088, 288, 1360],
+      "tags": ["film_panel_4"]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props overlapping both the left film strip and the main character on the right.",
+      "bbox": [16, 160, 1008, 1504],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant vertical-and-horizontal ruby-pink Japanese title with white outline across top right.",
+      "text": "フィルム越しの恋模様",
+      "bbox": [304, 32, 992, 176]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle under main title.",
+      "text": "PRIVATE REEL ARCHIVE",
+      "bbox": [352, 176, 848, 224]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 224, 976, 304]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge at lower right.",
+      "text": "完全保存版",
+      "bbox": [768, 1312, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Tilted yellow tag overlapping bottom left corner.",
+      "text": "ノーカット収録",
+      "bbox": [16, 1344, 384, 1456]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten note at bottom center-right.",
+      "text": "カメラ止めて、もっと近くで…",
+      "bbox": [336, 1408, 752, 1488]
+    }
+  ]
+}

@@ -1,0 +1,259 @@
+{
+  "width": 864,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": [
+      "doujinshi cover",
+      "anime illustration"
+    ],
+    "palette": [
+      "#F8D3DC",
+      "#EFA6BC",
+      "#FFF4F6",
+      "#D9435A"
+    ],
+    "caption": "Soft pastel anime-style cover illustration in blush pink and cream tones, glossy airbrushed shading with delicate linework. Framed by a full-bleed central portrait, three white-bordered circular inset vignettes stacked down the left edge, and a curved clothesline of tilted white photo prints across the bottom; red handwritten accents and stamp graphics. All characters are adult women in their twenties."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Central full-body portrait of a standing figure at eye level, cropped at mid-thigh, shot from a slightly low frontal angle with soft diffused window light and glossy skin highlights.",
+      "bbox": [
+        184,
+        24,
+        824,
+        1296
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Full-bleed central portrait panel filling the page behind the overlays, framed at mid-thigh, with soft backlit pink bedroom background and gentle rim light along the hair.",
+      "bbox": [
+        208,
+        16,
+        848,
+        1248
+      ],
+      "tags": [
+        "inset_panel_1"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Circular white-bordered inset panel, slight high angle, showing a blushing smiling facial reaction with a hand raised near the cheek, soft pink highlight glow.",
+      "bbox": [
+        16,
+        304,
+        208,
+        504
+      ],
+      "tags": [
+        "inset_panel_2"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Circular white-bordered inset panel, tight close-up of a flustered face with a finger pressed to the lips, pink cheeks, shallow depth of field.",
+      "bbox": [
+        16,
+        520,
+        208,
+        704
+      ],
+      "tags": [
+        "inset_panel_3"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Circular white-bordered inset panel, high-angle wide view of a reclining pose on bedding with a small speech bubble at the upper right.",
+      "bbox": [
+        16,
+        712,
+        208,
+        904
+      ],
+      "tags": [
+        "inset_panel_4"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Small tilted instant-photo print clipped with a wooden peg to the curved clothesline, showing a candid waist-up reaction shot with soft pink bloom.",
+      "bbox": [
+        16,
+        1256,
+        176,
+        1496
+      ],
+      "tags": [
+        "inset_panel_5"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Tilted instant-photo print on the clothesline, framed slightly lower, capturing a shy side glance with hand near chest and warm pink backlight.",
+      "bbox": [
+        176,
+        1272,
+        352,
+        1512
+      ],
+      "tags": [
+        "inset_panel_6"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Tilted instant-photo print hung at the lowest point of the clothesline, a centered close-up expression with bright pink highlight and white border.",
+      "bbox": [
+        352,
+        1288,
+        504,
+        1520
+      ],
+      "tags": [
+        "inset_panel_7"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Tilted instant-photo print on the clothesline, mid-close reaction shot with flushed cheeks, soft bloom, wooden peg visible at the top edge.",
+      "bbox": [
+        504,
+        1288,
+        648,
+        1520
+      ],
+      "tags": [
+        "inset_panel_8"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "A curved twine clothesline with wooden pegs carries the five tilted photo prints across the bottom, while red marker strokes, heart doodles and strawberry stickers overlay the pink bedding backdrop.",
+      "bbox": [
+        16,
+        128,
+        848,
+        1504
+      ],
+      "tags": [
+        "overlapping_props"
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Large white torn-paper title banner at top-left with bold brush-style Japanese lettering and a small English subtitle line underneath.",
+      "text": "お父さん、まだ内緒だよ / SECRET WITH MY DAUGHTER",
+      "bbox": [
+        16,
+        16,
+        352,
+        192
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small pale mint rounded label tag at the top-right corner with dark small Japanese characters.",
+      "text": "娘・エイメス",
+      "bbox": [
+        648,
+        16,
+        768,
+        72
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Red circular stamp badge below the top-right tag, distressed ink ring with rotated handwritten characters inside.",
+      "text": "撮りおろし",
+      "bbox": [
+        696,
+        56,
+        800,
+        136
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Yellow angled sticker tag on the lower-left edge with bold black Japanese text, overlapping the border of the main panel.",
+      "text": "内緒の夜",
+      "bbox": [
+        16,
+        936,
+        168,
+        1016
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Pink heart-shaped seal badge at the lower-left with white bold Japanese text and a tiny English line inside.",
+      "text": "完全保存版 / perfect version support 5th",
+      "bbox": [
+        32,
+        1072,
+        168,
+        1200
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small vertical handwritten pink onomatopoeia with tiny heart accents beside the upper-left circular inset.",
+      "text": "ドキ♡",
+      "bbox": [
+        232,
+        296,
+        288,
+        384
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical pink handwritten onomatopoeia with a heart mark along the right side of the figure.",
+      "text": "ドキ♡",
+      "bbox": [
+        696,
+        280,
+        744,
+        360
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Thin white handwritten Japanese line placed horizontally at mid-right over the pink hair.",
+      "text": "もう、止まらない…",
+      "bbox": [
+        632,
+        480,
+        776,
+        528
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small vertical white handwritten sound-effect characters just below the mid-right line.",
+      "text": "わくわく",
+      "bbox": [
+        640,
+        520,
+        688,
+        616
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Tiny white speech-bubble caption text in the upper-right area of the third circular inset.",
+      "text": "おえっ でね…？",
+      "bbox": [
+        104,
+        712,
+        168,
+        760
+      ]
+    }
+  ]
+}

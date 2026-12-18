@@ -1,0 +1,91 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#FFF3F7", "#FF5A8A", "#FFD447", "#3A2E4C", "#78C6FF"],
+    "caption": "Bright cheerful daylight anime doujinshi cover illustration, new layout L1 vertical circle column, All characters are adult women in their twenties, soft pink, yellow, and sky blue pastel gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines, glossy cel shading."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Main heroine in large close-up three-quarter upper-body shot on the left side, bright sunlight from upper left catching glossy hair and skin highlights, teasing wink expression, outfit partially open.",
+      "bbox": [32, 224, 656, 1520]
+    },
+    {
+      "label": "object",
+      "caption": "Circular inset panel one with thin white gutter and black frame line, showing a distinct flustered close-up reaction scene.",
+      "bbox": [672, 240, 992, 560],
+      "tags": ["circle_panel_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Circular inset panel two with thin white gutter and black frame line, showing a dynamic mid-action pose completely different from panel one.",
+      "bbox": [672, 608, 992, 928],
+      "tags": ["circle_panel_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Circular inset panel three with thin white gutter and black frame line, showing an intimate close-up angle.",
+      "bbox": [672, 976, 992, 1296],
+      "tags": ["circle_panel_3"]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props scattered across borders and overlapping the main character and circular panels.",
+      "bbox": [16, 160, 1008, 1504],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant tilted pink Japanese main title with thick white outline across the top.",
+      "text": "放課後のひみつ診療",
+      "bbox": [48, 32, 976, 192]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle right below the main title.",
+      "text": "AFTER SCHOOL SECRET CLINIC",
+      "bbox": [64, 192, 672, 240]
+    },
+    {
+      "label": "text",
+      "caption": "Red rectangular stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 144, 976, 224]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge near lower right.",
+      "text": "完全保存版",
+      "bbox": [768, 1312, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Tilted yellow ribbon banner overlapping the lower left.",
+      "text": "特製スペシャル号",
+      "bbox": [32, 1216, 464, 1344]
+    },
+    {
+      "label": "text",
+      "caption": "Speech bubble near the main character shoulder.",
+      "text": "内緒にしてねっ",
+      "bbox": [432, 464, 656, 608]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten short note at bottom center.",
+      "text": "ふたりだけの特別な時間♡",
+      "bbox": [144, 1408, 720, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Edge sound effect onomatopoeia near the panels.",
+      "text": "ドキドキ",
+      "bbox": [624, 544, 784, 624]
+    }
+  ]
+}

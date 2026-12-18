@@ -4,26 +4,44 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// —— 独立部署：外部目录全部可被环境变量覆盖，插件自带一份 data，不再依赖别处的服务 ——
-// prompt-lib 优先找插件自带的，没有才回落到开发目录
-const EXT_PROMPT_LIB = process.env.LORA_MENU_PROMPT_LIB
-  || (fs.existsSync(path.join(HERE, 'prompt-lib'))
-    ? path.join(HERE, 'prompt-lib')
-    : ['F:', 'dsh-worlds', 'default', 'room', 'prompt-lib'].join(path.sep));
-const EXT_LORAS = process.env.LORA_MENU_LORAS
-  || ['F:', 'ComfyUI-aki-v3.2', 'ComfyUI', 'models', 'loras'].join(path.sep);
-const EXT_COMFY_ROOT = process.env.LORA_MENU_COMFY_ROOT
-  || ['F:', 'ComfyUI-aki-v3.2', 'ComfyUI'].join(path.sep);
-const EXT_COMFY = process.env.LORA_MENU_COMFY || 'http://127.0.0.1:8188';
-const EXT_WB_DATA = process.env.LORA_MENU_WB_DATA
-  || ['F:', '绘画', 'dsh-comfyui-workbench', 'data'].join(path.sep);
 // 数据目录默认跟服务放一起；插件外面传 LORA_MENU_DATA 就听外面的——
 // AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
 const DATA = process.env.LORA_MENU_DATA || path.join(HERE, 'data');
+
+// 外部目录全部优先读取环境变量，未配置时安全落回 DATA / 插件内置目录
+const EXT_PROMPT_LIB = process.env.LORA_MENU_PROMPT_LIB
+  || (fs.existsSync(path.join(HERE, 'prompt-lib')) ? path.join(HERE, 'prompt-lib') : path.join(DATA, 'prompt-lib'));
+const EXT_COMFY_ROOT = (process.env.LORA_MENU_COMFY_ROOT || '').trim();
+const EXT_LORAS = process.env.LORA_MENU_LORAS
+  || (EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'loras') : '');
+const EXT_COMFY = process.env.LORA_MENU_COMFY || 'http://127.0.0.1:8188';
+const EXT_WB_DATA = process.env.LORA_MENU_WB_DATA
+  || (fs.existsSync(path.join(HERE, 'wb-data')) ? path.join(HERE, 'wb-data') : path.join(DATA, 'wb-data'));
+
+// 图库：本地出图目录（优先环境变量，其次 ComfyUI/output，否则落回插件数据 out 目录）
+const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
+  || (EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output'))
+    ? path.join(EXT_COMFY_ROOT, 'output')
+    : path.join(DATA, 'out'));
+const FFMPEG_BIN = (() => {
+  const cands = [
+    process.env.LORA_MENU_FFMPEG,
+    path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
+    'ffmpeg',
+  ].filter(Boolean);
+  for (const c of cands) {
+    try {
+      if (c === 'ffmpeg') return c;
+      if (fs.existsSync(c)) return c;
+    } catch (e) {}
+  }
+  return '';
+})();
+const gallery = createGallery({ root: GALLERY_DIR, dataDir: DATA, send, body, ffmpegCmd: FFMPEG_BIN });
 const ITEMS_F = path.join(DATA, 'items.json');
 const ACCEL_F = path.join(DATA, 'auto_accel.json');
 const SEL_F = path.join(DATA, 'selected.json');
@@ -34,26 +52,27 @@ const PORT = Number(process.env.LORA_MENU_PORT || 5179);
 
 // 缩略图要缩一下再用（81 张原图合起来两百多兆，直接当缩略图滚动会卡）
 // 系统里本来就有这个 ffmpeg，不额外装东西
-const FFMPEG = process.env.FFMPEG_PATH
+const FFMPEG = process.env.LORA_MENU_FFMPEG || process.env.FFMPEG_PATH
   || path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
 let HAS_FF = false;
 try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
-// 预设的预览图放在 D:\Lora\预览图（爸 2026-11-25 指定的专门目录，一个预设可以挂好几张）
-// 老的那套在 data/thumbs/_presets/ 里只存一张，启动时会自动搬过来
-const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR || 'D:\\Lora\\预览图';
+// 预设的预览图放在 preset_gallery_dir（未配置时落回 DATA/preset-gallery）
+const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR
+  || path.join(DATA, 'preset-gallery');
 
 // 一个预设一个文件夹（用预设名，爸在资源管理器里能直接对号入座）
 // 里面放几张都行，文件名就是顺序
 const IMG_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
 function galleryDir(p) {
-  const nm = String(p.name || p.id || '').replace(/[\\/:*?"<>|]/g, '_').trim() || String(p.id);
-  return path.join(GALLERY, nm);
+  const nm = String(p.name || p.id || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+  if (!nm || nm.includes('&')) throw Error('非法预设名');
+  return childPath(GALLERY,nm);
 }
 function safeFile(name) {
   const b = path.basename(String(name || '').replace(/\\/g, '/')).replace(/[\\/:*?"<>|]/g, '_').trim();
-  return b || '';
+  return /[. ]$/.test(b) ? '' : b;
 }
 function galleryList(p) {
   const dir = galleryDir(p);
@@ -63,7 +82,7 @@ function galleryList(p) {
   for (const n of names) {
     if (!IMG_EXT.includes(path.extname(n).toLowerCase())) continue;
     let st = null;
-    try { st = fs.statSync(path.join(dir, n)); } catch { continue; }
+    try { st = fs.statSync(childPath(dir, n)); } catch { continue; }
     if (!st.isFile()) continue;
     out.push({ file: n, v: Math.round(st.mtimeMs), size: st.size });
   }
@@ -71,6 +90,11 @@ function galleryList(p) {
   return out;
 }
 // 上一版只存一张、扔在 data/thumbs/_presets/ 里，启动时搬进新目录
+function clearPresetImages(preset) {
+  const dir = galleryDir(preset);
+  for (const {file} of galleryList(preset)) fs.unlinkSync(childPath(dir,file));
+  try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY'].includes(e.code)) throw e; }
+}
 function migrateOldThumbs() {
   const doc = readJSON(PRESETS_F, { presets: [] });
   let moved = 0;
@@ -146,7 +170,7 @@ function readJSON(f, dflt) {
   try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return dflt; }
 }
 function writeJSON(f, v) {
-  fs.writeFileSync(f, JSON.stringify(v, null, 1), 'utf8');
+  atomic(f, JSON.stringify(v, null, 1), 'utf8');
 }
 
 let ITEMS = [];
@@ -317,7 +341,7 @@ function raw(req) {
 
 // 把一张大图缩成缩略图缓存，成功返回缓存路径，失败返回 ''
 // 判据是「缓存比源新」；源图改了 mtime 一变，缓存自动作废重压
-function thumbCache(id, src) {
+async function thumbCache(id, src) {
   if (!HAS_FF) return '';
   try {
     const st = fs.statSync(src);
@@ -327,13 +351,13 @@ function thumbCache(id, src) {
     if (!fs.existsSync(TCACHE)) fs.mkdirSync(TCACHE, { recursive: true });
     const out = path.join(TCACHE, id + '.jpg');
     if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= st.mtimeMs) return out;
-    execFileSync(FFMPEG, [
+    await new Promise((resolve,reject)=>execAsync(FFMPEG, [
       '-y', '-v', 'error',
       '-i', src,
       '-vf', 'scale=160:-1',
       '-q:v', '6',
       out,
-    ], { timeout: 20000, windowsHide: true, stdio: 'ignore' });
+    ], { timeout: 20000, windowsHide: true, stdio: 'ignore' },err=>err?reject(err):resolve()));
     return fs.existsSync(out) ? out : '';
   } catch { return ''; }
 }
@@ -355,7 +379,7 @@ function walkWeights(root, depth = 0, out = [], seenDir = new Set()) {
   let ents;
   try { ents = fs.readdirSync(root, { withFileTypes: true }); } catch { return out; }
   for (const e of ents) {
-    if (e.name.startsWith('.')) continue;
+    if (e.name.startsWith('.') || e.name === '_trash') continue;
     const p = path.join(root, e.name);
     // junction / 软链在 withFileTypes 里既不是 isDirectory 也不是 isFile，
     // 只看 isDirectory 会把挂进来的外部目录整片漏掉 —— 这就是「删了扫不回来」的根。
@@ -467,12 +491,209 @@ function realKey(loaderOrAbs) {
   catch { return null; }
 }
 
+// 文件内容指纹：先用「精确字节数 + 5 段采样 MD5」快速筛查，撞车时再算全文件 MD5 确认（零误杀）
+function fileQuickKey(loaderOrAbs) {
+  const abs = path.isAbsolute(loaderOrAbs) ? loaderOrAbs : path.join(LORAS, loaderOrAbs);
+  let fd = null;
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isFile()) return null;
+    const h = createHash('md5');
+    fd = fs.openSync(abs, 'r');
+    const chunk = 65536;
+    if (st.size <= chunk * 5) {
+      const buf = Buffer.allocUnsafe(st.size);
+      const n = fs.readSync(fd, buf, 0, st.size, 0);
+      h.update(buf.subarray(0, n));
+      return 'S:' + st.size + ':' + h.digest('hex');
+    }
+    const buf = Buffer.allocUnsafe(chunk);
+    const offsets = [
+      0,
+      Math.floor(st.size / 4),
+      Math.floor(st.size / 2),
+      Math.floor(st.size * 3 / 4),
+      Math.max(0, st.size - chunk),
+    ];
+    for (const off of offsets) {
+      const n = fs.readSync(fd, buf, 0, Math.min(chunk, st.size - off), off);
+      h.update(buf.subarray(0, n));
+    }
+    return 'Q:' + st.size + ':' + h.digest('hex');
+  } catch {
+    return null;
+  } finally {
+    if (fd != null) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
+function fileFullKey(loaderOrAbs, cache) {
+  const abs = path.isAbsolute(loaderOrAbs) ? loaderOrAbs : path.join(LORAS, loaderOrAbs);
+  let rk = '';
+  try { rk = fs.realpathSync.native(abs).toLowerCase(); } catch { rk = abs.toLowerCase(); }
+  if (cache && cache.has(rk)) return cache.get(rk);
+  let fd = null;
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isFile()) return null;
+    const h = createHash('md5');
+    fd = fs.openSync(abs, 'r');
+    const buf = Buffer.allocUnsafe(1048576);
+    let pos = 0;
+    while (pos < st.size) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos);
+      if (!n) break;
+      h.update(buf.subarray(0, n));
+      pos += n;
+    }
+    const res = 'F:' + st.size + ':' + h.digest('hex');
+    if (cache) cache.set(rk, res);
+    return res;
+  } catch {
+    return null;
+  } finally {
+    if (fd != null) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
+class ContentIndex {
+  constructor() {
+    this.byQuick = new Map();
+    this.fullSet = new Set();
+    this.fullCache = new Map();
+  }
+  addExisting(loaderOrAbs) {
+    const qk = fileQuickKey(loaderOrAbs);
+    if (!qk) return;
+    let arr = this.byQuick.get(qk);
+    if (!arr) { arr = []; this.byQuick.set(qk, arr); }
+    arr.push({ abs: loaderOrAbs, full: null });
+  }
+  hasSameContent(loaderOrAbs) {
+    const qk = fileQuickKey(loaderOrAbs);
+    if (!qk) return false;
+    const arr = this.byQuick.get(qk);
+    if (!arr || !arr.length) return false;
+    const fk = fileFullKey(loaderOrAbs, this.fullCache);
+    if (!fk) return false;
+    for (const entry of arr) {
+      if (!entry.full) {
+        entry.full = fileFullKey(entry.abs, this.fullCache);
+        if (entry.full) this.fullSet.add(entry.full);
+      }
+    }
+    return this.fullSet.has(fk);
+  }
+  register(loaderOrAbs) {
+    const qk = fileQuickKey(loaderOrAbs);
+    if (!qk) return;
+    let arr = this.byQuick.get(qk);
+    if (!arr) { arr = []; this.byQuick.set(qk, arr); }
+    const fk = arr.length ? fileFullKey(loaderOrAbs, this.fullCache) : null;
+    if (fk) this.fullSet.add(fk);
+    arr.push({ abs: loaderOrAbs, full: fk });
+  }
+}
+
+function isTemplateLoraDesc(it, d) {
+  if (!d) return true;
+  const tail = '里的 ' + (it && it.stem ? it.stem : '');
+  return d === '你填的目录里的 ' + (it && it.stem ? it.stem : '') || (d.endsWith(tail) && !d.includes('｜'));
+}
+
+function analyzeDuplicates() {
+  const items = readJSON(ITEMS_F, []);
+  const accel = readJSON(ACCEL_F, []);
+  const sel = readJSON(SEL_F, { chain: [] });
+  const presetsDoc = readJSON(PRESETS_F, { presets: [] });
+  const inChain = new Set((Array.isArray(sel.chain) ? sel.chain : []).map(c => c && c.loader).filter(Boolean));
+  const inPresets = new Set();
+  for (const ps of (Array.isArray(presetsDoc.presets) ? presetsDoc.presets : [])) {
+    for (const c of (Array.isArray(ps.chain) ? ps.chain : [])) {
+      if (c && c.loader) inPresets.add(c.loader);
+    }
+  }
+
+  const all = [
+    ...items.map((it, idx) => ({ it, bucket: 'items', idx })),
+    ...accel.map((it, idx) => ({ it, bucket: 'accel', idx: items.length + idx })),
+  ];
+  const byQuick = new Map();
+  for (const row of all) {
+    const qk = fileQuickKey(row.it.loader);
+    if (!qk) continue;
+    if (!byQuick.has(qk)) byQuick.set(qk, []);
+    byQuick.get(qk).push(row);
+  }
+
+  const fullCache = new Map();
+  const dupGroupsRaw = [];
+  for (const bucketRows of byQuick.values()) {
+    if (bucketRows.length < 2) continue;
+    const byFull = new Map();
+    for (const row of bucketRows) {
+      const fk = fileFullKey(row.it.loader, fullCache);
+      if (!fk) continue;
+      if (!byFull.has(fk)) byFull.set(fk, []);
+      byFull.get(fk).push(row);
+    }
+    for (const [fk, grp] of byFull) {
+      if (grp.length > 1) dupGroupsRaw.push({ fk, grp });
+    }
+  }
+
+  const keepScore = (row) => {
+    const it = row.it;
+    let s = 0;
+    if (inChain.has(it.loader)) s += 100000;
+    if (inPresets.has(it.loader)) s += 50000;
+    if (row.bucket === 'items') s += 10000;
+    if (catName(it.cat) !== '未分类') s += 1000;
+    if (it.thumb) s += 500;
+    if (!isTemplateLoraDesc(it, String(it.desc || ''))) s += 200;
+    const stem = String(it.stem || '');
+    if (!/\(\d+\)$/.test(stem)) s += 100;
+    if (!/^moss[-_]/i.test(stem)) s += 40;
+    s -= Math.min(30, Math.floor(stem.length / 4));
+    s -= row.idx * 0.001;
+    return s;
+  };
+
+  const groups = dupGroupsRaw.map(({ fk, grp }) => {
+    const sorted = grp.slice().sort((a, b) => keepScore(b) - keepScore(a));
+    const keepRow = sorted[0];
+    const dupRows = sorted.slice(1);
+    const keepRk = realKey(keepRow.it.loader);
+    const brief = (r) => ({
+      id: r.it.id,
+      stem: r.it.stem,
+      loader: r.it.loader,
+      cat: catName(r.it.cat),
+      size_mb: r.it.size_mb,
+      bucket: r.bucket,
+      inChain: inChain.has(r.it.loader),
+      inPresets: inPresets.has(r.it.loader),
+      sameReal: !!(keepRk && realKey(r.it.loader) === keepRk),
+    });
+    return {
+      key: fk,
+      keep: brief(keepRow),
+      dups: dupRows.map(brief),
+      _keepRow: keepRow,
+      _dupRows: dupRows,
+    };
+  });
+
+  const dupCount = groups.reduce((n, g) => n + g.dups.length, 0);
+  return { items, accel, sel, presetsDoc, groups, dupCount };
+}
+
 // 把外部目录挂进 loras，返回 junction 名（里面用），失败抛错
 function ensureJunction(dir) {
   const base = 'scan_' + path.basename(dir).replace(/[^\w\u4e00-\u9fa5.-]/g, '_');
   const link = path.join(LORAS, base);
-  if (fs.existsSync(link)) return base;
-  execFileSync('cmd', ['/c', 'mklink', '/J', link, dir], { stdio: 'pipe' });
+  if (fs.existsSync(link)) { if (fs.realpathSync(link) !== fs.realpathSync(dir)) throw Error('同名目录冲突'); return base; }
+  fs.symlinkSync(dir, link, 'junction');
   return base;
 }
 
@@ -481,6 +702,82 @@ function ensureJunction(dir) {
 const BS = String.fromCharCode(92);
 const WB_DATA = EXT_WB_DATA;
 const DAN_DIR = path.join(WB_DATA, 'danbooru');
+const DANBOORU_DB = process.env.LORA_MENU_DANBOORU_DB || [
+  path.resolve(HERE, '..', 'danbooru.db'),
+  path.join(DATA, 'danbooru.db'),
+  path.resolve(DATA, '..', 'astrbot_plugin_danbooru_search', 'danbooru.db'),
+  path.resolve(HERE, '..', '..', 'astrbot_plugin_danbooru_search', 'danbooru.db'),
+].find(p0 => { try { return fs.existsSync(p0); } catch { return false; } }) || '';
+let DAN_SQL_CACHE = { db: null, mtime: 0, path: '' };
+async function danbooruRandomChars({ count = 30, minPosts = 500 } = {}) {
+  const dbPath = DANBOORU_DB;
+  if (!dbPath || !fs.existsSync(dbPath)) {
+    return { ok: false, error: '未找到 astrbot_plugin_danbooru_search 的 danbooru.db' };
+  }
+  let sqliteMod;
+  try { sqliteMod = await import('node:sqlite'); }
+  catch (e) { return { ok: false, error: '当前 Node 不支持 node:sqlite: ' + String(e.message || e) }; }
+  let mtime = 0;
+  try { mtime = fs.statSync(dbPath).mtimeMs; } catch {}
+  if (!DAN_SQL_CACHE.db || DAN_SQL_CACHE.path !== dbPath || DAN_SQL_CACHE.mtime !== mtime) {
+    try { DAN_SQL_CACHE.db?.close?.(); } catch {}
+    DAN_SQL_CACHE = {
+      db: new sqliteMod.DatabaseSync(dbPath, { readOnly: true }),
+      mtime,
+      path: dbPath,
+    };
+  }
+  const db = DAN_SQL_CACHE.db;
+  const lim = Math.max(1, Math.min(60, Number(count) || 30));
+  const minP = Math.max(0, Number(minPosts) || 0);
+  let rows = db.prepare(`
+    SELECT id, name, tag, name_cn, series, core_tags, post_count
+    FROM characters
+    WHERE core_tags IS NOT NULL AND core_tags != ''
+      AND name_cn IS NOT NULL AND name_cn != ''
+      AND post_count >= ?
+    ORDER BY RANDOM()
+    LIMIT ?
+  `).all(minP, lim);
+  if (!rows.length) {
+    rows = db.prepare(`
+      SELECT id, name, tag, name_cn, series, core_tags, post_count
+      FROM characters
+      WHERE core_tags IS NOT NULL AND core_tags != ''
+      ORDER BY RANDOM()
+      LIMIT ?
+    `).all(lim);
+  }
+  const coreKeys = new Set();
+  const parsed = rows.map(r => {
+    const coreList = String(r.core_tags || '').split(/[,，]/).map(s => s.trim()).filter(Boolean);
+    for (const raw of coreList) coreKeys.add(raw.toLowerCase().replace(/\s+/g, '_'));
+    return { r, coreList };
+  });
+  const cnMap = new Map();
+  if (coreKeys.size) {
+    const keys = [...coreKeys];
+    const ph = keys.map(() => '?').join(',');
+    try {
+      for (const tr of db.prepare(`SELECT tag, cn FROM tags WHERE tag IN (${ph})`).all(...keys)) {
+        if (tr.tag && tr.cn) cnMap.set(tr.tag, tr.cn);
+      }
+    } catch {}
+  }
+  const items = parsed.map(({ r, coreList }) => ({
+    id: r.id,
+    tag: r.tag,
+    name: r.name,
+    name_cn: r.name_cn || '',
+    series: r.series || '',
+    post_count: Number(r.post_count || 0),
+    core: coreList.map(raw => ({
+      t: raw,
+      zh: cnMap.get(raw.toLowerCase().replace(/\s+/g, '_')) || '',
+    })),
+  }));
+  return { ok: true, count: items.length, items };
+}
 const IMG_BASE = 'https://ai-pose-gallery.anhao.app';
 // 二次元那套图只在自家 CDN 上，ai-pose-gallery 那站没有（会 SPA 兜底吐 HTML）
 const IMG_BASE_ANIME = 'https://ai-costume-anime-gallery.pages.dev';
@@ -512,6 +809,11 @@ function tagNameSet() {
 
 // 自定义标签：爸自己导入的那批，存 data/tags_custom.json，跟内置标签并成一个库
 const CUSTOM_F = path.join(DATA, 'tags_custom.json');
+// 标签库自定义预设（Prompt 卡包）：存 data/tag_presets.json，演示图存 data/tag-card-imgs/
+const TAG_PRESETS_F = path.join(DATA, 'tag_presets.json');
+const TAG_CARD_IMGS_D = path.join(DATA, 'tag-card-imgs');
+// 衣装库自定义提示词覆盖：存 data/costume_prompts.json（key 为 `${style}:${id}`）
+const COSTUME_PROMPTS_F = path.join(DATA, 'costume_prompts.json');
 let CUSTOM = null;
 function loadCustom() {
   if (CUSTOM) return CUSTOM;
@@ -647,21 +949,31 @@ function tagSum(kind) {
 let COST = null;
 let CASUM = {};
 let PSUM = null;
+function readCostumeOverrides() {
+  const raw = readJSON(COSTUME_PROMPTS_F, {});
+  return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+}
 function loadCostumes() {
   if (COST) return COST;
+  const ov = readCostumeOverrides();
   const out = { real: [], anime: [] };
   for (const st of ['real', 'anime']) {
     const f = path.join(WB_DATA, st === 'real' ? 'costumes' : 'costumes-anime', 'catalog.json');
     const j = readJSON(f, null);
     if (!j || !Array.isArray(j.items)) continue;
     const base = st === 'anime' ? IMG_BASE_ANIME : IMG_BASE;
-    out[st] = j.items.map(x => ({
-      id: x.id, style: st, cat: x.category || '未分类', name: x.name || x.id,
-      tags: x.tags || [], kw: x.keywords || '', adult: !!x.adult,
-      thumb: imgUrl(base, x.thumb),
-      // 二次元的 full 是 370KB 的 png，大图位用 preview 的 webp 就够
-      full: imgUrl(base, st === 'anime' ? (x.preview || x.full) : (x.full || x.preview)),
-    }));
+    out[st] = j.items.map(x => {
+      const orig = String(x.keywords || '');
+      const key = `${st}:${x.id}`;
+      const hasOv = Object.prototype.hasOwnProperty.call(ov, key) && typeof ov[key] === 'string';
+      return {
+        id: x.id, style: st, cat: x.category || '未分类', name: x.name || x.id,
+        tags: x.tags || [], kw: hasOv ? ov[key] : orig, kwOrig: orig, kwCustom: hasOv, adult: !!x.adult,
+        thumb: imgUrl(base, x.thumb),
+        // 二次元的 full 是 370KB 的 png，大图位用 preview 的 webp 就够
+        full: imgUrl(base, st === 'anime' ? (x.preview || x.full) : (x.full || x.preview)),
+      };
+    });
   }
   COST = out;
   return COST;
@@ -699,11 +1011,12 @@ function pageArgs(u) {
 
 
 // ── 一键自动翻译：后台跑 prompt-lib/autozh.py，前端轮询 /api/auto-zh/status ──
-const AZ_SCRIPT = path.join(HERE, '..', 'prompt-lib', 'autozh.py');
+const AZ_SCRIPT = path.join(EXT_PROMPT_LIB, 'autozh.py');
 let AZ = { running: false, done: 0, total: 0, failed: 0, last: '', startedAt: 0, code: null };
 
 function startAutoZh(extra, model) {
   if (AZ.running) return AZ;
+  if (!fs.existsSync(AZ_SCRIPT)) throw Error('未找到 autozh.py');
   reloadZh();
   const items = (readJSON(PROMPT_F, null) || { prompts: [] }).prompts || [];
   const todo = items.filter(x => !zhText(x.name)).length;
@@ -719,6 +1032,8 @@ function startAutoZh(extra, model) {
     windowsHide: true,
   });
   let buf = '';
+  ch.on('error', e=>{AZ.running=false;AZ.last=e.message;});
+  ch.stdout.setEncoding('utf8');
   ch.stdout.on('data', d => {
     buf += d.toString('utf8');
     const lines = buf.split(String.fromCharCode(10)); buf = lines.pop() || '';
@@ -739,11 +1054,56 @@ const STUDIO_F = path.join(HERE, 'studio.html');
 const FORGE_F = path.join(DATA, 'forge.json');
 const LMETA_F = path.join(DATA, 'loras_meta.json');
 const SKILLS_D = path.join(DATA, 'model-skills');
-const CKPT_D = path.join(EXT_COMFY_ROOT, 'models', 'checkpoints');
-const WF_D = path.join(EXT_COMFY_ROOT, 'user', 'default', 'workflows');
-const UNET_D = path.join(EXT_COMFY_ROOT, 'models', 'diffusion_models');
-const OUT_D = path.join(EXT_COMFY_ROOT, 'output');
-const COMFY = EXT_COMFY;
+const CKPT_D = EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'checkpoints') : '';
+const WF_D = EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'user', 'default', 'workflows') : '';
+const UNET_D = EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'diffusion_models') : '';
+const OUT_D = (EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output')))
+  ? path.join(EXT_COMFY_ROOT, 'output')
+  : path.join(DATA, 'out');
+let COMFY = EXT_COMFY;
+
+function isLocalComfy(url) {
+  return /^https?:\/\/(?:127\.0\.0\.1|localhost):8188(?:\/|$)/i.test(String(url || COMFY || '').trim());
+}
+
+function saveRemoteOutputToGallery(relPath, buf) {
+  const rel = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const segs = rel.split('/').filter(s => s && s !== '.' && s !== '..');
+  if (!segs.length) return '';
+  const name = segs.pop();
+  const rootDir = GALLERY_DIR || OUT_D;
+  if (!IMG_EXT.includes(path.extname(name).toLowerCase())) throw Error('非法图片类型');
+  childPath(rootDir,rel);
+  const destDir = segs.length ? path.join(rootDir, ...segs) : rootDir;
+  fs.mkdirSync(destDir, { recursive: true });
+  const target = path.join(destDir, name);
+  if (!fs.existsSync(target)) {
+    fs.writeFileSync(target, buf);
+    return target;
+  }
+  try {
+    if (fs.readFileSync(target).equals(buf)) return target;
+  } catch (e) {}
+  const ext = path.extname(name);
+  const stem = ext ? name.slice(0, -ext.length) : name;
+  try {
+    for (const ent of fs.readdirSync(destDir)) {
+      if (!ent.startsWith(stem + '_cloud') || !ent.endsWith(ext)) continue;
+      const cand = path.join(destDir, ent);
+      try {
+        if (fs.statSync(cand).isFile() && fs.readFileSync(cand).equals(buf)) return cand;
+      } catch (e) {}
+    }
+  } catch (e) {}
+  for (let i = 1; i < 1000; i++) {
+    const cand = path.join(destDir, `${stem}_cloud_${i}${ext}`);
+    if (!fs.existsSync(cand)) {
+      fs.writeFileSync(cand, buf);
+      return cand;
+    }
+  }
+  return '';
+}
 
 function scanDir(dir, acc, depth) {
   acc = acc || []; depth = depth || 0;
@@ -813,25 +1173,78 @@ function widgetPlan(info) {
 function widgetNames(info) {
   return widgetPlan(info).map(w => w.nm);
 }
+function extractWorkflowSteps(wfObj) {
+  try {
+    const nodes = Array.isArray(wfObj && wfObj.nodes) ? wfObj.nodes : [];
+    for (const n of nodes) {
+      if (n && /KSampler|SamplerCustom/i.test(String(n.type || '')) && Array.isArray(n.widgets_values)) {
+        const idx = typeof n.widgets_values[1] === 'string' ? 2 : 1;
+        const s = Number(n.widgets_values[idx]);
+        if (Number.isFinite(s) && s > 0 && s <= 200) return s;
+      }
+    }
+  } catch (e) {}
+  return 0;
+}
 function wfFiles() {
   try {
     return fs.readdirSync(WF_D)
       .filter(f => /\.json$/i.test(f) && !f.startsWith('.'))
       .map(f => {
-        const st = fs.statSync(path.join(WF_D, f));
-        return { name: f, mtime: st.mtimeMs, kb: Math.round(st.size / 1024) };
+        const full = path.join(WF_D, f);
+        const st = fs.statSync(full);
+        let steps = 0;
+        try { steps = extractWorkflowSteps(JSON.parse(fs.readFileSync(full, 'utf8'))); } catch (e) {}
+        return { name: f, mtime: st.mtimeMs, kb: Math.round(st.size / 1024), steps, remote: false };
       })
       .sort((a, b) => b.mtime - a.mtime);
   } catch (e) { return []; }
 }
 function wfPath(name) {
+  if (!WF_D) return '';
   const safe = String(name || '').replace(/[\\/]/g, '');
-  if (!safe) return '';
-  const f = path.join(WF_D, safe);
-  return fs.existsSync(f) ? f : '';
+  if (!safe || safe !== name || !/\.json$/i.test(safe)) return '';
+  const f = childPath(WF_D, safe);
+  return fs.existsSync(f) && fs.statSync(f).isFile() && fs.statSync(f).size <= 16*1048576 ? f : '';
+}
+async function readRemoteWorkflow(name, timeoutMs = 4000) {
+  if (isLocalComfy(COMFY)) return null;
+  const safe = String(name || '').replace(/[\\/]/g, '');
+  if (!safe || safe.includes('..') || safe.includes(':')) return null;
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const r = await fetch(COMFY + '/userdata/' + encodeURIComponent('workflows/' + safe), { signal: ctl.signal, redirect:'error' });
+    clearTimeout(timer);
+    if (!r.ok) return null;
+    const j = JSON.parse((await limited(r,16*1048576)).toString('utf8'));
+    return (j && typeof j === 'object') ? j : null;
+  } catch (e) {
+    return null;
+  }
+}
+async function remoteWfFiles() {
+  if (isLocalComfy(COMFY)) return [];
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 3000);
+    const r = await fetch(COMFY + '/userdata?dir=workflows', { signal: ctl.signal, redirect:'error' });
+    clearTimeout(timer);
+    if (!r.ok) return [];
+    const arr = JSON.parse((await limited(r,16*1048576)).toString('utf8'));
+    if (!Array.isArray(arr)) return [];
+    const names = arr.map(x => String(x || '').replace(/[\\/]/g, '')).filter(f => /\.json$/i.test(f) && !f.startsWith('.'));
+    const metas = await Promise.all(names.map(async (name) => {
+      const wf = await readRemoteWorkflow(name, 3000);
+      return { name, mtime: 0, kb: 0, steps: extractWorkflowSteps(wf), remote: true };
+    }));
+    return metas;
+  } catch (e) {
+    return [];
+  }
 }
 async function uiToApi(wf) {
-  const SKIP = /^(Note|MarkdownNote|Reroute|PrimitiveNode|Label \(rgthree\)|Fast Groups Bypasser \(rgthree\)|Fast Groups Muter \(rgthree\)|Bookmark \(rgthree\))$/;
+  const SKIP = /^(Note|MarkdownNote|Reroute|Label \(rgthree\)|Fast Groups Bypasser \(rgthree\)|Fast Groups Muter \(rgthree\)|Bookmark \(rgthree\))$/;
   const nodes = Array.isArray(wf.nodes) ? wf.nodes : [];
   const byId = new Map(nodes.map(n => [String(n.id), n]));
   const links = new Map();
@@ -862,7 +1275,7 @@ async function uiToApi(wf) {
   const graph = {};
   for (const n of nodes) {
     const t = String(n.type || '');
-    if (!t || SKIP.test(t) || n.mode === 2) continue;
+    if (!t || t === 'PrimitiveNode' || SKIP.test(t) || n.mode === 2) continue;
     const info = (await objInfo(t)) || {};
     const inputs = {};
     const linkedW = new Set();
@@ -936,7 +1349,7 @@ function findTextNode(graph, startKey, fromId) {
 function injectWorkflow(graph, o) {
   const notes = [];
   const ids = Object.keys(graph);
-  const sampler = ids.find(id => /KSampler|SamplerCustom/i.test(graph[id].class_type));
+  const sampler = ids.find(id => /^(?:KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type));
   if (sampler) {
     const si = graph[sampler].inputs || {};
     let pn = null;
@@ -952,6 +1365,7 @@ function injectWorkflow(graph, o) {
     if (o.stepsForce && Number(o.steps) > 0 && 'steps' in si) si.steps = Number(o.steps);
     else if ('steps' in si) notes.push('步数用工作流的 ' + si.steps);
     if (Number(o.seed) > 0 && 'seed' in si) si.seed = Number(o.seed);
+    else if ('seed' in si && !Array.isArray(si.seed)) si.seed = Math.floor(Math.random()*2**48);
   }
   // 勾了 lora 就以勾的为准：先把图里所有 lora 节点从连线里剥掉，再把勾选链接到采样器 model 入口
   const loras = Array.isArray(o.loras) ? o.loras : [];
@@ -969,23 +1383,23 @@ function injectWorkflow(graph, o) {
     }
   } else if (sampler && loras.length) {
     const isLora = id => !!(graph[id] && /^LoraLoader/.test(graph[id].class_type));
-    const resolve = (id) => {
-      let cur = id, n = 0;
-      while (cur && isLora(cur) && n++ < 64) {
-        const m = graph[cur].inputs && graph[cur].inputs.model;
-        cur = Array.isArray(m) ? m[0] : null;
+    function resolve(link) {
+      for (let i=0; i<64 && Array.isArray(link); i++) {
+        if (!isLora(link[0])) return link;
+        link = graph[link[0]].inputs?.[link[1] === 1 ? 'clip' : 'model'];
       }
-      return cur || null;
-    };
+      return null;
+    }
+
     let rewired = 0;
     for (const id of Object.keys(graph)) {
       if (isLora(id)) continue;
       const ins = graph[id].inputs || {};
       for (const k of Object.keys(ins)) {
         const v = ins[k];
-        if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && v[1] === 0 && isLora(v[0])) {
-          const root = resolve(v[0]);
-          if (root) { ins[k] = [root, 0]; rewired++; }
+        if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && [0,1].includes(v[1]) && isLora(v[0])) {
+          const root = resolve(v);
+          if (root) { ins[k] = root; rewired++; }
         }
       }
     }
@@ -1066,6 +1480,7 @@ function injectWorkflow(graph, o) {
   const _now = new Date(), _p = n => String(n).padStart(2, '0');
   const stamp = `${_now.getFullYear()}${_p(_now.getMonth() + 1)}${_p(_now.getDate())}${_p(_now.getHours())}${_p(_now.getMinutes())}${_p(_now.getSeconds())}`;
   const dayDir = `${_now.getFullYear()}-${_p(_now.getMonth() + 1)}-${_p(_now.getDate())}`;
+  const remotePrefix = !isLocalComfy(COMFY);
   for (const id of Object.keys(graph)) {
     const nd = graph[id];
     if (!nd || !/SaveImage/.test(String(nd.class_type))) continue;
@@ -1076,6 +1491,13 @@ function injectWorkflow(graph, o) {
     // 没写目录就默认按天归档，避免全堆在根目录
     if (!pre.includes('/')) pre = dayDir + '/' + pre;
     pre = pre.split('/').map(seg => seg.replace(/[<>:"\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '')).filter(Boolean).join('/');
+    if (remotePrefix) {
+      const parts = (pre || (dayDir + '/forge_out')).split('/');
+      const last = parts.pop() || 'forge_out';
+      if (!last.startsWith('cloud_')) parts.push(`cloud_${stamp.slice(8)}_${last}`);
+      else parts.push(last);
+      pre = parts.join('/');
+    }
     nd.inputs.filename_prefix = pre || (dayDir + '/forge_out');
   }
   return notes;
@@ -1094,7 +1516,7 @@ function forgeLoad() {
   return {
     model: '', skill: 'illustrious',
     positive: [], negative: [],
-    params: { base: 'Moss_image\\moss_image_sft_int8_convrot.safetensors', steps: 8, cfg: 1, shift: 5, w: 896, h: 1344, seed: 20261126, sampler: 'euler', scheduler: 'simple' },
+    params: { base: 'Moss_image\\moss_image_sft_int8_convrot.safetensors', steps: 8, cfg: 1, shift: 5, w: 896, h: 1344, seed: -1, sampler: 'euler', scheduler: 'simple' },
     updated: 0,
   };
 }
@@ -1127,8 +1549,8 @@ function comfyGraph(o) {
   let prev;
   if (isMoss) {
     g['1'] = { class_type: 'UNETLoader', inputs: { unet_name: base, weight_dtype: 'default' } };
-    g['31'] = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen3.5_9b_int8_convrot.safetensors', type: 'moss_image', device: 'default' } };
-    g['32'] = { class_type: 'VAELoader', inputs: { vae_name: 'flux2-vae.safetensors' } };
+    g['31'] = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen3.5_9b_moss_image_sft_w4a8_gptq.safetensors', type: 'moss_image', device: 'default' } };
+    g['32'] = { class_type: 'VAELoader', inputs: { vae_name: 'moss_image_vae_bf16.safetensors' } };
     g['15'] = { class_type: 'ModelSamplingAuraFlow', inputs: { model: ['1', 0], shift: Number(o.shift) || 5, sampling: 'flow' } };
     prev = '15';
   } else {
@@ -1136,10 +1558,10 @@ function comfyGraph(o) {
     prev = '1';
   }
   const chain = [];
-  if (/moss/i.test(base)) chain.push({ n: /sft/i.test(base) ? 'moss_image\\MOSS-Image-SFT-8-steps.safetensors' : 'moss_image\\MOSS-Image-Base-8-steps.safetensors', w: 0.7 });
+  if (/moss/i.test(base)) chain.push({ n: /sft/i.test(base) ? 'moss8步加速image_sft_4_steps_lora_v2_600_avg_rank_72_bf16.safetensors' : 'moss_image\\MOSS-Image-Base-8-steps.safetensors', w: 0.7 });
   for (const l of loras) {
     if (!l || !(l.loader || l.name)) continue;
-    chain.push({ n: l.loader || l.name, w: Number(l.weight) || 1 });
+    chain.push({ n: l.loader || l.name, w: boundedWeight(l.weight) });
   }
   let k = 0;
   for (const c of chain) {
@@ -1156,7 +1578,7 @@ function comfyGraph(o) {
   g['16'] = {
     class_type: 'KSampler',
     inputs: {
-      model: [prev, 0], seed: Number(o.seed) || 0, steps: Number(o.steps) || 8,
+      model: [prev, 0], seed: Number(o.seed) > 0 ? Number(o.seed) : Math.floor(Math.random()*2**48), steps: Number(o.steps) || 8,
       cfg: Number.isFinite(Number(o.cfg)) ? Number(o.cfg) : 1,
       sampler_name: o.sampler || 'euler', scheduler: o.scheduler || 'simple', denoise: 1,
       positive: ['4', 0], negative: ['5', 0], latent_image: ['6', 0],
@@ -1167,9 +1589,9 @@ function comfyGraph(o) {
   return { graph: g, meta: { isMoss } };
 }
 
-async function comfyCall(p, opt) {
-  const r = await fetch(COMFY + p, opt);
-  const t = await r.text();
+async function comfyCall(p, opt, target = COMFY) {
+  const r = await fetch(target + p, {signal:AbortSignal.timeout(30000),redirect:'error',...opt});
+  const t = (await limited(r)).toString('utf8');
   let j = null;
   try { j = JSON.parse(t); } catch (e) {}
   return { status: r.status, json: j, text: t };
@@ -1200,7 +1622,11 @@ function mangaHealth() {
 }
 async function mangaPing() { return (await mangaHealth()) !== null; }
 
-async function ensureManga() {
+let mangaStarting;
+function ensureManga() {
+  return mangaStarting ??= startManga().finally(() => { mangaStarting = null; });
+}
+async function startManga() {
   const entry = path.join(MANGA_DIR, 'server.mjs');
   if (!fs.existsSync(entry)) return { ok: false, error: '漫画工作台没装进来：' + entry };
   const ARCHIVE = path.join(DATA, 'manga', 'archive');
@@ -1233,14 +1659,90 @@ async function ensureManga() {
   return { ok: false, error: `漫画工作台 20 秒没起来（端口 ${MANGA_PORT}）` };
 }
 
+function validateParams(params) {
+  if (params == null) return;
+  const keys = ['steps','w','h','cfg','shift','base','kind','workflow','seed','prefix','sampler','scheduler','denoise','width','height','batch_size','model','clip','vae'];
+  if (typeof params !== 'object' || Array.isArray(params) || Object.keys(params).some(k=>!keys.includes(k))) throw Error('非法出图参数');
+  if (params.prefix && /[:\\]|(^|\/)\.\.(\/|$)|^\//.test(params.prefix)) throw Error('非法输出目录');
+}
+let pendingWrite = Promise.resolve();
+
+import {lookup} from 'node:dns/promises';
+import httpsImage from 'node:https';
+import {execFile as execAsync} from 'node:child_process';
+
+async function publicImage(value,signal) {
+  const u = new URL(value);
+  if (!['http:','https:'].includes(u.protocol) || u.username || u.password || u.port) throw Error('非法图片地址');
+  const {address} = await lookup(u.hostname,{family:4});
+  const [a,b] = address.split('.').map(Number);
+  if (a===0 || a===10 || a===127 || a>=224 || (a===100 && b>=64 && b<128) ||
+      (a===169 && b===254) || (a===172 && b>=16 && b<=31) || (a===192 && [0,168].includes(b)) ||
+      (a===198 && [18,19].includes(b))) throw Error('禁止内网地址');
+  return new Promise((resolve,reject) => {
+    (u.protocol === 'https:' ? httpsImage : http).get(u,{
+      signal, family:4, lookup:(_,options,cb)=>cb(null,address,4)
+    }, r => {
+      if (r.statusCode !== 200) { r.destroy(); reject(Error('图片下载失败')); return; }
+      resolve(r);
+    }).on('error',reject);
+  });
+}
+
+import {atomic,childPath,requestObject} from './http-guards.mjs';
+
+function boundedWeight(value) {
+  const w = Number(value ?? 1);
+  if (!Number.isFinite(w)) throw Error('无效权重');
+  return Math.min(2, Math.max(0,w));
+}
+async function limited(response, cap = 64 * 1024 * 1024) {
+  const chunks = [];
+  let n = 0;
+  for await (const chunk of response.body) {
+    if ((n += chunk.length) > cap) throw Error('响应过大');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 const server = http.createServer(async (req, res) => {
+  try {
+
+  res.on('error', () => res.destroy());
+  res.setHeader('X-Content-Type-Options','nosniff');
+  const host = req.headers.host;
+  const origin = req.headers.origin;
+  const local = ['127.0.0.1','localhost','[::1]'].some(h => host === h + ':' + req.socket.localPort);
+  const foreign = origin ? origin !== 'http://' + host : ['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
+  if (!local || foreign || !req.url.startsWith('/') || req.url.startsWith('//')) {
+    res.writeHead(403); return res.end('Forbidden');
+  }
+
+  if (req.method==='POST' && req.headers.origin && req.headers['content-length'] !== '0' &&
+      !/^(application\/json|image\/(png|jpeg|webp|gif|bmp)|application\/octet-stream)(;|$)/i.test(req.headers['content-type']||'')) {
+    return send(res,415,JSON.stringify({ok:false,error:'请求类型不支持'}));
+  }
   const u = new URL(req.url, 'http://x');
   const p = decodeURIComponent(u.pathname);
 
+  if (req.method !== 'GET' && (/^\/(preset-thumb|api\/(presets|removed|scan|tags|gallery|forge|gen\/settings))\b/.test(p))) {
+    const prior = pendingWrite;
+    let release;
+    const done = new Promise(resolve => { release = resolve; });
+    pendingWrite = prior.then(()=>done);
+    res.once('finish',release); res.once('close',release);
+    req.setTimeout(30000,()=>req.destroy());
+    await prior;
+    if (res.destroyed) return;
+  }
+  if (await gallery(req, res, p, u)) return;
+
+  if (p.startsWith('/api/prompt-craft/')) return send(res,404,JSON.stringify({ok:false,error:'构图工坊需要从 AstrBot 插件面板打开'}));
   if (p === '/' || p === '/index.html') {
-    const f = path.join(HERE, 'index.html');
+    const f = path.join(HERE, '..', 'views', 'lora-menu', 'index.html');
     if (!fs.existsSync(f)) return send(res, 404, 'index.html 不在', 'text/plain; charset=utf-8');
-    return send(res, 200, fs.readFileSync(f), MIME['.html']);
+    return send(res, 200, fs.readFileSync(f,'utf8').replaceAll('/api/plug/astrbot_plugin_lora_menu/img/', '/'), MIME['.html']);
   }
 
   if (p === '/api/items') {
@@ -1260,7 +1762,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST') {
       if (AZ.running) return send(res, 200, JSON.stringify(Object.assign({ ok: true, already: true }, AZ)));
       let j = {};
-      try { j = JSON.parse(await body(req)); } catch (e) {}
+      try { j = requestObject(await body(req)); } catch (e) {}
       const extra = [];
       if (j && j.mode === 'all') extra.push('--all');
       if (j && Number(j.limit) > 0) extra.push('--limit', String(Number(j.limit)));
@@ -1279,7 +1781,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/prompts/import') {
     if (req.method !== 'POST') return send(res, 405, '{}');
     let j = {};
-    try { j = JSON.parse(await body(req, 200e6)); }
+    try { j = requestObject(await body(req, 40*1048576)); }
     catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: '不是合法 JSON，或文件超过 40MB：' + e.message })); }
     const d = j && j.data;
     if (!d || !Array.isArray(d.prompts) || !d.prompts.length) {
@@ -1317,7 +1819,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return send(res, 200, JSON.stringify(readJSON(PSEL_F, { item: null })));
     if (req.method === 'POST') {
       try {
-        const j = JSON.parse(await body(req));
+        const j = requestObject(await body(req));
         const name = j && typeof j.name === 'string' ? j.name.trim() : '';
         if (!name) {
           writeJSON(PSEL_F, { updated: new Date().toISOString(), item: null });
@@ -1339,12 +1841,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return send(res, 200, JSON.stringify(readJSON(SEL_F, { chain: [] })));
     if (req.method === 'POST') {
       try {
-        const j = JSON.parse(await body(req));
+        const j = requestObject(await body(req));
         if (!Array.isArray(j.chain)) throw new Error('chain 要是数组');
         const clean = j.chain
           .filter(c => c && typeof c.loader === 'string' && c.loader)
           .map(c => {
-            const w = Number(c.weight);
+            const w = boundedWeight(c.weight);
             return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, w)) : 1.0 };
           });
         const out = { updated: new Date().toISOString(), note: j.note || '从上到下就是挂载顺序', chain: clean };
@@ -1360,14 +1862,14 @@ const server = http.createServer(async (req, res) => {
   // 预设的预览图（一个预设一个文件夹，能挂好几张，爸 2026-11-25 要的）
   //   GET  /preset-thumb/<预设id>          → 列图，回 JSON
   //   GET  /preset-thumb/<预设id>/<文件名>  → 取那张图
-  //   POST /preset-thumb/<预设id>          → 追加一张（X-Filename 定名字）
+  //   POST /preset-thumb/<预设id>          → 追加一张（raw 二进制或 JSON {data_b64|url, filename, mime}）
   //   POST /preset-thumb/<预设id>?del=<文件名> → 删那张
   //   POST /preset-thumb/<预设id>?del=1    → 整个文件夹清空
-  // 图落在 D:\Lora\预览图\<预设名>\<文件名>
+  // 图落在 preset_gallery_dir/<预设名>/<文件名>
   if (p.startsWith('/preset-thumb/') || p.startsWith('/api/preset-thumb/')) {
     const rest = p.startsWith('/api/preset-thumb/')
-      ? decodeURIComponent(p.slice(17))
-      : decodeURIComponent(p.slice(14));
+      ? p.slice(18)
+      : p.slice(14);
     const slash = rest.indexOf('/');
     const pid = slash < 0 ? rest : rest.slice(0, slash);
     const sub = slash < 0 ? '' : rest.slice(slash + 1);
@@ -1381,8 +1883,8 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const del = String(q.get('del') || '');
         if (del === '1') {
-          try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
-          delete it.thumb; delete it.thumb_v;
+          clearPresetImages(it);
+          delete it.thumb; delete it.thumb_v; delete it.cover;
           writeJSON(PRESETS_F, doc);
           return send(res, 200, JSON.stringify({ ok: true, thumbs: [], cleared: true }));
         }
@@ -1391,17 +1893,67 @@ const server = http.createServer(async (req, res) => {
           if (!name) throw new Error('文件名是空的');
           const full = path.join(dir, name);
           if (fs.existsSync(full)) { try { fs.unlinkSync(full); } catch {} }
+          if (it.cover === name) { delete it.cover; writeJSON(PRESETS_F, doc); }
           return send(res, 200, JSON.stringify({ ok: true, thumbs: galleryList(it), removed: name }));
         }
-        const buf = await raw(req);
-        if (!buf.length) throw new Error('空文件');
-        if (buf.length > 12 * 1048576) throw new Error('图太大了');
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         const ct = String(req.headers['content-type'] || '').toLowerCase();
-        const ext = ct.includes('jpeg') ? '.jpg' : ct.includes('webp') ? '.webp'
-          : ct.includes('gif') ? '.gif' : ct.includes('bmp') ? '.bmp' : '.png';
+        let buf = null;
+        let mimeHint = ct;
+        let wantName = decodeURIComponent(String(req.headers['x-filename'] || ''));
+        if (ct.includes('application/json')) {
+          const j = requestObject(await body(req, 18 * 1048576));
+          if (j && j.op === 'delete-batch' && Array.isArray(j.files)) {
+            let removed = 0;
+            for (const f of j.files) {
+              const name = safeFile(f);
+              if (!name) continue;
+              const full = path.join(dir, name);
+              if (full.startsWith(dir) && fs.existsSync(full)) {
+                try { fs.unlinkSync(full); removed++; } catch {}
+              }
+              if (it.cover === name) delete it.cover;
+            }
+            it.thumb_v = Date.now();
+            writeJSON(PRESETS_F, doc);
+            return send(res, 200, JSON.stringify({ ok: true, thumbs: galleryList(it), removed }));
+          }
+          if (j && typeof j.data_b64 === 'string' && j.data_b64) {
+            const m = j.data_b64.match(/^data:([^;]+);base64,(.*)$/s);
+            const rawB64 = m ? m[2] : j.data_b64;
+            mimeHint = String(j.mime || (m && m[1]) || '').toLowerCase();
+            wantName = String(j.filename || wantName || '');
+            buf = Buffer.from(rawB64, 'base64');
+          } else if (j && typeof j.url === 'string' && /^https?:\/\//i.test(j.url)) {
+            const ctl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 15000);
+            try {
+              const r = await publicImage(j.url,ctl.signal);
+              buf = await limited(r,12*1048576);
+              mimeHint = String(r.headers['content-type'] || '').split(';')[0];
+              if (!/^image\/(png|jpe?g|webp|gif|bmp)$/i.test(mimeHint)) throw Error('图片类型不支持');
+
+              if (!wantName) {
+                try { wantName = path.basename(new URL(j.url).pathname) || ''; } catch {}
+              }
+            } finally { clearTimeout(timer); }
+          } else {
+            throw new Error('缺少图片数据');
+          }
+        } else {
+          buf = await raw(req);
+        }
+        if (!buf || !buf.length) throw new Error('空文件');
+        if (buf.length > 12 * 1048576) throw new Error('图太大了（超过 12MB）');
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        const nameExt = path.extname(wantName || '').toLowerCase();
+        const ext = mimeHint.includes('jpeg') || mimeHint.includes('jpg') ? '.jpg'
+          : mimeHint.includes('webp') ? '.webp'
+          : mimeHint.includes('gif') ? '.gif'
+          : mimeHint.includes('bmp') ? '.bmp'
+          : mimeHint.includes('png') ? '.png'
+          : (IMG_EXT.includes(nameExt) ? nameExt : '.png');
         // 名字优先用客户端给的原始文件名（爸自己认得出），重名就加 -2 -3
-        let want = safeFile(decodeURIComponent(String(req.headers['x-filename'] || '')));
+        let want = safeFile(wantName);
         let base = want ? want.replace(/\.[^.]*$/, '') : '';
         if (!base) base = '图-' + Date.now().toString(36);
         let name = base + ext;
@@ -1418,7 +1970,8 @@ const server = http.createServer(async (req, res) => {
       if (sub) {
         const name = safeFile(sub);
         if (!name) return send(res, 400, 'bad name', 'text/plain');
-        const full = path.join(dir, name);
+        if (!IMG_EXT.includes(path.extname(name).toLowerCase())) throw Error('非图片');
+        const full = childPath(dir, name);
         if (!full.startsWith(dir) || !fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
         const ext = path.extname(full).toLowerCase();
         return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
@@ -1435,27 +1988,32 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 预设：把当前这套挂载存下来，以后一键套回去；也能删
+  // 预设：把当前这套挂载存下来，以后一键套回去；也能改名、设封面、打开目录、删
   if (p === '/api/presets') {
     if (req.method === 'GET') {
       const j = readJSON(PRESETS_F, { presets: [] });
       const list = (Array.isArray(j.presets) ? j.presets : []).map(x => {
-        const g = galleryList(x);
+        let g=[], dir=''; try { dir=galleryDir(x); g=galleryList(x); } catch {}
+        const chain = Array.isArray(x.chain) ? x.chain : [];
         return {
           id: x.id,
           name: x.name,
+          desc: x.desc || '',
           updated: x.updated || '',
-          count: Array.isArray(x.chain) ? x.chain.length : 0,
+          count: chain.length,
+          chain,
+          cover: x.cover || '',
           thumbs: g,
           hasThumb: g.length > 0,
           thumb_v: x.thumb_v || 0,
+          dir,
         };
       });
-      return send(res, 200, JSON.stringify({ presets: list }));
+      return send(res, 200, JSON.stringify({ presets: list, galleryRoot: GALLERY }));
     }
     if (req.method === 'POST') {
       try {
-        const j = JSON.parse(await body(req));
+        const j = requestObject(await body(req));
         const doc = readJSON(PRESETS_F, { presets: [] });
         if (!Array.isArray(doc.presets)) doc.presets = [];
         const op = String(j.op || '');
@@ -1464,25 +2022,114 @@ const server = http.createServer(async (req, res) => {
         const clean = arr => arr
           .filter(c => c && typeof c.loader === 'string' && c.loader)
           .map(c => {
-            const w = Number(c.weight);
+            const w = boundedWeight(c.weight);
             return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, w)) : 1.0 };
           });
 
         if (op === 'save') {
           const name = String(j.name || '').trim();
           if (!name) throw new Error('名字是空的');
+          galleryDir({name});
           const chain = clean(Array.isArray(j.chain) ? j.chain : []);
           if (!chain.length) throw new Error('一条都没勾，存下去也是空的');
           const now = new Date().toISOString();
-          const old = doc.presets.find(x => x.name === name);
+          const hasDesc = Object.prototype.hasOwnProperty.call(j, 'desc');
+          const desc = hasDesc ? String(j.desc || '').trim() : '';
+          const old = (j.id ? doc.presets.find(x => x.id === String(j.id)) : null) || doc.presets.find(x => x.name === name);
+          let target;
           if (old) {
             old.chain = chain;
             old.updated = now;
+            if (hasDesc) old.desc = desc;
+            target = old;
           } else {
-            doc.presets.unshift({ id: 'p' + Date.now().toString(36), name, updated: now, chain });
+            if (doc.presets.some(p=>galleryDir(p).toLowerCase()===galleryDir({name}).toLowerCase())) throw Error('同名预览目录');
+            target = { id: 'p' + Date.now().toString(36), name, updated: now, chain };
+            if (desc) target.desc = desc;
+            doc.presets.unshift(target);
           }
           writeJSON(PRESETS_F, doc);
-          return send(res, 200, JSON.stringify({ ok: true, name, count: chain.length, replaced: !!old }));
+          return send(res, 200, JSON.stringify({ ok: true, id: target.id, name: target.name, count: chain.length, replaced: !!old }));
+        }
+
+        if (op === 'rename') {
+          const id = String(j.id || '');
+          const it = doc.presets.find(x => x.id === id || x.name === id);
+          if (!it) throw new Error('没这个预设：' + id);
+          const newName = String(j.name || '').trim();
+          if (!newName) throw new Error('名字不能为空');
+          if (doc.presets.some(x => x !== it && x.name === newName)) throw new Error('已经有叫「' + newName + '」的预设了');
+          const oldDir = galleryDir(it);
+          const oldName = it.name;
+          it.name = newName;
+          if (Object.prototype.hasOwnProperty.call(j, 'desc')) it.desc = String(j.desc || '').trim();
+          it.updated = new Date().toISOString();
+          const newDir = galleryDir(it);
+          if (doc.presets.some(p=>p!==it && galleryDir(p).toLowerCase()===newDir.toLowerCase())) throw Error('同名预览目录');
+          if (oldDir !== newDir && fs.existsSync(oldDir) && !fs.existsSync(newDir)) {
+            fs.renameSync(oldDir, newDir);
+          }
+          writeJSON(PRESETS_F, doc);
+          return send(res, 200, JSON.stringify({ ok: true, id: it.id, oldName, name: it.name, desc: it.desc || '' }));
+        }
+
+        if (op === 'cover') {
+          const id = String(j.id || '');
+          const it = doc.presets.find(x => x.id === id || x.name === id);
+          if (!it) throw new Error('没这个预设：' + id);
+          const file = safeFile(j.file || '');
+          if (file) {
+            const thumbs = galleryList(it);
+            if (!thumbs.some(t => t.file === file)) throw new Error('这张图不在预设里');
+            it.cover = file;
+          } else {
+            delete it.cover;
+          }
+          it.thumb_v = Date.now();
+          writeJSON(PRESETS_F, doc);
+          return send(res, 200, JSON.stringify({ ok: true, id: it.id, cover: it.cover || '' }));
+        }
+
+        if (op === 'open-dir') {
+          const id = String(j.id || '');
+          const it = id ? (doc.presets.find(x => x.id === id || x.name === id) || null) : null;
+          const dir = it ? galleryDir(it) : GALLERY;
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          execFile('explorer.exe', [dir], { timeout: 8000 }, () => {});
+          return send(res, 200, JSON.stringify({ ok: true, dir }));
+        }
+
+        if (op === 'add-gallery-img') {
+          const id = String(j.id || '');
+          const it = doc.presets.find(x => x.id === id || x.name === id);
+          if (!it) throw new Error('没这个预设：' + id);
+          const rels = Array.isArray(j.rels) ? j.rels : (j.rel ? [j.rel] : []);
+          if (!rels.length) throw new Error('没选图片');
+          const rootAbs = path.resolve(GALLERY_DIR);
+          const destDir = galleryDir(it);
+          if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+          const added = [];
+          for (const rawRel of rels) {
+            const relStr = String(rawRel || '').replace(/^\/+/, '');
+            if (!relStr) continue;
+            const srcAbs = childPath(rootAbs, relStr);
+            if (!srcAbs.startsWith(rootAbs + path.sep) || !fs.existsSync(srcAbs)) continue;
+            const st = fs.statSync(srcAbs);
+            if (!st.isFile()) continue;
+            const ext = path.extname(srcAbs).toLowerCase();
+            if (!IMG_EXT.includes(ext)) continue;
+            const want = safeFile(path.basename(srcAbs)) || ('图-' + Date.now().toString(36) + ext);
+            const base = want.slice(0, want.length - path.extname(want).length) || '图';
+            let name = base + ext;
+            let k = 2;
+            while (fs.existsSync(path.join(destDir, name))) name = base + '-' + (k++) + ext;
+            fs.copyFileSync(srcAbs, path.join(destDir, name));
+            added.push(name);
+          }
+          if (!added.length) throw new Error('图库里找不到可复制的图片');
+          it.thumb_v = Date.now();
+          writeJSON(PRESETS_F, doc);
+          return send(res, 200, JSON.stringify({ ok: true, id: it.id, name: it.name, added, thumbs: galleryList(it), v: it.thumb_v }));
         }
 
         if (op === 'apply') {
@@ -1494,13 +2141,31 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, JSON.stringify({ ok: true, id: it.id, name: it.name, count: chain.length, chain }));
         }
 
+        if (op === 'reorder') {
+          const ids = Array.isArray(j.ids) ? j.ids.map(String) : [];
+          if (!ids.length) throw new Error('缺少排序列表');
+          const byId = new Map(doc.presets.map(x => [String(x.id || ''), x]));
+          const next = [];
+          const used = new Set();
+          for (const id of ids) {
+            const it = byId.get(id);
+            if (it && !used.has(it)) { used.add(it); next.push(it); }
+          }
+          for (const it of doc.presets) {
+            if (!used.has(it)) { used.add(it); next.push(it); }
+          }
+          doc.presets = next;
+          writeJSON(PRESETS_F, doc);
+          return send(res, 200, JSON.stringify({ ok: true, count: doc.presets.length }));
+        }
+
         if (op === 'delete') {
           const id = String(j.id || '');
           const i = doc.presets.findIndex(x => x.id === id || x.name === id);
           if (i < 0) throw new Error('没这个预设：' + id);
           const gone = doc.presets.splice(i, 1)[0];
-          // 预设的预览图跟着走，别把孤儿图留在 D:\Lora\预览图 里
-          try { fs.rmSync(galleryDir(gone), { recursive: true, force: true }); } catch {}
+          // 预设的预览图跟着删，别留下孤儿图
+          clearPresetImages(gone);
           writeJSON(PRESETS_F, doc);
           return send(res, 200, JSON.stringify({ ok: true, name: gone.name, left: doc.presets.length }));
         }
@@ -1535,7 +2200,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST') {
       try {
-        const j = JSON.parse(await body(req));
+        const j = requestObject(await body(req));
         const op = String(j.op || 'restore');
         const want = op === 'restoreAll'
           ? list.slice()
@@ -1543,11 +2208,13 @@ const server = http.createServer(async (req, res) => {
         if (!want.length) throw new Error('没给 loader');
 
         // 文件在 _trash 里的，顺手搬回原地；搬不动就记下来，不装作成功
+        if (want.some(ld => !list.includes(ld) || !/\.safetensors$/i.test(ld) || /(^|[\\/])([. ]*|[^\\/]*[. ])([\\/]|$)|:/.test(ld))) throw Error('非法恢复路径');
         const movedBack = []; const backErr = [];
         for (const loader of want) {
           const abs = path.join(LORAS, loader);
           if (fs.existsSync(abs)) continue;
           const tp = path.join(path.dirname(abs), '_trash', path.basename(abs));
+          if (fs.lstatSync(path.dirname(tp),{throwIfNoEntry:false})?.isSymbolicLink() || fs.lstatSync(tp,{throwIfNoEntry:false})?.isSymbolicLink()) throw Error('不能还原链接');
           if (!fs.existsSync(tp)) continue;
           try { fs.renameSync(tp, abs); movedBack.push(loader); }
           catch (e) { backErr.push(path.basename(loader) + '：' + String(e.message || e)); }
@@ -1577,7 +2244,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST') {
       try {
-        const j = JSON.parse(await body(req));
+        const j = requestObject(await body(req));
         const op = String(j.op || 'remove');
 
         // 撤销「别再扫回来」：从名单里拿掉，下次扫目录它就回来了
@@ -1661,9 +2328,10 @@ const server = http.createServer(async (req, res) => {
   // 扫一个目录，把里面的 lora 并进菜单
   if (p === '/api/scan' && req.method === 'POST') {
     try {
-      const j = JSON.parse(await body(req));
-      let dir = String(j.dir || '').trim().replace(/^"|"$/g, '');
-      if (!dir) throw new Error('目录是空的');
+      const j = requestObject(await body(req));
+      let dir = String(j.dir || EXT_LORAS || '').trim().replace(/^"|"$/g, '');
+      if (!dir) throw new Error('未填写 LoRA 目录，请在插件配置里设置 comfy_root 或 loras_dir');
+      if (!path.isAbsolute(dir) || /^[\\/]{2}|[&|<>]/.test(dir)) throw Error('需要本地绝对路径');
       dir = path.resolve(dir);
       if (!fs.existsSync(dir)) throw new Error('这个目录不存在：' + dir);
       if (!fs.statSync(dir).isDirectory()) throw new Error('这是个文件，不是目录');
@@ -1682,7 +2350,16 @@ const server = http.createServer(async (req, res) => {
         note = '挂了 junction：loras\\' + jn;
       }
 
-      const files = walkWeights(dir);
+      const files = walkWeights(dir).sort((a, b) => {
+        const ba = path.basename(a), bb = path.basename(b);
+        const ca = /\(\d+\)\.[^.]+$/.test(ba) ? 1 : 0;
+        const cb = /\(\d+\)\.[^.]+$/.test(bb) ? 1 : 0;
+        if (ca !== cb) return ca - cb;
+        const ma = /^moss[-_]/i.test(ba) ? 1 : 0;
+        const mb = /^moss[-_]/i.test(bb) ? 1 : 0;
+        if (ma !== mb) return ma - mb;
+        return ba.length - bb.length || a.localeCompare(b);
+      });
       const oldItems = readJSON(ITEMS_F, []);
       const oldAccel = readJSON(ACCEL_F, []);
       const known = new Map();
@@ -1690,13 +2367,15 @@ const server = http.createServer(async (req, res) => {
 
       const seen = new Set(oldItems.concat(oldAccel).map(x => x.loader));
       const goneNames = removedSet();
-      // 已收的条目的物理身份 + stem|size，扫到同一个文件就不再收
+      // 已收的条目的物理身份 + stem|size + 精确内容指纹，扫到同一个文件（哪怕改名/加前缀）就不再收
       const seenReal = new Set();
       const seenStem = new Set();
+      const contentIdx = new ContentIndex();
       for (const it of oldItems.concat(oldAccel)) {
         const rk = realKey(it.loader);
         if (rk) seenReal.add(rk);
         if (it.stem && it.size_mb != null) seenStem.add(it.stem + '|' + it.size_mb);
+        contentIdx.addExisting(it.loader);
       }
 
       // ===== 先认「改了名」和「已经没了」 =====
@@ -1718,6 +2397,7 @@ const server = http.createServer(async (req, res) => {
 
       for (const it of oldItems.concat(oldAccel)) {
         const oldAbs = absOf(it);
+      if (!isInside(path.resolve(LORAS,prefix),oldAbs)) continue;
         let alive = false;
         try { alive = fs.existsSync(oldAbs); } catch { alive = false; }
         if (alive) continue;
@@ -1764,6 +2444,7 @@ const server = http.createServer(async (req, res) => {
           const rkNew = realKey(f);
           if (rkNew) seenReal.add(rkNew);
           if (stem && it.size_mb != null) seenStem.add(stem + '|' + it.size_mb);
+          contentIdx.register(f);
           known.set(stem, it);
         } else {
           dead.push(it);
@@ -1785,7 +2466,7 @@ const server = http.createServer(async (req, res) => {
         oldAccel.length = 0; oldAccel.push(...ka);
       }
 
-      let added = 0, addedAccel = 0, skipped = 0;
+      let added = 0, addedAccel = 0, skipped = 0, dupSkipped = 0;
       for (const f of files) {
         const fn = path.basename(f);
         const stem = path.basename(fn, path.extname(fn));
@@ -1794,10 +2475,16 @@ const server = http.createServer(async (req, res) => {
         const sizeMb = Math.round(fs.statSync(f).size / 1048576 * 10) / 10;
         const rk = realKey(f);
         const ss = stem + '|' + sizeMb;
-        if (taken.has(f) || seen.has(loader) || goneNames.has(loader) || (rk && seenReal.has(rk)) || seenStem.has(ss)) { skipped++; continue; }
+        if (taken.has(f) || seen.has(loader) || goneNames.has(loader)) { skipped++; continue; }
+        if ((rk && seenReal.has(rk)) || seenStem.has(ss) || contentIdx.hasSameContent(f)) {
+          skipped++;
+          dupSkipped++;
+          continue;
+        }
         seen.add(loader);
         if (rk) seenReal.add(rk);
         seenStem.add(ss);
+        contentIdx.register(f);
         const folder = path.dirname(rel).split(String.fromCharCode(92)).join(' / ');
         const kb = known.get(stem);
         let cat = kb ? kb.cat : '未分类';
@@ -1856,11 +2543,176 @@ const server = http.createServer(async (req, res) => {
       reloadItems();
       return send(res, 200, JSON.stringify({
         ok: true, note, dir, files: files.length,
-        added, addedAccel, skipped, renamed, dropped, infoFilled, total: ITEMS.length,
+        added, addedAccel, skipped, dupSkipped, renamed, dropped, infoFilled, total: ITEMS.length,
       }));
     } catch (e) {
       return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
     }
+  }
+
+  // 一键查重 / 一键去重：按精确文件内容（字节数 + 完整 MD5）识别重复 LoRA
+  if (p === '/api/dedup') {
+    if (req.method === 'GET') {
+      try {
+        const res0 = analyzeDuplicates();
+        return send(res, 200, JSON.stringify({
+          ok: true,
+          totalItems: res0.items.length + res0.accel.length,
+          groupCount: res0.groups.length,
+          dupCount: res0.dupCount,
+          groups: res0.groups.map(({ key, keep, dups }) => ({ key, keep, dups })),
+        }));
+      } catch (e) {
+        return send(res, 500, JSON.stringify({ ok: false, error: String(e.message || e) }));
+      }
+    }
+    if (req.method === 'POST') {
+      try {
+        const rawB = await body(req);
+        const j = rawB ? JSON.parse(rawB) : {};
+        const { items, accel, sel, presetsDoc, groups, dupCount } = analyzeDuplicates();
+        if (!groups.length) {
+          return send(res, 200, JSON.stringify({
+            ok: true, removed: 0, groups: 0, trashed: 0, skippedPhysical: 0,
+            remappedChain: 0, remappedPresets: 0, trashErr: [], left: ITEMS.length,
+          }));
+        }
+
+        const dupIds = new Set();
+        const dupRowsAll = [];
+        const remap = new Map();
+        const keptThumbPaths = new Set();
+        for (const g of groups) {
+          const keep = g._keepRow.it;
+          for (const dr of g._dupRows) {
+            const d = dr.it;
+            dupIds.add(d.id);
+            dupRowsAll.push(d);
+            remap.set(d.loader, keep.loader);
+            if (!keep.thumb && d.thumb) keep.thumb = d.thumb;
+            if (catName(keep.cat) === '未分类' && catName(d.cat) !== '未分类') keep.cat = d.cat;
+            if (isTemplateLoraDesc(keep, String(keep.desc || '')) && !isTemplateLoraDesc(d, String(d.desc || ''))) {
+              keep.desc = d.desc;
+              if (d.desc_full) keep.desc_full = d.desc_full;
+            }
+          }
+          if (keep.thumb) keptThumbPaths.add(keep.thumb);
+        }
+
+        const keepItems = items.filter(it => !dupIds.has(it.id));
+        const keepAccel = accel.filter(it => !dupIds.has(it.id));
+        writeJSON(ITEMS_F, keepItems);
+        writeJSON(ACCEL_F, keepAccel);
+
+        for (const it of keepItems.concat(keepAccel)) {
+          if (it.thumb) keptThumbPaths.add(it.thumb);
+        }
+        for (const d of dupRowsAll) {
+          const t = String(d.thumb || '');
+          if (t && !keptThumbPaths.has(t) && isInside(THUMBS, t) && fs.existsSync(t)) {
+            try { fs.unlinkSync(t); } catch {}
+          }
+        }
+
+        // 重映射并去重勾选链
+        const dedupChain = (chain) => {
+          const out = [];
+          const seenL = new Set();
+          let changed = false;
+          for (const c of (Array.isArray(chain) ? chain : [])) {
+            if (!c || !c.loader) continue;
+            const mapped = remap.get(c.loader) || c.loader;
+            if (mapped !== c.loader) changed = true;
+            if (seenL.has(mapped)) { changed = true; continue; }
+            seenL.add(mapped);
+            out.push(mapped === c.loader ? c : { ...c, loader: mapped });
+          }
+          return { out, changed };
+        };
+
+        let remappedChain = 0;
+        const sc = dedupChain(sel.chain);
+        if (sc.changed) {
+          remappedChain = 1;
+          writeJSON(SEL_F, { updated: new Date().toISOString(), note: sel.note || '从上到下就是挂载顺序', chain: sc.out });
+        }
+
+        let remappedPresets = 0;
+        if (Array.isArray(presetsDoc.presets)) {
+          let psTouched = false;
+          for (const ps of presetsDoc.presets) {
+            const pc = dedupChain(ps.chain);
+            if (pc.changed) {
+              ps.chain = pc.out;
+              psTouched = true;
+              remappedPresets++;
+            }
+          }
+          if (psTouched) writeJSON(PRESETS_F, presetsDoc);
+        }
+
+        // 记入 removed.json，避免再被扫回
+        const rd = readJSON(REMOVED_F, { loaders: [] });
+        rd.loaders = Array.isArray(rd.loaders) ? rd.loaders : [];
+        for (const d of dupRowsAll) {
+          if (!rd.loaders.includes(d.loader)) rd.loaders.push(d.loader);
+        }
+        writeJSON(REMOVED_F, rd);
+
+        // 可选：把多余重复文件挪进同目录 _trash\（若物理文件与保留条目是同一份硬/软链接则不动文件）
+        let trashed = 0, skippedPhysical = 0;
+        const trashErr = [];
+        if (j.trash === true) {
+          const keptRealPaths = new Set();
+          for (const it of keepItems.concat(keepAccel)) {
+            try { keptRealPaths.add(fs.realpathSync.native(path.join(LORAS, it.loader)).toLowerCase()); } catch {}
+          }
+          const movedReals = new Set();
+          for (const d of dupRowsAll) {
+            let real = '';
+            try { real = fs.realpathSync.native(path.join(LORAS, d.loader)); }
+            catch { trashErr.push(d.stem + '：找不到文件'); continue; }
+            const rLow = real.toLowerCase();
+            if (keptRealPaths.has(rLow) || movedReals.has(rLow)) {
+              skippedPhysical++;
+              continue;
+            }
+            const dstDir = path.join(path.dirname(real), '_trash');
+            try {
+              fs.mkdirSync(dstDir, { recursive: true });
+              let dst = path.join(dstDir, path.basename(real));
+              if (fs.existsSync(dst)) {
+                const ext = path.extname(real);
+                const base = path.basename(real, ext);
+                dst = path.join(dstDir, `${base}.${Date.now()}${ext}`);
+              }
+              fs.renameSync(real, dst);
+              movedReals.add(rLow);
+              trashed++;
+            } catch (e) {
+              trashErr.push(d.stem + '：' + String(e.message || e));
+            }
+          }
+        }
+
+        reloadItems();
+        return send(res, 200, JSON.stringify({
+          ok: true,
+          removed: dupRowsAll.length,
+          groups: groups.length,
+          dupCount,
+          trashed,
+          skippedPhysical,
+          remappedChain,
+          remappedPresets,
+          trashErr,
+          left: ITEMS.length,
+        }));
+      } catch (e) {
+        return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
+      }
+    }
+    return send(res, 405, JSON.stringify({ ok: false, error: 'method' }));
   }
 
   // ===== 分类：列表 / 新建 / 改名 / 删除 =====
@@ -1869,7 +2721,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, JSON.stringify({ cats: catCounts(), total: ITEMS.length }));
     }
     try {
-      const j = JSON.parse(await body(req));
+      const j = requestObject(await body(req));
       const op = String(j.op || '');
       const extra = readJSON(CATS_F, { names: [] });
       extra.names = (Array.isArray(extra.names) ? extra.names : []).map(catName);
@@ -1925,7 +2777,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 405, JSON.stringify({ ok: false, error: '只认 POST' }));
     }
     try {
-      const j = JSON.parse(await body(req));
+      const j = requestObject(await body(req));
       const cat = catName(j.cat);
       const ids = (Array.isArray(j.ids) ? j.ids : (j.id ? [j.id] : [])).map(String);
       if (!ids.length) throw new Error('没给 id');
@@ -1960,7 +2812,12 @@ const server = http.createServer(async (req, res) => {
       try {
         const it = BY_ID.get(id);
         if (!it) throw new Error('没这个 id：' + id);
-        const buf = await raw(req);
+        let buf;
+        if (req.headers['content-type']?.includes('application/json')) {
+          const j = requestObject(await body(req,18*1048576));
+          buf = Buffer.from(String(j.data_b64||'').split(',').pop(),'base64');
+          req.headers['content-type'] = String(j.mime || 'image/png');
+        } else buf = await raw(req);
         if (!buf.length) throw new Error('空文件');
         if (buf.length > 12 * 1048576) throw new Error('图太大了');
         const ct = String(req.headers['content-type'] || '').toLowerCase();
@@ -1990,7 +2847,7 @@ const server = http.createServer(async (req, res) => {
     const f = it.thumb;
     if (!fs.existsSync(f)) return send(res, 404, 'missing', 'text/plain');
     // 先看有没有缩好的缓存（大图直接发原图会把滚动卡死）
-    const tc = thumbCache(id, f);
+    const tc = await thumbCache(id, f);
     const use = tc || f;
     const ext = path.extname(use).toLowerCase();
     return send(res, 200, fs.readFileSync(use), MIME[ext] || 'application/octet-stream');
@@ -2001,7 +2858,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/tags/custom') {
     if (req.method === 'POST') {
       let j = {};
-      try { j = JSON.parse(await body(req)); } catch { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+      try { j = requestObject(await body(req)); } catch { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
       const cur = loadCustom();
       const byT = new Map(cur.map(x => [x.t, { t: x.t, zh: x.zh }]));
       const known = tagNameSet();          // 内置库里已经有的，一律算重复
@@ -2031,14 +2888,302 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, JSON.stringify({ total: items.length, items }));
   }
 
+  // Prompt 卡包演示图：GET /api/tags/card-img/<file>
+  if (p.startsWith('/api/tags/card-img/')) {
+    const fn = safeFile(p.slice('/api/tags/card-img/'.length));
+    if (!fn) return send(res, 400, 'bad name', 'text/plain');
+    if (!IMG_EXT.includes(path.extname(fn).toLowerCase())) throw Error('非图片');
+    const full = childPath(TAG_CARD_IMGS_D, fn);
+    if (!full.startsWith(TAG_CARD_IMGS_D) || !fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
+    const ext = path.extname(full).toLowerCase();
+    return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
+  }
+
+  // 标签库自定义预设 / Prompt 卡包：GET 列出，POST 增删改、置顶、分类、配色、配图、导入
+  if (p === '/api/tags/presets') {
+    const SYS_CATS = ['角色', '动作', '画师串', '负面', '质量', '场景', '表情', '服装', '画风'];
+    const readDoc = () => {
+      const doc = readJSON(TAG_PRESETS_F, {});
+      return {
+        presets: Array.isArray(doc.presets) ? doc.presets : [],
+        builtinOverrides: (doc.builtinOverrides && typeof doc.builtinOverrides === 'object') ? doc.builtinOverrides : {},
+        categories: Array.isArray(doc.categories) ? doc.categories : [],
+        categoryColor: (doc.categoryColor && typeof doc.categoryColor === 'object') ? doc.categoryColor : {},
+      };
+    };
+    const saveDoc = (doc) => writeJSON(TAG_PRESETS_F, doc);
+    const normTags = (raw) => {
+      const arr = [];
+      if (Array.isArray(raw)) {
+        for (const it of raw) {
+          if (typeof it === 'string') {
+            const a = it.split('|');
+            const t = (a[0] || '').trim(), zh = (a[1] || '').trim();
+            if (t) arr.push({ t, zh });
+          } else if (it && typeof it === 'object') {
+            const t = String(it.t || '').trim(), zh = String(it.zh || '').trim();
+            if (t) arr.push({ t, zh });
+          }
+        }
+      } else {
+        for (const seg of String(raw || '').split(/[;\r\n,，]+/)) {
+          const s = seg.trim();
+          if (!s) continue;
+          const idx = s.indexOf('|');
+          const t = (idx >= 0 ? s.slice(0, idx) : s).trim();
+          const zh = (idx >= 0 ? s.slice(idx + 1) : '').trim();
+          if (t) arr.push({ t, zh });
+        }
+      }
+      const seen = new Map();
+      for (const x of arr) {
+        const k = x.t.toLowerCase();
+        if (!seen.has(k)) seen.set(k, { t: x.t, zh: x.zh });
+        else if (!seen.get(k).zh && x.zh) seen.get(k).zh = x.zh;
+      }
+      return [...seen.values()].map(x => x.zh ? `${x.t}|${x.zh}` : x.t).join(';');
+    };
+    if (req.method === 'GET') {
+      const doc = readDoc();
+      return send(res, 200, JSON.stringify({ ok: true, ...doc }));
+    }
+    if (req.method === 'POST') {
+      try {
+        const j = requestObject(await body(req, 18 * 1048576));
+        for (const k of [j.builtinKey,j.cat,j.name,j.oldName]) if (Object.hasOwn(Object.prototype,String(k||'').trim()) || k==='prototype') throw Error('非法键名');
+        const op = String(j.op || '');
+        const doc = readDoc();
+        const now = new Date().toISOString();
+
+        if (op === 'save') {
+          const name = String(j.name || '').trim();
+          if (!name) throw new Error('卡片名称不能为空');
+          const cat = String(j.cat || '自定义').trim() || '自定义';
+          const desc = String(j.desc || '').trim();
+          const tags = normTags(j.tags);
+          if (!tags) throw new Error('至少要填一个标签/提示词');
+          const builtinKey = String(j.builtinKey || '').trim();
+          const hasImg = Object.prototype.hasOwnProperty.call(j, 'image');
+          if (!SYS_CATS.includes(cat) && !doc.categories.includes(cat)) doc.categories.push(cat);
+          if (builtinKey) {
+            const prev = doc.builtinOverrides[builtinKey] || {};
+            doc.builtinOverrides[builtinKey] = {
+              ...prev,
+              cat, name, desc, tags, updated: now, hidden: false,
+              ...(hasImg ? { image: String(j.image || '') } : {}),
+            };
+            saveDoc(doc);
+            return send(res, 200, JSON.stringify({ ok: true, ...doc, replaced: true }));
+          }
+          const id = String(j.id || '').trim();
+          let item = id ? doc.presets.find(x => x.id === id) : null;
+          let replaced = false;
+          if (item) {
+            item.cat = cat;
+            item.name = name;
+            item.desc = desc;
+            item.tags = tags;
+            item.updated = now;
+            if (hasImg) item.image = String(j.image || '');
+            replaced = true;
+          } else {
+            const same = doc.presets.find(x => x.name === name && (x.cat || '自定义') === cat);
+            if (same) {
+              same.desc = desc;
+              same.tags = tags;
+              same.updated = now;
+              if (hasImg) same.image = String(j.image || '');
+              item = same;
+              replaced = true;
+            } else {
+              item = {
+                id: 'tp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+                cat, name, desc, tags, updated: now,
+                ...(hasImg ? { image: String(j.image || '') } : {}),
+              };
+              doc.presets.unshift(item);
+            }
+          }
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, preset: item, ...doc, replaced }));
+        }
+
+        if (op === 'delete') {
+          const builtinKey = String(j.builtinKey || '').trim();
+          if (builtinKey) {
+            const prev = doc.builtinOverrides[builtinKey] || {};
+            doc.builtinOverrides[builtinKey] = { ...prev, hidden: true, updated: now };
+            saveDoc(doc);
+            return send(res, 200, JSON.stringify({ ok: true, name: builtinKey, ...doc }));
+          }
+          const id = String(j.id || '').trim();
+          const idx = doc.presets.findIndex(x => x.id === id || x.name === id);
+          if (idx < 0) throw new Error('没找到这张卡片');
+          const gone = doc.presets.splice(idx, 1)[0];
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, name: gone.name, ...doc }));
+        }
+
+        if (op === 'pin') {
+          const builtinKey = String(j.builtinKey || '').trim();
+          const ts = Date.now();
+          if (builtinKey) {
+            const prev = doc.builtinOverrides[builtinKey] || {};
+            doc.builtinOverrides[builtinKey] = { ...prev, pinnedAt: ts };
+            saveDoc(doc);
+            return send(res, 200, JSON.stringify({ ok: true, ...doc }));
+          }
+          const id = String(j.id || '').trim();
+          const idx = doc.presets.findIndex(x => x.id === id || x.name === id);
+          if (idx < 0) throw new Error('没找到这张卡片');
+          const [it] = doc.presets.splice(idx, 1);
+          it.pinnedAt = ts;
+          doc.presets.unshift(it);
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, ...doc }));
+        }
+
+        if (op === 'set-image') {
+          let imgRef = '';
+          if (j.remove) {
+            imgRef = '';
+          } else if (j.galleryRel) {
+            imgRef = 'gallery:' + String(j.galleryRel).replace(/^\/+/, '');
+          } else if (typeof j.data_b64 === 'string' && j.data_b64) {
+            const m = j.data_b64.match(/^data:([^;]+);base64,(.*)$/s);
+            const rawB64 = m ? m[2] : j.data_b64;
+            const mimeHint = String(j.mime || (m && m[1]) || '').toLowerCase();
+            const buf = Buffer.from(rawB64, 'base64');
+            if (!buf.length) throw new Error('空图片');
+            if (buf.length > 12 * 1048576) throw new Error('图片超过 12MB');
+            if (!j.builtinKey && !doc.presets.some(x=>x.id===j.id||x.name===j.id)) throw Error('卡片不存在');
+            if (!fs.existsSync(TAG_CARD_IMGS_D)) fs.mkdirSync(TAG_CARD_IMGS_D, { recursive: true });
+            const ext = mimeHint.includes('jpeg') || mimeHint.includes('jpg') ? '.jpg'
+              : mimeHint.includes('webp') ? '.webp'
+              : mimeHint.includes('gif') ? '.gif' : '.png';
+            const want = safeFile(String(j.filename || ''));
+            const base = (want ? want.replace(/\.[^.]*$/, '') : '') || ('card-' + Date.now().toString(36));
+            let name = base + ext, k = 2;
+            while (fs.existsSync(path.join(TAG_CARD_IMGS_D, name))) name = base + '-' + (k++) + ext;
+            fs.writeFileSync(path.join(TAG_CARD_IMGS_D, name), buf);
+            imgRef = 'cardimg:' + name;
+          } else {
+            throw new Error('缺少图片参数');
+          }
+          const builtinKey = String(j.builtinKey || '').trim();
+          if (builtinKey) {
+            const prev = doc.builtinOverrides[builtinKey] || {};
+            doc.builtinOverrides[builtinKey] = { ...prev, image: imgRef, updated: now };
+            saveDoc(doc);
+            return send(res, 200, JSON.stringify({ ok: true, image: imgRef, ...doc }));
+          }
+          const id = String(j.id || '').trim();
+          const it = doc.presets.find(x => x.id === id || x.name === id);
+          if (!it) throw new Error('没找到这张卡片');
+          it.image = imgRef;
+          it.updated = now;
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, image: imgRef, ...doc }));
+        }
+
+        if (op === 'save-cat') {
+          const oldName = String(j.oldName || '').trim();
+          const name = String(j.name || '').trim();
+          if (!name) throw new Error('分类名不能为空');
+          const hasHue = Object.prototype.hasOwnProperty.call(j, 'hue') && Number.isFinite(Number(j.hue));
+          if (oldName && oldName !== name) {
+            if (SYS_CATS.includes(oldName)) throw new Error('系统默认分类名称不可更改');
+            const idx = doc.categories.indexOf(oldName);
+            if (idx >= 0) doc.categories[idx] = name;
+            else if (!SYS_CATS.includes(name) && !doc.categories.includes(name)) doc.categories.push(name);
+            for (const p0 of doc.presets) if ((p0.cat || '自定义') === oldName) p0.cat = name;
+            for (const k of Object.keys(doc.builtinOverrides)) {
+              if (doc.builtinOverrides[k] && doc.builtinOverrides[k].cat === oldName) doc.builtinOverrides[k].cat = name;
+            }
+            if (Object.prototype.hasOwnProperty.call(doc.categoryColor, oldName)) {
+              doc.categoryColor[name] = doc.categoryColor[oldName];
+              delete doc.categoryColor[oldName];
+            }
+          } else if (!SYS_CATS.includes(name) && !doc.categories.includes(name)) {
+            doc.categories.push(name);
+          }
+          if (hasHue) doc.categoryColor[name] = ((Number(j.hue) % 360) + 360) % 360;
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, name, ...doc }));
+        }
+
+        if (op === 'delete-cat') {
+          const name = String(j.name || '').trim();
+          if (!name) throw new Error('缺少分类名');
+          if (SYS_CATS.includes(name)) throw new Error('系统默认分类不可删除');
+          doc.categories = doc.categories.filter(c => c !== name);
+          doc.presets = doc.presets.filter(p0 => (p0.cat || '自定义') !== name);
+          for (const k of Object.keys(doc.builtinOverrides)) {
+            if (doc.builtinOverrides[k] && doc.builtinOverrides[k].cat === name) {
+              doc.builtinOverrides[k].hidden = true;
+            }
+          }
+          delete doc.categoryColor[name];
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, name, ...doc }));
+        }
+
+        if (op === 'import') {
+          const cards = Array.isArray(j.cards) ? j.cards : [];
+          if (j.categoryColor && typeof j.categoryColor === 'object') {
+            for (const [k, v] of Object.entries(j.categoryColor)) {
+              if (Number.isFinite(Number(v))) doc.categoryColor[k] = Number(v);
+            }
+          }
+          let added = 0;
+          for (const c of cards) {
+            if (!c || !c.name) continue;
+            const cat = String(c.cat || c.category || '自定义').trim() || '自定义';
+            const tags = normTags(c.tags || c.content || '');
+            if (!tags) continue;
+            if (!SYS_CATS.includes(cat) && !doc.categories.includes(cat)) doc.categories.push(cat);
+            const name = String(c.name).trim();
+            const desc = String(c.desc || c.preview || '').trim();
+            const exist = doc.presets.find(x => x.name === name && (x.cat || '自定义') === cat);
+            if (exist) { exist.tags = tags; exist.desc = desc; exist.updated = now; }
+            else {
+              doc.presets.unshift({
+                id: 'tp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+                cat, name, desc, tags, updated: now,
+                ...(c.image ? { image: String(c.image) } : {}),
+              });
+            }
+            added++;
+          }
+          saveDoc(doc);
+          return send(res, 200, JSON.stringify({ ok: true, added, ...doc }));
+        }
+
+        throw new Error('不认识的 op：' + op);
+      } catch (e) {
+        return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
+      }
+    }
+    return send(res, 405, JSON.stringify({ ok: false, error: 'method' }));
+  }
+
   // 随机组合用：一次给全所有语义分类的完整名单（参照物就是这份 2467 条）
   if (p === '/api/tags/pgcat') {
     const P = loadPgCats();
     return send(res, 200, JSON.stringify({ cats: P.cats }));
   }
 
+  // 随机组合「含角色」用：从 astrbot_plugin_danbooru_search 的 danbooru.db 随机抽角色及核心特征词
+  if (p === '/api/tags/danbooru-rand-char') {
+    const count = Number(u.searchParams.get('count') || 30);
+    const minPosts = u.searchParams.has('min_posts') ? Number(u.searchParams.get('min_posts')) : 500;
+    const ret = await danbooruRandomChars({ count, minPosts });
+    return send(res, ret.ok ? 200 : 404, JSON.stringify(ret));
+  }
+
   if (p === '/api/tags') {
     const kind = String(u.searchParams.get('kind') || 'all');
+    if (kind !== 'all' && !Object.hasOwn(TAG_FILE,kind)) throw Error('未知标签类别');
     const a = pageArgs(u);
     const sum = tagSum(TAG_FILE[kind] ? kind : 'all');
     if (!sum.kinds) {
@@ -2087,6 +3232,47 @@ const server = http.createServer(async (req, res) => {
     }));
   }
 
+  // 衣装库修改单套提示词：POST {style:'real'|'anime', id, kw, reset?:boolean}
+  if (p === '/api/costumes/prompt') {
+    if (req.method !== 'POST') return send(res, 405, JSON.stringify({ ok: false, error: 'method' }));
+    try {
+      const j = requestObject(await body(req));
+      const style = j.style === 'anime' ? 'anime' : (j.style === 'real' ? 'real' : '');
+      const id = String(j.id || '').trim();
+      if (!style || !id) throw new Error('缺少 style 或 id');
+      const C = loadCostumes();
+      const it = (C[style] || []).find(x => x.id === id);
+      if (!it) throw new Error('没找到这套衣装：' + id);
+      const ov = readCostumeOverrides();
+      const key = `${style}:${id}`;
+      const reset = !!j.reset;
+      if (reset) {
+        delete ov[key];
+        it.kw = it.kwOrig;
+        it.kwCustom = false;
+      } else {
+        const kw = String(j.kw == null ? '' : j.kw).trim();
+        if (!kw) throw new Error('提示词不能为空（如需还原请点「恢复默认」）');
+        if (kw === it.kwOrig) {
+          delete ov[key];
+          it.kw = it.kwOrig;
+          it.kwCustom = false;
+        } else {
+          ov[key] = kw;
+          it.kw = kw;
+          it.kwCustom = true;
+        }
+      }
+      writeJSON(COSTUME_PROMPTS_F, ov);
+      return send(res, 200, JSON.stringify({
+        ok: true, id: it.id, style: it.style,
+        kw: it.kw, kwOrig: it.kwOrig, kwCustom: it.kwCustom,
+      }));
+    } catch (e) {
+      return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
+    }
+  }
+
   // ===== 姿势库 =====
   if (p === '/api/poses') {
     const sys = String(u.searchParams.get('sys') || '');
@@ -2118,7 +3304,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 900);
-      const r = await fetch(COMFY + '/system_stats', { signal: ctl.signal });
+      const r = await fetch(COMFY + '/system_stats', { signal: ctl.signal, redirect:'error' });
       clearTimeout(t);
       online = r.ok;
     } catch (e) { online = false; }
@@ -2131,13 +3317,13 @@ const server = http.createServer(async (req, res) => {
   // ===== 工作台：资源/LoRA 的触发词与权重 =====
   if (p === '/api/loras-meta' && req.method === 'POST') {
     let j = {};
-    try { j = JSON.parse(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+    try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
     const id = String(j.id || '');
-    if (!id) return send(res, 400, JSON.stringify({ ok: false, error: 'no id' }));
+    if (!id || Object.hasOwn(Object.prototype,id) || !BY_ID.has(id)) return send(res, 400, JSON.stringify({ ok: false, error: 'no id' }));
     const M = loraMeta();
-    const cur = M[id] || {};
+    const cur = Object.hasOwn(M,id) ? {...M[id]} : {};
     if ('triggers' in j) cur.triggers = String(j.triggers || '');
-    if ('weight' in j) cur.weight = Number(j.weight) || 1;
+    if ('weight' in j) cur.weight = boundedWeight(j.weight);
     if ('base' in j) cur.base = String(j.base || '');
     if ('note' in j) cur.note = String(j.note || '');
     if ('preview' in j) cur.preview = String(j.preview || '');
@@ -2152,11 +3338,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return send(res, 200, JSON.stringify(forgeLoad()));
     if (req.method === 'POST') {
       let j = {};
-      try { j = JSON.parse(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+      try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
       const cur = forgeLoad();
-      const next = Object.assign(cur, j, { updated: Date.now() });
+      validateParams(j.params);
+      const next = {...cur,updated:Date.now()};
+      for (const k of ['model','skill','positive','negative','params','workflow']) if (Object.hasOwn(j,k)) next[k]=j[k];
+      if (next.params) next.params.workflow = next.workflow = j.workflow ?? j.params?.workflow ?? cur.workflow ?? '';
       next.positive = Array.isArray(next.positive) ? next.positive : [];
       next.negative = Array.isArray(next.negative) ? next.negative : [];
+      if ([...next.positive,...next.negative].some(x=>x==null)) throw Error('提示词为空');
       writeJSON(FORGE_F, next);
       return send(res, 200, JSON.stringify({ ok: true, saved: next.updated, pos: entriesToText(next.positive), neg: entriesToText(next.negative) }));
     }
@@ -2170,7 +3360,7 @@ const server = http.createServer(async (req, res) => {
     if (!dir || !fs.existsSync(f)) return send(res, 404, JSON.stringify({ ok: false, error: '没有这份规范：' + dir }));
     if (req.method === 'POST') {
       let j = {};
-      try { j = JSON.parse(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+      try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
       fs.writeFileSync(f, String(j.text || ''), 'utf8');
       return send(res, 200, JSON.stringify({ ok: true, dir, bytes: (j.text || '').length }));
     }
@@ -2178,12 +3368,24 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ===== 工作台：连接生图 =====
+  if (p === '/api/comfy-target') {
+    if (req.method === 'POST') {
+      let j = {};
+      try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+      const u = String(j.url || '').trim().replace(/\/+$/, '');
+      if (![EXT_COMFY.replace(/\/+$/, ''),'http://127.0.0.1:8188','http://127.0.0.1:18188','http://localhost:8188','http://localhost:18188'].includes(u)) throw Error('不允许的 ComfyUI 地址');
+      COMFY = u;
+      return send(res, 200, JSON.stringify({ ok: true, comfy: COMFY }));
+    }
+    return send(res, 200, JSON.stringify({ ok: true, comfy: COMFY }));
+  }
+
   if (p === '/api/gen/ping') {
     let online = false, info = null;
     try {
       const ctl = new AbortController();
       const t = setTimeout(() => ctl.abort(), 900);
-      const r = await fetch(COMFY + '/system_stats', { signal: ctl.signal });
+      const r = await fetch(COMFY + '/system_stats', { signal: ctl.signal, redirect:'error' });
       clearTimeout(t);
       online = r.ok;
       if (online) { try { info = await r.json(); } catch (e) {} }
@@ -2193,16 +3395,39 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/api/workflows' && req.method === 'GET') {
     const F = forgeLoad();
-    return send(res, 200, JSON.stringify({ dir: WF_D, files: wfFiles(), current: (F.workflow || (F.params && F.params.workflow) || '') }));
+    const localList = wfFiles();
+    const remoteList = await remoteWfFiles();
+    const byName = new Map();
+    for (const rw of remoteList) byName.set(rw.name, Object.assign({}, rw));
+    for (const lw of localList) {
+      if (byName.has(lw.name)) {
+        const ex = byName.get(lw.name);
+        ex.kb = lw.kb;
+        ex.mtime = lw.mtime;
+        if (!ex.steps) ex.steps = lw.steps;
+      } else {
+        byName.set(lw.name, lw);
+      }
+    }
+    return send(res, 200, JSON.stringify({
+      dir: WF_D,
+      comfy: COMFY,
+      isRemote: !isLocalComfy(COMFY),
+      files: Array.from(byName.values()),
+      current: (F.workflow || (F.params && F.params.workflow) || ''),
+    }));
   }
 
   if (p === '/api/gen/settings' && req.method === 'POST') {
     let j = {};
-    try { j = JSON.parse(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+    try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
     const F = forgeLoad();
+    validateParams(j.params);
     F.params = Object.assign({}, F.params || {}, j.params || {});
     const wfIn = ('workflow' in j) ? j.workflow : ((j.params && 'workflow' in j.params) ? j.params.workflow : null);
     if (wfIn != null) F.workflow = String(wfIn || '');
+    if (wfIn != null && !Object.hasOwn(j.params||{},'base')) { F.params.base=''; F.params.kind=''; }
+    if (wfIn != null) F.params.workflow = F.workflow;
     F.updated = Date.now();
     writeJSON(FORGE_F, F);
     return send(res, 200, JSON.stringify({ ok: true, params: F.params, workflow: F.workflow }));
@@ -2210,17 +3435,26 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/api/gen' && req.method === 'POST') {
     let j = {};
-    try { j = JSON.parse(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+    try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
     const F = forgeLoad();
     const pos = j.pos != null ? String(j.pos) : entriesToText(F.positive);
     const neg = j.neg != null ? String(j.neg) : entriesToText(F.negative);
     if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
+    validateParams(j.params);
     const pr = Object.assign({}, F.params || {}, j.params || {});
+    const target = COMFY;
+    if (j.params?.seed == null) pr.seed = -1;
+    for (const [key,max] of [['w',4096],['h',4096],['steps',150]]) {
+      const n = Number(pr[key] ?? 0);
+      if (!Number.isInteger(n) || n < 0 || n > max) throw Error('参数越界 ' + key);
+    }
     const loras = Array.isArray(j.loras) ? j.loras : [];
+    if (loras.length > 128 || loras.some(l => !l || typeof l !== 'object')) throw Error('非法 LoRA');
+    for (const l of loras) l.weight = boundedWeight(l.weight);
     let graph = null, notes = [], syncedChain = 0;
     // 显式传了 loras 就同步进挂载链（selected.json），私聊群聊一个口径：
     // 谁挑的 lora 和权重，面板上挂着的就得是哪一套，不然下次在面板点出图会对不上。
-    if (loras.length) {
+    if (j.syncSelection === true && !j.dry && loras.length) {
       try {
         const cleanChain = loras
           .filter(c => c && typeof c.loader === 'string' && c.loader)
@@ -2234,13 +3468,16 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) {}
     }
-    const wfName = String(pr.workflow || j.workflow || '');
+    const wfName = String(j.workflow ?? j.params?.workflow ?? F.workflow ?? pr.workflow ?? '');
+    if (wfName && wfName !== F.workflow && !Object.hasOwn(j.params||{},'base')) {pr.base=''; pr.kind='';}
     if (wfName) {
-      const file = wfPath(wfName);
-      if (!file) return send(res, 400, JSON.stringify({ ok: false, error: '工作流文件不在了：' + wfName }));
-      let wfj = null;
-      try { wfj = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-        return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流读不动：' + String(e && e.message || e) }));
+      let wfj = !isLocalComfy(COMFY) ? await readRemoteWorkflow(wfName, 5000) : null;
+      if (!wfj) {
+        const file = wfPath(wfName);
+        if (!file) return send(res, 400, JSON.stringify({ ok: false, error: '工作流文件不在了：' + wfName }));
+        try { wfj = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+          return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流读不动：' + String(e && e.message || e) }));
+        }
       }
       graph = await uiToApi(wfj);
       if (!Object.keys(graph).length) return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流里没有能提交的节点' }));
@@ -2262,15 +3499,25 @@ const server = http.createServer(async (req, res) => {
       r = await comfyCall('/prompt', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ prompt: graph, client_id: 'lora-menu-studio' }),
-      });
+      }, target);
     } catch (e) {
       return send(res, 502, JSON.stringify({ ok: false, error: '连不上 ComfyUI（' + COMFY + '）：' + String(e && e.message || e) }));
     }
     if (r.status !== 200 || !r.json || !r.json.prompt_id) {
-      return send(res, 502, JSON.stringify({ ok: false, error: 'ComfyUI 拒绝了这个图', detail: (r.json && r.json.error) || r.text.slice(0, 600), nodes: graph }));
+      const detail = (r.json && (r.json.error || r.json.message)) || r.text.slice(0, 600);
+      let errMsg = (detail && typeof detail === 'object' && detail.message)
+        ? String(detail.message)
+        : (typeof detail === 'string' && detail ? detail : 'ComfyUI 拒绝了这个图');
+      if (errMsg.includes('12809') || errMsg.includes('工作空间已停止')) {
+        errMsg = `云端工作空间已休眠/关机（${errMsg}），请先发 /y 云端1 或 /c 启动云端 唤醒后再画`;
+      }
+      const code = (r.status >= 400 && r.status < 500) ? r.status : 502;
+      return send(res, code, JSON.stringify({ ok: false, error: errMsg, detail, nodes: graph }));
     }
     const pid = r.json.prompt_id;
-    GEN.set(pid, { started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400) });
+    const isRemote = !isLocalComfy(target);
+    while (GEN.size >= 512) GEN.delete(GEN.keys().next().value);
+    GEN.set(pid, { started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400), comfy: target, remote: isRemote, cachedOut: {} });
     return send(res, 200, JSON.stringify({ ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes }));
   }
 
@@ -2278,22 +3525,27 @@ const server = http.createServer(async (req, res) => {
     const pid = String(u.searchParams.get('pid') || '');
     if (!pid) return send(res, 400, JSON.stringify({ ok: false, error: 'no pid' }));
     // 队列里还在？
+    const target = GEN.get(pid)?.comfy || COMFY;
     let queue = null;
-    try { queue = (await comfyCall('/queue')).json; } catch (e) {}
+    try { queue = (await comfyCall('/queue',undefined,target)).json; } catch (e) {}
     const running = queue && (queue.queue_running || []).some(x => (x[1] || '') === pid);
     const pending = queue && (queue.queue_pending || []).some(x => (x[1] || '') === pid);
     let hist = null;
-    try { hist = (await comfyCall('/history/' + pid)).json; } catch (e) {}
+    try { hist = (await comfyCall('/history/' + encodeURIComponent(pid),undefined,target)).json; } catch (e) {}
     const ent = hist && hist[pid];
     if (!ent) {
       const st = running ? 'running' : (pending ? 'pending' : 'unknown');
       return send(res, 200, JSON.stringify({ ok: true, pid, state: st, msg: running ? '正在出图' : (pending ? '排队中' : '还没进历史，可能在排队') }));
     }
     const status = ent.status || {};
+    const job = GEN.get(pid);
+    const useRemote = job ? !!job.remote : !isLocalComfy(COMFY);
     const images = [];
     for (const nodeId of Object.keys(ent.outputs || {})) {
       for (const im of (ent.outputs[nodeId].images || [])) {
-        images.push({ node: nodeId, filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output', url: '/api/out?f=' + encodeURIComponent((im.subfolder ? im.subfolder + '/' : '') + im.filename) });
+        const rel = (im.subfolder ? im.subfolder + '/' : '') + im.filename;
+        const qExtra = '&pid=' + encodeURIComponent(pid) + (useRemote ? '&remote=1':'') + (im.type === 'temp' ? '&type=temp':'');
+        images.push({ node: nodeId, filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output', url: '/api/out?f=' + encodeURIComponent(rel) + qExtra });
       }
     }
     const done = status.completed === true && status.status_str === 'success';
@@ -2307,21 +3559,82 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/out') {
     const f = String(u.searchParams.get('f') || '').replace(/\\/g, '/');
     if (f.includes('..')) return send(res, 400, 'no', 'text/plain; charset=utf-8');
-    const full = path.join(OUT_D, f);
-    if (!fs.existsSync(full)) return send(res, 404, 'no', 'text/plain; charset=utf-8');
-    const ext = path.extname(full).toLowerCase();
-    return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
+    const outType = u.searchParams.get('type') === 'temp' ? 'temp' : 'output';
+    if (!IMG_EXT.includes(path.extname(f).toLowerCase())) throw Error('非法图片路径');
+    childPath(OUT_D,f);
+    const pid = String(u.searchParams.get('pid') || '');
+    const job = pid ? GEN.get(pid) : null;
+    const explicitRemote = u.searchParams.get('remote') === '1' || !!(job && job.remote);
+    const targetComfy = String((job && job.comfy) || COMFY || '').replace(/\/+$/, '');
+    const wantRemote = outType === 'temp' || explicitRemote || !isLocalComfy(targetComfy);
+
+    if (wantRemote) {
+      if (job && job.cachedOut && job.cachedOut[f] && fs.existsSync(job.cachedOut[f])) {
+        const cached = job.cachedOut[f];
+        const ext = path.extname(cached).toLowerCase();
+        return send(res, 200, fs.readFileSync(cached), MIME[ext] || 'application/octet-stream');
+      }
+      // 云端/远端出图：先从远端 /view 拉真图并落盘到本地图库（冲突时自动改名，不覆盖也不拿旧图顶包）
+      try {
+        const seg = f.split('/');
+        const name = seg.pop();
+        const sub = seg.join('/');
+        const vu = targetComfy + '/view?filename=' + encodeURIComponent(name)
+          + '&subfolder=' + encodeURIComponent(sub) + '&type=' + outType;
+        const rr = await fetch(vu,{signal:AbortSignal.timeout(30000),redirect:"error"});
+        if (rr.ok) {
+          const buf = await limited(rr);
+          const ct = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
+          try {
+            const saved = saveRemoteOutputToGallery(f, buf);
+            if (saved && job && job.cachedOut) job.cachedOut[f] = saved;
+          } catch (e) {}
+          return send(res, 200, buf, ct);
+        }
+      } catch (e) {}
+      if (outType === 'temp' || explicitRemote) return send(res, 404, 'no', 'text/plain; charset=utf-8');
+    }
+
+    for (const baseDir of (GALLERY_DIR && GALLERY_DIR !== OUT_D ? [OUT_D, GALLERY_DIR] : [OUT_D])) {
+      const full = childPath(baseDir, f);
+      if (fs.existsSync(full)) {
+        const ext = path.extname(full).toLowerCase();
+        return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
+      }
+    }
+    // 兜底：回落到当前 /view 取并顺手存回本地图库
+    try {
+      const seg = f.split('/');
+      const name = seg.pop();
+      const sub = seg.join('/');
+      const vu = targetComfy + '/view?filename=' + encodeURIComponent(name)
+        + '&subfolder=' + encodeURIComponent(sub) + '&type=' + outType;
+      const rr = await fetch(vu,{signal:AbortSignal.timeout(30000),redirect:"error"});
+      if (rr.ok) {
+        const buf = await limited(rr);
+        const ct = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
+        try { saveRemoteOutputToGallery(f, buf); } catch (e) {}
+        return send(res, 200, buf, ct);
+      }
+    } catch (e) {}
+    return send(res, 404, 'no', 'text/plain; charset=utf-8');
   }
 
   return send(res, 404, 'not found', 'text/plain; charset=utf-8');
+  } catch (error) {
+    if (res.headersSent) return res.destroy();
+    return send(res, 400, JSON.stringify({ok:false,error:String(error.message || error)}));
+  }
 });
 
 // loader 字符串 → 稳定短 id（和 _build.py 的 md5 一致）
 import { createHash } from 'node:crypto';
+import { createGallery } from './gallery.mjs';
 function require_md5(s) {
   return createHash('md5').update(s, 'utf8').digest('hex').slice(0, 12);
 }
 
+process.once('exit', () => { MANGA_PROC?.kill(); });
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`lora 菜单起在 http://127.0.0.1:${PORT}/`);
   // 漫画工作台先在后台拉起来，点菜单时就不用等

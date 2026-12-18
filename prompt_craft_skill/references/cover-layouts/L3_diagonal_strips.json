@@ -1,0 +1,85 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#F2FBFF", "#2B7FFF", "#FF4E88", "#FFE659", "#1E2238"],
+    "caption": "Bright vivid daylight anime doujinshi cover illustration, new layout L3 diagonal slash strips, All characters are adult women in their twenties, dynamic slanted blue, pink, and yellow gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Large central heroine filling the sweeping diagonal main band, warm daylight catching hair strands and glossy skin, energetic leaning pose looking at the viewer with a bright playful smile.",
+      "bbox": [128, 288, 912, 1392]
+    },
+    {
+      "label": "object",
+      "caption": "Top-left slanted ribbon panel strip with thin white gutter and black frame line.",
+      "bbox": [16, 176, 560, 448],
+      "tags": ["diagonal_panel_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Mid-right slanted ribbon panel strip with thin white gutter and black frame line, unique angle.",
+      "bbox": [592, 480, 1008, 848],
+      "tags": ["diagonal_panel_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Bottom-left slanted ribbon panel strip with thin white gutter and black frame line.",
+      "bbox": [32, 1088, 624, 1376],
+      "tags": ["diagonal_panel_3"]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props overlapping across the diagonal strip gutters and heroine.",
+      "bbox": [16, 192, 1008, 1504],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant slanted sky-blue Japanese main title with white border at upper area.",
+      "text": "真昼のドキドキ急接近",
+      "bbox": [64, 32, 992, 176]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle tilted at upper right.",
+      "text": "DIAGONAL RUSH COLLECTION",
+      "bbox": [544, 176, 992, 240]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 240, 976, 320]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge at bottom right.",
+      "text": "完全保存版",
+      "bbox": [768, 1312, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Yellow slanted ribbon tag at mid left.",
+      "text": "特大ボリューム",
+      "bbox": [32, 688, 336, 800]
+    },
+    {
+      "label": "text",
+      "caption": "Speech bubble near upper shoulder.",
+      "text": "逃がさないよ？",
+      "bbox": [624, 320, 880, 448]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten line along bottom edge.",
+      "text": "ぜんぶ、キミのためだから♡",
+      "bbox": [112, 1408, 720, 1488]
+    }
+  ]
+}

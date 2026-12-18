@@ -35,6 +35,7 @@ export class ComfyClient {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(`${this.base}${path}`, {
+        redirect: 'error',
         method,
         headers: this.headers(body ? { 'content-type': 'application/json' } : {}),
         body: body ? JSON.stringify(body) : undefined,
@@ -111,6 +112,7 @@ export class ComfyClient {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(`${this.base}/upload/image`, {
+        redirect: 'error',
         method: 'POST',
         headers: this.headers(),
         body: form,
@@ -155,6 +157,7 @@ export class ComfyClient {
           );
         }
         const images = collectImages(entry.outputs);
+        if (!images.length && entry.status?.completed) throw new ComfyError('工作流完成但没有图片');
         if (!images.length) continue;
         onProgress({ value: 1, max: 1, node: null });
         return { promptId, images, entry, ms: Date.now() - started };

@@ -1,8 +1,18 @@
 {
   "base_url": {
-    "description": "面板后端地址（插件自己起的，默认 5179；外面那个 5178 关掉不影响）",
+    "description": "面板后端地址（插件内置 Node 服务默认端口 5179）",
     "type": "string",
     "default": "http://127.0.0.1:5179"
+  },
+  "owner_qq": {
+    "description": "可选：额外指定的主人 QQ/平台用户 ID（留空则默认由 AstrBot 管理员控制管理/云端/重起/出图等权限）",
+    "type": "string",
+    "default": ""
+  },
+  "comfy_url": {
+    "description": "ComfyUI API 地址（本机一般为 http://127.0.0.1:8188；远程或云端代理可改为实际地址）",
+    "type": "string",
+    "default": "http://127.0.0.1:8188"
   },
   "server_script": {
     "description": "server.mjs 绝对路径（留空 = 用插件自带的 _core/server.mjs）",
@@ -11,6 +21,31 @@
   },
   "node_path": {
     "description": "node.exe 路径，留空则自动找",
+    "type": "string",
+    "default": ""
+  },
+  "comfy_root": {
+    "description": "ComfyUI 根目录（必填项，如 D:\\ComfyUI-aki\\ComfyUI；用于自动扫描工作流、底模与默认 models/loras 目录）",
+    "type": "string",
+    "default": ""
+  },
+  "loras_dir": {
+    "description": "LoRA 模型目录（留空则自动读 ComfyUI 根目录下的 models/loras）",
+    "type": "string",
+    "default": ""
+  },
+  "gallery_dir": {
+    "description": "图库目录（留空则优先用 ComfyUI/output 或插件数据 out 目录）",
+    "type": "string",
+    "default": ""
+  },
+  "preset_gallery_dir": {
+    "description": "画风预设预览图目录（留空则放插件数据目录下，迁移最方便）",
+    "type": "string",
+    "default": ""
+  },
+  "ffmpeg_path": {
+    "description": "ffmpeg.exe 路径（用于图库缩略图，留空自动找系统 PATH）",
     "type": "string",
     "default": ""
   },

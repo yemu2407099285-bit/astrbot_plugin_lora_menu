@@ -4,42 +4,42 @@
    旧名字（--ink/--paper/--grey/--mid/--dim）保留成别名，老规则不用逐个改。 */
 
 :root {
-  /* 主色 · 红 */
-  --brand: #dc2626;
-  --brand-hover: #b91c1c;
-  --brand-soft: #fee2e2;
+  /* 主色 · 束腰深蓝 & 宝石蓝（天音 · 羽翼） */
+  --brand: #2f6bff;
+  --brand-hover: #1d3c8c;
+  --brand-soft: #e6f0ff;
   --brand-ink: #ffffff;
 
-  /* 辅助色 · 琥珀 */
-  --accent: #f59e0b;
-  --accent-hover: #b45309;
-  --accent-soft: #fef3c7;
+  /* 辅助色 · 紫水晶 */
+  --accent: #8b5cf6;
+  --accent-hover: #6d28d9;
+  --accent-soft: #f3eeff;
   --accent-ink: #ffffff;
 
   /* 中性层 */
-  --bg: #f6f7f9;
+  --bg: #f6faff;
   --surface: #ffffff;
-  --surface-2: #f1f2f5;
-  --line: #e2e4ea;
+  --surface-2: #f3f8ff;
+  --line: #dce6f5;
   --edge: var(--line);
-  --text: #1b1d23;
-  --muted: #6c7280;
-  --faint: #aab0bb;
+  --text: #1c2748;
+  --muted: #5b6b8c;
+  --faint: #8c99b5;
 
   /* 语义色 */
   --warn: #b45309;
-  --danger: #b91c1c;
-  --ok: #15803d;
+  --danger: #e5484d;
+  --ok: #2fbf8f;
 
   /* 稿纸：画布里的页面永远是白的，夜里也一样 */
   --page: #ffffff;
   --canvas-ink: #1b1d23;
 
   /* 形状 */
-  --radius: 6px;
-  --radius-sm: 4px;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
-  --shadow-pop: 0 8px 24px rgba(16, 24, 40, 0.12);
+  --radius: 8px;
+  --radius-sm: 5px;
+  --shadow: 0 2px 8px rgba(29, 60, 140, 0.06);
+  --shadow-pop: 0 10px 28px rgba(29, 60, 140, 0.14);
 
   /* 旧名字 */
   --ink: var(--text);
@@ -58,34 +58,34 @@
   --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
-/* 黑夜模式：只换值，结构不动；画布里的稿纸仍是白的 */
+/* 黑夜模式（夜羽版）：只换值，结构不动；画布里的稿纸仍是白的 */
 [data-theme="dark"] {
   color-scheme: dark;
-  --brand: #ef4444;
-  --brand-hover: #f87171;
-  --brand-soft: #3a1c1d;
+  --brand: #2f6bff;
+  --brand-hover: #5b8fff;
+  --brand-soft: #1b2f68;
   --brand-ink: #ffffff;
 
-  --accent: #fbbf24;
-  --accent-hover: #fcd34d;
-  --accent-soft: #3a2c12;
-  --accent-ink: #2a1c02;
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --accent-soft: #28205a;
+  --accent-ink: #ffffff;
 
-  --bg: #14161a;
-  --surface: #1b1e24;
-  --surface-2: #23272f;
-  --line: #2e333d;
+  --bg: #0e1a3a;
+  --surface: #15234d;
+  --surface-2: #1b2d60;
+  --line: #2b3f7d;
   --edge: var(--line);
-  --text: #e7e9ee;
-  --muted: #9aa1ad;
-  --faint: #5f6673;
+  --text: #eaf2ff;
+  --muted: #a9bce6;
+  --faint: #7d92c4;
 
   --warn: #fbbf24;
   --danger: #f87171;
-  --ok: #4ade80;
+  --ok: #34d399;
 
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.55);
+  --shadow: 0 2px 8px rgba(4, 10, 30, 0.45);
+  --shadow-pop: 0 10px 28px rgba(4, 10, 30, 0.55);
 }
 
 * { box-sizing: border-box; }

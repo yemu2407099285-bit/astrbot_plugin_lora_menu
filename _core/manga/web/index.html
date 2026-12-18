@@ -12,8 +12,16 @@
     } catch (e) {
       /* 隐私模式读不了就按默认来 */
     }
+    window.addEventListener('message', (ev) => {
+      const d = ev.data || {};
+      if (d.type === 'amane-theme') {
+        const mode = d.night ? 'dark' : 'light';
+        document.documentElement.dataset.theme = mode;
+        try { localStorage.setItem('moss.theme', mode); } catch {}
+      }
+    });
   </script>
-  <link rel="stylesheet" href="/styles/storyboard.css" />
+  <link rel="stylesheet" crossorigin="anonymous" href="/styles/storyboard.css" />
   <!--IMPORTMAP-->
 </head>
 <body>

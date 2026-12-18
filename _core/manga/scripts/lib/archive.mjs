@@ -41,7 +41,10 @@ export async function ensureArchive(dir) {
 }
 
 const projectsDir = (dir) => join(dir, 'projects');
-const projectDir = (dir, slug) => join(projectsDir(dir), slug);
+const projectDir = (dir, slug) => {
+  if (!/^[\w.-]+$/.test(slug) || !slug || slug.endsWith('.')) throw Error('非法项目名');
+  return join(projectsDir(dir),slug);
+};
 const pagesDir = (dir, slug) => join(projectDir(dir, slug), 'pages');
 const imagesDir = (dir, slug) => join(projectDir(dir, slug), 'images');
 const versionsFile = (dir, slug) => join(projectDir(dir, slug), 'versions.json');
@@ -200,6 +203,7 @@ export async function createPage(dir, slug, { title = '', size, items } = {}) {
  * @returns {{page:object, rev:number, ops:Array}}
  */
 export async function savePage(dir, slug, page, { actor = 'cli' } = {}) {
+  if (!/^[\w-]+$/.test(page.id)) throw Error('非法页码');
   const before = await readJson(join(pagesDir(dir, slug), `${page.id}.json`), null);
   const normalized = normalizePage(page);
   return writePageFile(dir, slug, normalized, { actor, before });
@@ -293,44 +297,55 @@ export function currentOf(store, pageId) {
   return store?.currentByPage?.[pageId] || '';
 }
 
+let versionWrites = Promise.resolve();
+function updateVersion(fn) {
+  const pending = versionWrites.then(fn);
+  versionWrites = pending.catch(()=>{});
+  return pending;
+}
 export async function addVersion(dir, slug, version) {
-  const store = await getVersions(dir, slug);
-  const id = `v${String(store.items.length + 1).padStart(3, '0')}`;
-  const item = { id, at: now(), kind: 'render', ...version };
-  store.items.push(item);
-  store.currentByPage[item.page] = id;
-  await writeJson(versionsFile(dir, slug), store);
-  // 出图和修图都留一份可复盘的原文；其余版本只有 versions.json 里那条摘要
-  if (version.promptJson || version.editPrompt) {
-    await writeJson(join(projectDir(dir, slug), 'versions', `${id}.json`), {
-      id,
-      page: version.page,
-      kind: version.kind || 'render',
-      base: version.base,
-      image: version.image,
-      prompt: version.promptJson || version.prompt,
-      editPrompt: version.editPrompt,
-      overlay: version.overlay,
-      marks: version.marks,
-      seed: version.seed,
-    });
-  }
-  return item;
+  return updateVersion(async () => {
+    const store = await getVersions(dir, slug);
+    const id = `v${String(store.items.length + 1).padStart(3, '0')}`;
+    const item = { id, at: now(), kind: 'render', ...version };
+    store.items.push(item);
+    store.currentByPage[item.page] = id;
+    await writeJson(versionsFile(dir, slug), store);
+    // 出图和修图都留一份可复盘的原文；其余版本只有 versions.json 里那条摘要
+    if (version.promptJson || version.editPrompt) {
+      await writeJson(join(projectDir(dir, slug), 'versions', `${id}.json`), {
+        id,
+        page: version.page,
+        kind: version.kind || 'render',
+        base: version.base,
+        image: version.image,
+        prompt: version.promptJson || version.prompt,
+        editPrompt: version.editPrompt,
+        overlay: version.overlay,
+        marks: version.marks,
+        seed: version.seed,
+      });
+    }
+    return item;
+  });
 }
 
 export async function setCurrentVersion(dir, slug, pageId, versionId) {
-  const store = await getVersions(dir, slug);
-  const picked = store.items.find((v) => v.id === versionId);
-  if (!picked) throw new Error(`版本不存在：${versionId}`);
-  if (pageId && picked.page !== pageId) throw new Error(`版本 ${versionId} 不属于第 ${pageId} 页`);
-  store.currentByPage[picked.page] = versionId;
-  await writeJson(versionsFile(dir, slug), store);
-  return store;
+  return updateVersion(async () => {
+    const store = await getVersions(dir, slug);
+    const picked = store.items.find((v) => v.id === versionId);
+    if (!picked) throw new Error(`版本不存在：${versionId}`);
+    if (pageId && picked.page !== pageId) throw new Error(`版本 ${versionId} 不属于第 ${pageId} 页`);
+    store.currentByPage[picked.page] = versionId;
+    await writeJson(versionsFile(dir, slug), store);
+    return store;
+  });
 }
 
 // ---------------------------------------------------------------- 图片
 
 export async function saveImage(dir, slug, buffer, ext = 'png') {
+  if (!/^(png|jpe?g|webp)$/i.test(ext)) throw Error('非法图片格式');
   const hash = createHash('sha256').update(buffer).digest('hex');
   const target = join(imagesDir(dir, slug), `${hash}.${ext}`);
   await mkdir(imagesDir(dir, slug), { recursive: true });
@@ -343,6 +358,7 @@ export async function saveImage(dir, slug, buffer, ext = 'png') {
 }
 
 export async function imageBytes(dir, slug, file) {
+  if (!/^[\w-]+\.(png|webp|jpe?g)$/i.test(file)) throw Error('非法图片名称');
   return readFile(join(imagesDir(dir, slug), file));
 }
 

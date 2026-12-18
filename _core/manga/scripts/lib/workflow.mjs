@@ -43,6 +43,7 @@ export async function listWorkflows(configDir) {
 
 export async function readWorkflow(configDir, name) {
   const safe = basename(String(name || ''));
+  if (safe.endsWith('.') || safe !== name || safe.includes(':')) throw Error('非法工作流名称');
   if (!safe) throw new Error('还没有设置工作流：先用 `manga workflow save <你的 API JSON>` 导入一份');
   const file = join(workflowsDir(configDir), safe);
   if (!(await exists(file))) {

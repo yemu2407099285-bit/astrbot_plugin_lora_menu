@@ -1,0 +1,91 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#FFFDF5", "#FF784F", "#FFE066", "#2E3A59", "#9AE6B4"],
+    "caption": "Bright crisp daylight anime doujinshi cover illustration, new layout L2 honeycomb hexagon cluster, All characters are adult women in their twenties, warm orange, yellow, and mint green sunlit gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Large centered lower-mid heroine close-up rising from bottom edge, crisp sunlight highlights on hair and collarbones, playful flustered face looking at the viewer with a teasing smile.",
+      "bbox": [176, 432, 848, 1536]
+    },
+    {
+      "label": "object",
+      "caption": "Hexagonal panel one at upper left with thin white gutter and black frame line, distinct scene pose.",
+      "bbox": [32, 240, 320, 528],
+      "tags": ["hex_panel_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Hexagonal panel two nestled below-right of panel one with thin white gutter and black frame line.",
+      "bbox": [160, 480, 448, 768],
+      "tags": ["hex_panel_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Hexagonal panel three at upper right with thin white gutter and black frame line, unique expression.",
+      "bbox": [704, 240, 992, 528],
+      "tags": ["hex_panel_3"]
+    },
+    {
+      "label": "object",
+      "caption": "Hexagonal panel four nestled below-left of panel three with thin white gutter and black frame line.",
+      "bbox": [576, 480, 864, 768],
+      "tags": ["hex_panel_4"]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props overlapping both the honeycomb hexagon frames and the central heroine.",
+      "bbox": [16, 208, 1008, 1520],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant arched coral-orange Japanese title with crisp white outline across top.",
+      "text": "とろける秘密の蜜月",
+      "bbox": [48, 32, 976, 192]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle centered under title.",
+      "text": "HONEYCOMB SPECIAL EDITION",
+      "bbox": [192, 192, 832, 240]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 144, 976, 224]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge at lower right.",
+      "text": "完全保存版",
+      "bbox": [768, 1296, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Tilted yellow tag overlapping bottom left.",
+      "text": "描き下ろし満載",
+      "bbox": [48, 1232, 432, 1344]
+    },
+    {
+      "label": "text",
+      "caption": "Speech bubble beside main character cheek.",
+      "text": "見つかっちゃう…♡",
+      "bbox": [64, 832, 320, 976]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten note across lower center.",
+      "text": "きょうも、あまえさせて？",
+      "bbox": [272, 1408, 768, 1488]
+    }
+  ]
+}

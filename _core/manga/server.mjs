@@ -114,7 +114,7 @@ async function attributeVersions(slug) {
   knownVersions.set(slug, new Set(all.map((v) => v.id)));
 
   for (const version of fresh) {
-    if (tasks.byVersion(version.id)) continue;
+    if (tasks.byVersion(slug, version.id)) continue;
     if (tasks.recentlyTouched(slug, version.page)) continue;
     const page = await getPage(ARCHIVE, slug, version.page).catch(() => null);
     tasks.add({
@@ -214,9 +214,33 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+// AstrBot 把插件页塞进 sandbox="allow-scripts allow-forms allow-downloads" 的 iframe，
+// 没有 allow-same-origin → 文档 origin 是 "null"，跨源取模块/接口全靠这几个头放开。
+const CORS = {};
+
+// opaque origin 下碰 localStorage 直接抛 SecurityError，主题/面板折叠这些会当场白屏。
+const STORAGE_SHIM = `<script>
+(function(){
+  try { window.localStorage.getItem('__probe'); return; } catch (e) {}
+  function mem(){
+    var m = Object.create(null);
+    return {
+      getItem: function(k){ k = String(k); return k in m ? m[k] : null; },
+      setItem: function(k, v){ m[String(k)] = String(v); },
+      removeItem: function(k){ delete m[String(k)]; },
+      clear: function(){ m = Object.create(null); },
+      key: function(i){ return Object.keys(m)[i] || null; },
+      get length(){ return Object.keys(m).length; }
+    };
+  }
+  try { Object.defineProperty(window, 'localStorage', { value: mem(), configurable: true }); } catch (e) {}
+  try { Object.defineProperty(window, 'sessionStorage', { value: mem(), configurable: true }); } catch (e) {}
+})();
+</script>`;
+
 function json(res, status, data) {
   const body = JSON.stringify(data);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS });
   res.end(body);
 }
 
@@ -233,7 +257,7 @@ async function body(req, limit = 8 * 1024 * 1024) {
   const raw = Buffer.concat(chunks).toString('utf8');
   if (!raw.trim()) return {};
   try {
-    return JSON.parse(raw);
+    return requestObject(raw);
   } catch (err) {
     throw Object.assign(new Error(`JSON 解析失败：${err.message}`), { status: 400 });
   }
@@ -253,12 +277,14 @@ function decodeDataUrl(raw) {
 async function sendFile(res, file, type) {
   try {
     const info = await stat(file);
+    if (!info.isFile()) return fail(res,404,'文件不存在');
     res.writeHead(200, {
       'content-type': type || MIME[extname(file).toLowerCase()] || 'application/octet-stream',
       'content-length': info.size,
       'cache-control': 'no-cache',
+      ...CORS,
     });
-    createReadStream(file).pipe(res);
+    createReadStream(file).on('error',e=>res.destroy(e)).pipe(res);
   } catch {
     fail(res, 404, '文件不存在');
   }
@@ -269,6 +295,7 @@ function sse(res) {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
     connection: 'keep-alive',
+    ...CORS,
   });
   res.write(':ok\n\n');
   return {
@@ -281,7 +308,10 @@ function sse(res) {
   };
 }
 
-const safe = (name) => String(name).replace(/[^a-zA-Z0-9._-]/g, '');
+const safe = name => {
+  if (typeof name !== 'string' || !/^[\w.-]+$/.test(name) || name.endsWith('.')) throw Object.assign(Error('非法名称'),{status:400});
+  return name;
+};
 
 /**
  * 存档指纹：只读 stat（不读内容），文件一变指纹就变。
@@ -330,6 +360,7 @@ async function route(req, res, url) {
     if (method === 'GET') return json(res, 200, await readConfig(CONFIG_DIR));
     if (method === 'PUT') {
       const patch = await body(req);
+        if (patch.comfy?.url && !['http://localhost:8188','http://127.0.0.1:8188','http://127.0.0.1:18188',(await readConfig(CONFIG_DIR)).comfy.url].includes(patch.comfy.url.replace(/\/+$/,''))) return fail(res,400,'非法目标');
       return json(res, 200, await writeConfig(CONFIG_DIR, { ...patch, params: patch.params }));
     }
   }
@@ -363,6 +394,7 @@ async function route(req, res, url) {
     if (method === 'PUT') {
       const payload = await body(req);
       const raw = typeof payload.raw === 'string' ? payload.raw : JSON.stringify(payload.raw, null, 2);
+        if (!raw?.trim().startsWith('{')) return fail(res,400,'只接受工作流 JSON 对象');
       const imported = await saveWorkflow(CONFIG_DIR, raw, name);
       return json(res, 200, imported);
     }
@@ -398,8 +430,8 @@ async function route(req, res, url) {
   if (path === '/api/tasks/external' && method === 'POST') {
     const payload = await body(req);
     const op = String(payload.op || '');
-    const slug = safe(payload.project || '');
-    const pageId = safe(payload.page || '');
+    const slug = payload.project ? safe(payload.project) : '';
+    const pageId = payload.page ? safe(payload.page) : '';
 
     if (op === 'start') {
       if (!slug || !pageId) return fail(res, 400, '缺少 project / page');
@@ -446,7 +478,7 @@ async function route(req, res, url) {
 
   // 存档指纹：SSE 万一把事件漏了，客户端靠它发现「该刷新了」
   if (path === '/api/revision' && method === 'GET') {
-    const project = safe(url.searchParams.get('project') || '');
+    const project = url.searchParams.get('project') ? safe(url.searchParams.get('project')) : '';
     return json(res, 200, { stamp: await revisionStamp(project), active: tasks.active() });
   }
 
@@ -462,7 +494,7 @@ async function route(req, res, url) {
     stream.send('snapshot', { tasks: tasks.list(50), active: tasks.active(), seq: tasks.lastSeq() });
     // 长连接别被中间层掐掉
     const ping = setInterval(() => res.write(':ping\n\n'), 15000);
-    req.on('close', () => {
+    res.on('close', () => {
       clearInterval(ping);
       bus.off('task', onTask);
       bus.off('archive', onArchive);
@@ -523,8 +555,10 @@ async function route(req, res, url) {
     const slug = safe(projMatch[1]);
     const rest = projMatch[2] || '';
     const project = await getProject(ARCHIVE, slug);
-    if (!project && rest !== '') return fail(res, 404, '项目不存在');
+    if (!project) return fail(res, 404, '项目不存在');
 
+    if (['PUT','DELETE','PATCH'].includes(method) && tasks.list(1000).some(t=>t.project===slug && tasks.activeFor(slug,t.page)))
+      return fail(res,409,'生成中，请稍后编辑');
     if (rest === '') {
       if (method === 'GET') return json(res, 200, project);
       if (method === 'PUT') {
@@ -594,6 +628,9 @@ async function route(req, res, url) {
           source: 'web',
         });
         tasks.enqueue(task, async (_task, ctx) => {
+          const project = await getProject(ARCHIVE,slug);
+          const page = project && await getPage(ARCHIVE,slug,pageId);
+          if (!page) throw Error('页面已删除');
           const result = await renderPage({
             dir: ARCHIVE,
             configDir: CONFIG_DIR,
@@ -627,6 +664,9 @@ async function route(req, res, url) {
           marks: Array.isArray(payload.marks) ? payload.marks.length : 0,
         });
         tasks.enqueue(task, async (_task, ctx) => {
+          const project = await getProject(ARCHIVE,slug);
+          const page = project && await getPage(ARCHIVE,slug,pageId);
+          if (!page) throw Error('页面已删除');
           const result = await editPage({
             dir: ARCHIVE,
             configDir: CONFIG_DIR,
@@ -711,8 +751,8 @@ async function serveStatic(req, res, path) {
   if (rel === 'index.html') {
     let html = await readFile(file, 'utf8');
     const vendored = existsSync(join(WEB, 'vendor', 'preact.mjs'));
-    html = html.replace('<!--IMPORTMAP-->', importmap(vendored));
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+    html = html.replace('<!--IMPORTMAP-->', frameShim + STORAGE_SHIM + importmap(vendored));
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', ...CORS });
     return res.end(html);
   }
   return sendFile(res, file);
@@ -731,16 +771,70 @@ function importmap(vendored) {
 
 // ---------------------------------------------------------------- 启动
 
+let writes = Promise.resolve();
+import {requestObject,nonce} from '../http-guards.mjs';
+
+const frameKey = nonce();
+const frameShim = '<script>(' + function(key) {
+  const local = value => {
+    const u = new URL(value,location.href);
+    if (u.origin === location.origin) u.searchParams.set('_frame',key);
+    return u.href;
+  };
+  const original = window.fetch.bind(window);
+  window.fetch = (url,options) => original(typeof url === 'string' || url instanceof URL ? local(url) : url,options);
+  const Events = window.EventSource;
+  window.EventSource = class extends Events { constructor(url,opts){super(local(url),opts);} };
+}.toString() + ')(' + JSON.stringify(frameKey) + ')</script>';
+
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   try {
+  const url = new URL(req.url, 'http://localhost');
+  const moduleAsset = req.method === 'GET' && /^\/[\w/.-]+\.(m?js|css)$/.test(url.pathname) && !/^\/(api|media)\//.test(url.pathname);
+  const allowedFrame = (req.headers.origin === 'null' && (moduleAsset || url.searchParams.get('_frame') === frameKey)) ||
+    (req.method==='GET' && url.pathname==='/' && req.headers['sec-fetch-dest']==='iframe') ||
+    (req.method==='GET' && req.headers['sec-fetch-dest']==='image' && url.pathname.startsWith('/media/'));
+  if (allowedFrame && req.headers.origin === 'null') res.setHeader('Access-Control-Allow-Origin','null');
+
+  res.on('error', () => res.destroy());
+  res.setHeader('X-Content-Type-Options','nosniff');
+  const host = req.headers.host;
+  const origin = req.headers.origin;
+  const local = ['127.0.0.1','localhost','[::1]'].some(h => host === h + ':' + req.socket.localPort);
+  const foreign = origin ? origin !== 'http://' + host : ['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
+  if (!local || (foreign && !allowedFrame) || !req.url.startsWith('/') || req.url.startsWith('//')) {
+    res.writeHead(403); return res.end('Forbidden');
+  }
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      ...CORS,
+      'access-control-allow-headers':'content-type',
+      'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'access-control-max-age': '86400',
+    });
+    return res.end();
+  }
+
+    if (['POST','PUT','PATCH'].includes(req.method) && req.headers.origin && req.headers['content-length'] !== '0' &&
+        !/^application\/json(;|$)/i.test(req.headers['content-type'] || '')) return fail(res,415,'需要 JSON');
+    if (!['GET','HEAD'].includes(req.method)) {
+      const previous = writes;
+      let release;
+      const completion = new Promise(resolve=>{release=resolve;});
+      writes = previous.then(()=>completion);
+      res.once('finish', release); res.once('close', release);
+      req.setTimeout(30000,()=>req.destroy());
+      await previous;
+      if (res.destroyed) return;
+    }
     const handled = await route(req, res, url);
     if (handled !== false) return;
     if (req.method === 'GET') return await serveStatic(req, res, url.pathname);
     return fail(res, 404, '未找到');
   } catch (err) {
     if (res.headersSent) return res.end();
-    const status = err.status || 500;
+    const status = err.status || (err instanceof URIError ? 400 : 500);
     if (status >= 500) console.error('[error]', err);
     fail(res, status, err.message || '服务器内部错误');
   }

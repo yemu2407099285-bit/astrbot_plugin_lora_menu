@@ -1,0 +1,24 @@
+{
+  "version": 4,
+  "archive": "",
+  "comfy": {
+    "url": "http://127.0.0.1:8188",
+    "timeoutMs": 180000
+  },
+  "workflow": {
+    "name": ""
+  },
+  "edit": {
+    "name": ""
+  },
+  "defaults": {
+    "canvas": [
+      768,
+      1280
+    ],
+    "style": "mono",
+    "vertical": true
+  },
+  "params": {},
+  "createdAt": "2026-12-15T13:54:27.977Z"
+}

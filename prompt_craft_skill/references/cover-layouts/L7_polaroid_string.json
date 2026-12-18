@@ -1,0 +1,91 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#FFFDF0", "#FF6F61", "#FFD166", "#2B2D42", "#4ECDC4"],
+    "caption": "Bright cheerful sunlit anime doujinshi cover illustration, new layout L7 hanging instant photo string across upper area, All characters are adult women in their twenties, warm red, yellow, and teal pastel gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines."
+  },
+  "items": [
+    {
+      "label": "object",
+      "caption": "Thin hanging twine string clipped with three tilted instant photo snapshots across the upper band.",
+      "bbox": [16, 192, 1008, 560],
+      "tags": ["instant_photo_string_line"]
+    },
+    {
+      "label": "object",
+      "caption": "Left tilted hanging instant photo panel with wooden clip, thick white bottom border and black frame line.",
+      "bbox": [32, 224, 336, 544],
+      "tags": ["instant_panel_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Center tilted hanging instant photo panel with wooden clip, distinct flustered expression.",
+      "bbox": [352, 208, 672, 528],
+      "tags": ["instant_panel_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Right tilted hanging instant photo panel with wooden clip, intimate close-up pose.",
+      "bbox": [688, 224, 992, 544],
+      "tags": ["instant_panel_3"]
+    },
+    {
+      "label": "character",
+      "caption": "Large central heroine filling the lower two-thirds in slight low-angle close-up, bright daylight highlights, teasing face looking up toward viewer with a bright smile.",
+      "bbox": [112, 512, 912, 1536]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props overlapping both the hanging instant photo cards and the main heroine.",
+      "bbox": [16, 192, 1008, 1520],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant warm coral-red Japanese main title with white outline across top.",
+      "text": "シャッター音の約束",
+      "bbox": [48, 32, 976, 176]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle beneath title.",
+      "text": "INSTANT MEMORY GALLERY",
+      "bbox": [192, 160, 832, 208]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 112, 976, 192]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge at lower right.",
+      "text": "完全保存版",
+      "bbox": [768, 1312, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Tilted yellow tag at lower left.",
+      "text": "特大ボリューム",
+      "bbox": [32, 1232, 384, 1344]
+    },
+    {
+      "label": "text",
+      "caption": "Speech bubble near heroine shoulder.",
+      "text": "もっと撮っていいよ♡",
+      "bbox": [64, 736, 352, 880]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten note across bottom center.",
+      "text": "今日の思い出、ぜんぶ宝物♪",
+      "bbox": [176, 1408, 720, 1488]
+    }
+  ]
+}

@@ -220,9 +220,9 @@ export function createTasks({ emit = () => {}, limit = MAX_TASKS } = {}) {
     activeFor: (project, page) =>
       items.some((t) => t.project === project && t.page === page && (t.status === 'queued' || t.status === 'running')),
     /** 这个版本是不是某条任务产出的（用来给外部改动去重） */
-    byVersion: (versionId) => {
+    byVersion: (project, versionId) => {
       if (!versionId) return null;
-      const task = items.find((t) => t.versionId === versionId);
+      const task = items.find((t) => t.project === project && t.versionId === versionId);
       return task ? clone(task) : null;
     },
     /** 这一页最近 15 秒有没有任务动过（外部归属去重用） */

@@ -1,0 +1,85 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": ["doujinshi cover", "anime illustration"],
+    "palette": ["#FFF0F5", "#E84393", "#FDCB6E", "#2D3436", "#A29BFE"],
+    "caption": "Bright cheerful sunlit anime doujinshi cover illustration, new layout L6 fanned scattered cards across bottom, All characters are adult women in their twenties, warm pink, violet, and yellow gradient behind, dense overlapping theme props, sparkles, thin white gutters, black frame lines."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Large upper-mid heroine leaning forward playfully from upper right, bright daylight highlights, expressive face and partially unbuttoned outfit.",
+      "bbox": [144, 192, 960, 1168]
+    },
+    {
+      "label": "object",
+      "caption": "Left fanned card panel angled outward with thin white border and black frame line.",
+      "bbox": [32, 992, 368, 1424],
+      "tags": ["fan_card_1"]
+    },
+    {
+      "label": "object",
+      "caption": "Center fanned card panel upright with thin white border and black frame line, distinct scene.",
+      "bbox": [336, 1024, 688, 1456],
+      "tags": ["fan_card_2"]
+    },
+    {
+      "label": "object",
+      "caption": "Right fanned card panel angled opposite with thin white border and black frame line.",
+      "bbox": [656, 992, 992, 1424],
+      "tags": ["fan_card_3"]
+    },
+    {
+      "label": "object",
+      "caption": "Theme-specific props overlapping both the heroine and the fanned cards below.",
+      "bbox": [16, 176, 1008, 1504],
+      "tags": ["overlapping_props"]
+    },
+    {
+      "label": "text",
+      "caption": "Giant magenta-pink Japanese title with crisp white outline across top.",
+      "text": "カードに込めたヒミツ",
+      "bbox": [48, 32, 976, 176]
+    },
+    {
+      "label": "text",
+      "caption": "Uppercase English subtitle below main title.",
+      "text": "FANNED ARCHIVE CARDS",
+      "bbox": [192, 176, 800, 224]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamp seal at upper right.",
+      "text": "撮りおろし",
+      "bbox": [784, 128, 976, 208]
+    },
+    {
+      "label": "text",
+      "caption": "Pink round sticker badge overlapping bottom right.",
+      "text": "完全保存版",
+      "bbox": [768, 1312, 992, 1488]
+    },
+    {
+      "label": "text",
+      "caption": "Tilted yellow tag at upper left.",
+      "text": "全ページフルカラー",
+      "bbox": [32, 256, 352, 368]
+    },
+    {
+      "label": "text",
+      "caption": "Speech bubble near heroine hand.",
+      "text": "どれを引くの？♡",
+      "bbox": [32, 576, 304, 720]
+    },
+    {
+      "label": "text",
+      "caption": "White handwritten note at bottom center.",
+      "text": "ぜんぶアタリだよっ",
+      "bbox": [176, 1440, 720, 1504]
+    }
+  ]
+}

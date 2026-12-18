@@ -103,7 +103,7 @@ export function fillGraph(value, values, path = '') {
 }
 
 function pick(name, values, fallback) {
-  if (values && name in values && values[name] !== undefined) return values[name];
+  if (values && Object.hasOwn(values,name) && values[name] !== undefined) return values[name];
   if (fallback !== undefined) return fallback;
   throw new MissingParam(name);
 }
