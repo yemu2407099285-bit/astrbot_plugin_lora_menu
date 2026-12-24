@@ -3151,7 +3151,7 @@ def _save_ui_state(patch: dict[str, Any]) -> dict[str, Any]:
     cur = _read_ui_state(strict=True)
     if "page" in patch:
         pg = str(patch.get("page") or "").strip()
-        if pg in ("lora", "cat", "preset", "char", "prompt", "tag", "cost", "pose", "scene", "comp", "gen", "manga", "craft", "lib", "roul"):
+        if pg in ("lora", "cat", "models", "preset", "char", "prompt", "tag", "cost", "pose", "scene", "comp", "gen", "manga", "craft", "lib", "roul"):
             cur["page"] = pg
     if "craft_tab" in patch:
         ct = str(patch.get("craft_tab") or "").strip()

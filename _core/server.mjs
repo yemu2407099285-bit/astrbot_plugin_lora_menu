@@ -2049,6 +2049,7 @@ async function limited(response, cap = 64 * 1024 * 1024) {
 // ─── 远程权限隔离 / HTTP 方法白名单 ───────────────────────────────
 // 每个已知接口先按表校验 HTTP 方法：写接口不再「万能方法」，GET 只读、POST 才写。
 const API_METHOD_RULES = [
+  [/^\/api\/models\/manage$/, ['POST']],
   [/^\/api\/health$/, ['GET', 'HEAD']],
   [/^\/api\/auth\/(?:session|status)$/, ['GET']],
   [/^\/api\/auth\/(?:login|logout)$/, ['POST']],
@@ -2142,6 +2143,10 @@ function proxyLocalHttp(req, res, targetPort, targetPath, timeoutMs = 120000) {
   });
 }
 
+import { createModelManager } from './model-manager.mjs';
+const modelManager = createModelManager({root:LORAS,data:DATA,reload:reloadItems,authorized:authorizedLoraRealPath,
+  findThumb,findCftThumb,loadCftThumbIndex,isAccelName,limited,
+  paths:{items:ITEMS_F,accel:ACCEL_F,sel:SEL_F,presets:PRESETS_F,removed:REMOVED_F}});
 import { createDiskDedup } from './disk-dedup.mjs';
 const diskDedup = createDiskDedup({loras:LORAS,reload:reloadItems,
   paths:{items:ITEMS_F,accel:ACCEL_F,sel:SEL_F,presets:PRESETS_F,removed:REMOVED_F}});
@@ -2535,6 +2540,13 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       return send(res, 502, JSON.stringify({ ok: false, error: 'fetch failed' }));
     }
+  }
+  if (p === '/api/models/manage') {
+    if (!localOperator) return send(res,403,JSON.stringify({ok:false,error:'仅限本机'}));
+    try {
+      const result=await modelManager(requestObject(await body(req,1024*1024)));
+      return send(res,200,JSON.stringify({ok:true,...result}));
+    } catch(e) { return send(res,400,JSON.stringify({ok:false,error:e.message})); }
   }
   if (p === '/api/items') {
     reloadItems();
@@ -3655,7 +3667,7 @@ const server = http.createServer(async (req, res) => {
         let hit = false;
         for (const f of [ITEMS_F, ACCEL_F]) {
           const arr = readJSON(f, []);
-          for (const x of arr) if (x.id === id) { x.thumb = out; hit = true; }
+          for (const x of arr) if (x.id === id) { x.thumb = out; x.thumb_v = Date.now(); hit = true; }
           if (hit) writeJSON(f, arr);
         }
         if (!hit) throw new Error('json 里没找到这一条');

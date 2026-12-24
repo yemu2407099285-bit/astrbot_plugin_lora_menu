@@ -41,6 +41,8 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.core.message.message_event_result import MessageChain
 
+from . import genre_studio_tools as _genre_tools
+
 PLUGIN_NAME = "astrbot_plugin_lora_menu"
 try:
     from . import prompt_craft_hub as _pc_hub
@@ -2593,6 +2595,105 @@ class LoraMenuPlugin(Star):
         except Exception as e:
             return f"出图失败：{e}"
 
+    @filter.llm_tool(name="genre_list")
+    async def tool_genre_list(self, event: AstrMessageEvent, card_id: str = ""):
+        """查看「构图工坊 -> 测图 & 题材沉淀」里已保存的个人题材卡（genres.md，如 G-01、G-02…）。
+
+        Args:
+            card_id(string): 可选，指定题材卡编号或标题关键词（如 "G-02"），留空列出全部题材卡摘要
+        """
+        try:
+            hub = await asyncio.to_thread(_get_pc_hub)
+            return await _genre_tools.run_genre_list(hub, card_id=card_id, event=event)
+        except Exception as e:
+            return f"读取题材卡失败：{e}"
+
+    @filter.llm_tool(name="genre_probe_and_save")
+    async def tool_genre_probe_and_save(
+        self,
+        event: AstrMessageEvent,
+        save: bool = True,
+        target_id: str = "",
+        title: str = "",
+        allow_duplicate: bool = False,
+        image_ref: str = "",
+    ):
+        """对当前消息/引用中的图片运行网页端同款「probe.py 数值体检 + AI 深度视觉拆解」，并按需存为个人题材卡写入 genres.md（G-02、G-03…）。仅主人/管理员可写入或覆盖；普通群员可传 save=false 做只读测图。
+
+        Args:
+            save(bool): 是否把完整解析结果保存写入 genres.md（默认 true）
+            target_id(string): 可选，覆盖更新指定自建卡编号（如 "G-02"）；留空自动新建 G-XX
+            title(string): 可选，自定义题材名称；留空使用 AI 拆解出的标题
+            allow_duplicate(bool): 若与现有题材卡高度相似，是否仍强制另存新卡（默认 false，先提示重复由用户决定）
+            image_ref(string): 可选，指定图片路径或链接；留空自动读取本轮或引用消息里的图片
+        """
+        try:
+            can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
+            hub = await asyncio.to_thread(_get_pc_hub)
+            return await _genre_tools.run_genre_probe_and_save(
+                hub,
+                self.context,
+                event,
+                save=bool(save),
+                target_id=target_id,
+                title=title,
+                allow_duplicate=bool(allow_duplicate),
+                image_ref=image_ref,
+                can_write=can_write,
+            )
+        except Exception as e:
+            return f"测图/题材解析失败：{e}"
+
+    @filter.llm_tool(name="genre_diff_fix")
+    async def tool_genre_diff_fix(
+        self,
+        event: AstrMessageEvent,
+        target_id: str = "",
+        user_hint: str = "",
+        save: bool = True,
+        orig_ref: str = "",
+        gen_ref: str = "",
+    ):
+        """对应「原图 vs 生成图 · 自动修正骨架」：对比两张图（图1=原图，图2=生成图，支持引用原图再发生成图），诊断差距并修正题材卡骨架，指定 target_id 且 save=true 时直接写回 genres.md。
+
+        Args:
+            target_id(string): 可选，要修正的目标题材卡编号或关键词（如 "G-02"）；留空仅输出对比诊断与修正后英文骨架
+            user_hint(string): 可选，补充吐槽（如 "光影太柔 / 构图拉远 / 眼神没看花 / 多出路人"）
+            save(bool): 对比修正后若指定了 target_id，是否直接覆盖写入 genres.md（默认 true，仅主人/管理员可写入）
+            orig_ref(string): 可选，原图路径或链接；留空自动取第一张图（若消息有引用图则优先取引用图作原图）
+            gen_ref(string): 可选，生成图路径或链接；留空自动取第二张图
+        """
+        try:
+            can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
+            hub = await asyncio.to_thread(_get_pc_hub)
+            return await _genre_tools.run_genre_diff_fix(
+                hub,
+                self.context,
+                event,
+                target_id=target_id,
+                user_hint=user_hint,
+                save=bool(save),
+                orig_ref=orig_ref,
+                gen_ref=gen_ref,
+                can_write=can_write,
+            )
+        except Exception as e:
+            return f"双图对比修卡失败：{e}"
+
+    @filter.llm_tool(name="genre_delete")
+    async def tool_genre_delete(self, event: AstrMessageEvent, card_id: str):
+        """删除自建个人题材卡（G-02 及以后，G-01 不可删），同步更新 genres.md。仅主人/管理员可用。
+
+        Args:
+            card_id(string): 要删除的题材卡编号（如 "G-03"）
+        """
+        try:
+            can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
+            hub = await asyncio.to_thread(_get_pc_hub)
+            return await _genre_tools.run_genre_delete(hub, card_id=card_id, can_write=can_write)
+        except Exception as e:
+            return f"删除题材卡失败：{e}"
+
     # ---------- 提示注入 ----------
 
     @filter.on_llm_request(priority=90)
@@ -2605,6 +2706,10 @@ class LoraMenuPlugin(Star):
             "严禁直接访问 127.0.0.1:8188/history 或 8188/queue（云端模式下任务在 18188 云端代理，本机 8188 上没有记录）。"
             "不知道有哪些画风就先调 lora_presets；不知道有哪些工作流/云端用哪个工作流就先调 lora_workflows，需要切换默认工作流调 lora_switch_workflow(workflow, cloud)（用户也可发 /y 指令切换）；"
             "主人要查库里的 LoRA 调 lora_search，要把一组 LoRA 存成/更新为预设（如画风12）调 lora_save_preset(name, loras, desc)。"
-            "出图要两三分钟，别承诺秒回。"
+            "出图要两三分钟，别承诺秒回。\n"
+            "【测图与题材沉淀】只要用户发图或引用图说「测图/测一下/数值体检/AI深度解析/存成题材卡/沉淀成题材卡/写入 genres.md」，必须直接调用 genre_probe_and_save(save, target_id, title)，不要只口头概括；"
+            "只要用户发来两张图（或引用图+发图）并说「对比/对比下两张图/对比这两张图/对比修卡/看看哪里画偏/修一下某题材卡（如 G-02）」，无论是否指定题材卡编号，都必须直接调用 genre_diff_fix(target_id, user_hint, save) 发出完整对比诊断与修正英文骨架聊天记录，禁止只口头对比而不调工具（不传 orig_ref/gen_ref 时工具会自动按 [引用图/图1=原图, 图2=生成图] 抓取）；"
+            "查看已有题材卡调 genre_list(card_id)；删除自建题材卡调 genre_delete(card_id)。"
+            "若工具返回 forward_sent=true，说明完整数值/骨架表/英文出图骨架已作为 QQ 聊天记录直接发出，你只需简短确认结果或提示重复卡决定即可，不要在聊天里重复大段内容。写入/修改/删除 genres.md 仅主人或管理员可用。"
         )
         req.system_prompt = (req.system_prompt or "") + guide

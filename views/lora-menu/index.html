@@ -3041,6 +3041,179 @@ body.amane.amane-night .libtoast { color: var(--am-text) !important; }
 body.amane .toast.err { border-left-color: var(--am-danger) !important; color: var(--am-danger) !important; }
 
 </style>
+<style>
+#segLora:not([hidden]){grid-template-columns:repeat(4,minmax(108px,1fr))!important}
+#modelPage:not(.hidden){display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,25%,420px);isolation:isolate;min-height:0;overflow:hidden;font-size:13px;color:var(--txt);--mm-solid:#f7faff;--mm-shadow:0 8px 28px #182e670e}
+.amane-night #modelPage,body:not(.amane) #modelPage{--mm-solid:#16213d}
+#modelPage [hidden]{display:none!important}
+#modelPage .mm-left{display:flex;flex-direction:column;min-height:0;min-width:0}
+#mm-scroll,#mm-detail{overflow:auto;min-height:0;scrollbar-gutter:stable;overscroll-behavior:contain}
+#mm-scroll{flex:1;container:mmShelf / inline-size}
+#mm-side{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel);border-left:1px solid var(--line);backdrop-filter:blur(18px)}
+#mm-tabs{display:flex;gap:4px;align-items:center;flex:none;padding:5px;margin:13px 14px 11px;background:var(--panel2);border:1px solid var(--line);border-radius:14px}
+#mm-side #mm-tabs button{display:flex;flex:1;gap:7px;align-items:center;justify-content:center;border-color:transparent!important;background:transparent!important;box-shadow:none;white-space:nowrap;font-weight:600;color:var(--dim)!important;min-height:35px;transition:none!important}
+#mm-side #mm-tabs button[aria-pressed=true]{background:linear-gradient(115deg,#2854c8,#4278fa)!important;color:#fff!important;box-shadow:0 3px 9px #3763d52b}
+#mm-side #mm-tabs #mm-fold{display:none;flex:none}
+#mm-badge{font-size:12px;background:color-mix(in srgb,currentColor 12%,transparent);padding:1px 7px;border-radius:10px;font-variant-numeric:tabular-nums}
+#mm-detail{flex:1;min-height:0;border-top:1px solid var(--line);padding:14px 16px 60px;overflow-wrap:anywhere}
+#mm-side #mm-chain{flex:1;min-width:0;min-height:0;max-height:none;border:0;background:transparent!important;box-shadow:none!important}
+#mm-chain .rhead{display:none}
+#mm-chain .rlist{overscroll-behavior:contain}
+#mm-chain .psquick{flex-wrap:wrap;padding:10px 12px}
+#mm-chain .psquick-badge{min-width:110px}
+#mm-chain .mm-hint{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--dim);padding:8px 13px 0}
+#mm-chain .mm-hint button{flex:none;padding:4px 7px;border-radius:8px;font-size:12px}
+#mm-chain .rfoot{padding:12px}
+@media(min-width:801px) and (max-height:960px){
+  #mm-chain .ritem{padding-block:7px;margin-bottom:6px}
+  #mm-chain .rlist{gap:0}
+  #mm-chain .rfoot{padding-block:9px}
+}
+#mm-family.lbar{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0}
+#mm-family #bmSeg{margin-right:0;flex:none}
+#mm-family #bmSeg button{min-height:29px;padding:4px 14px;font-weight:600;box-shadow:none}
+#mm-family #bmSeg button.on,#mm-family #selOnly.on{background:linear-gradient(115deg,#2854c8,#4278fa)!important;color:#fff!important;border-color:transparent!important}
+#mm-family #cats{display:flex;flex:1;align-items:center;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;margin:0;min-width:0}
+#mm-family #cats>*{white-space:nowrap;flex:none}
+#mm-family #cats .chip-x{min-height:0;padding:0!important;line-height:1}
+#mm-family #selOnly{margin-left:auto;flex:none}
+#mm-results .mm-weight{display:inline-block;vertical-align:1px;font-size:11px;font-weight:600;padding:1px 7px;margin-right:6px;background:#335fd7;color:white;border-radius:7px;font-variant-numeric:tabular-nums}
+#modelPage.mm-mounting #mm-results .mm-mounted{outline:2px solid var(--mm-accent);outline-offset:-2px}
+#modelPage.mm-mounting #mm-results article:not(.mm-mounted){cursor:copy}
+#mm-bar,#mm-footer{background:color-mix(in srgb,var(--mm-solid) 82%,transparent);backdrop-filter:blur(22px);border-bottom:1px solid var(--line);padding:12px 20px;z-index:3}
+#mm-bar.mm-pin{position:sticky;top:0}
+#mm-footer{border-top:1px solid var(--line);padding-block:9px}
+#modelPage .mm-strip,#modelPage .mm-actions,#modelPage .mm-dialog-title{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+#modelPage .mm-space{flex:1}
+#modelPage button:not(:where(#mm-chain *,#cats *)),#modelPage select,#modelPage input:not([type=checkbox]):not([type=range]),#modelPage textarea{font:inherit;color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:7px 11px;line-height:1.35;background:var(--panel);max-width:100%}
+#modelPage button,#modelPage select{cursor:pointer}
+#modelPage button:hover,#modelPage select:hover{border-color:var(--mm-accent)!important;color:var(--acc)!important}
+#modelPage select{max-width:140px;text-overflow:ellipsis;padding:6px 8px}
+#modelPage select option{background:var(--mm-solid);color:var(--txt)}
+#modelPage button.mm-primary,#modelPage button.mm-on{background:linear-gradient(115deg,#2854c8,#4278fa)!important;color:white!important;border-color:transparent!important;font-weight:600}
+#modelPage button.mm-on{background:color-mix(in srgb,var(--mm-accent) 15%,var(--mm-solid))!important;color:var(--acc)!important;border-color:color-mix(in srgb,var(--mm-accent) 45%,transparent)!important}
+#mm-bar{display:grid;gap:13px;padding-block:16px 12px}
+#mm-bar .mm-tools,#mm-bar .mm-count{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px clamp(14px,1.7cqi,28px)}
+#mm-bar .mm-group{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+#mm-bar button:not(:where(#cats *)){display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;min-height:34px;padding:6px 12px}
+#mm-bar button svg{width:16px;height:16px;flex:none}
+#mm-bar .mm-operations,#mm-bar .mm-selection{padding-left:clamp(14px,1.7cqi,28px);border-left:1px solid var(--line)}
+#mm-bar .mm-operations button::after{content:"";width:5px;height:5px;margin:-3px 1px 0 3px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.7}
+#mm-bar .mm-operations button,#mm-bar .mm-selection button:not(.mm-primary),#mm-bar .mm-settings button:not(.mm-on),#mm-bar .mm-views button:not(.mm-on),#mm-filters button[data-do="reset"]{border-color:transparent!important;background:transparent!important;box-shadow:none}
+#mm-bar .mm-group button:not(.mm-primary,.mm-on):hover,#mm-bar #mm-filters button:hover{background:var(--panel)!important;border-color:var(--line)!important}
+#modelPage #mm-filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) auto auto;gap:10px}
+#modelPage #mm-filters select{width:100%;min-width:0;max-width:none;height:34px;padding-inline:10px}
+#mm-bar .mm-count{border-top:1px solid var(--line);padding-top:11px;color:var(--dim)}
+#mm-bar .mm-summary{gap:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#mm-total{font-size:14px;color:var(--txt)}
+#mm-count{color:var(--dim)}
+#mm-bar .mm-selection{gap:3px}
+#mm-bar .mm-selection button[data-do="mount"]{margin-left:8px}
+#mm-bar .mm-views{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px}
+#mm-bar .mm-views button{min-height:29px;padding:4px 11px;border-radius:8px}
+.amane-night #mm-bar button.mm-on{color:#b6d5ff!important;border-color:#567ec5!important}
+@container mmShelf (max-width:1050px){
+  #mm-bar button{padding-inline:8px}
+  #mm-bar .mm-tools,#mm-bar .mm-count{column-gap:12px}
+  #mm-bar .mm-operations,#mm-bar .mm-selection{padding-left:12px}
+}
+@container mmShelf (max-width:955px){
+  #mm-bar .mm-tools{grid-template-columns:1fr auto;gap:8px}
+  #mm-bar .mm-operations{grid-row:2;grid-column:1/-1;border:0;padding:0}
+  #mm-bar .mm-settings{grid-row:1;grid-column:2}
+}
+@container mmShelf (max-width:804px){
+  #mm-family.lbar{flex-wrap:wrap}
+  #mm-family #cats{order:3;flex-basis:100%}
+  #mm-family #bmSeg button{padding-inline:9px}
+  #mm-bar{gap:10px}
+  #modelPage #mm-filters{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+  #mm-bar .mm-count{grid-template-columns:1fr auto;gap:8px}
+  #mm-bar .mm-selection{grid-row:2;grid-column:1/-1;border:0;padding:0}
+  #mm-bar .mm-views{grid-column:2;grid-row:1}
+  #mm-bar .mm-selection button[data-do="mount"]{margin-left:auto}
+  #mm-bar .mm-operations button{flex:auto}
+}
+@container mmShelf (max-width:570px){
+  #mm-bar.mm-pin{position:relative}
+  #mm-bar .mm-tools,#mm-bar .mm-count{display:flex;flex-direction:column;align-items:stretch}
+  #mm-bar .mm-group{gap:4px;justify-content:flex-start}
+  #mm-bar button{padding-inline:7px;gap:4px}
+  #mm-bar .mm-sync button,#mm-bar .mm-views button,#mm-bar .mm-settings button{flex:1}
+  #mm-bar .mm-operations button{flex:auto}
+  #mm-bar .mm-sync svg{display:none}
+  #modelPage #mm-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+#mm-progress{display:flex;gap:12px;align-items:center;margin-top:9px;color:var(--acc);overflow-wrap:anywhere}
+#mm-results{padding:18px 20px 36px;gap:15px}
+#mm-results.mm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--mm-size)),1fr))}
+#mm-results.mm-masonry{columns:var(--mm-size) auto}
+#mm-results article{position:relative;border:1px solid var(--line);border-radius:var(--mm-radius);background:var(--panel);box-shadow:var(--mm-shadow);overflow:hidden;cursor:pointer;transition:border-color .16s,box-shadow .16s;break-inside:avoid;min-width:0}
+#mm-results.mm-masonry article{display:inline-block;width:100%;margin-bottom:15px;vertical-align:top}
+#mm-results article:hover,#mm-results article.mm-focus{border-color:var(--mm-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--mm-accent) 20%,transparent)}
+#mm-results article.mm-checked{background:color-mix(in srgb,var(--mm-accent) 15%,var(--mm-solid));border-color:var(--mm-accent)}
+#mm-results article[data-frame]:not(.mm-focus):not(.mm-checked){border:3px var(--mm-edge) var(--mm-glow);box-shadow:0 2px 14px color-mix(in srgb,var(--mm-glow) 30%,transparent)}
+#mm-results.mm-overlay article:has(img) .mm-meta{position:absolute;inset:auto 0 0;background:var(--mm-solid);transition:transform .18s}
+#mm-results.mm-overlay article:has(img):not(:hover):not(:focus-within) .mm-meta{transform:translateY(100%)}
+#mm-dialog .mm-assign{max-height:190px;overflow:auto;border-top:1px solid var(--line)}
+#mm-dialog input[type=color]{height:32px;width:55px;padding:2px}
+#modelPage .mm-cover,#modelPage .mm-hero{display:grid;place-items:center;background:linear-gradient(135deg,#76baff26,#ac7fff26);overflow:hidden}
+#modelPage .mm-none{padding:40px 4px;color:var(--dim);font-size:12px}
+#mm-results img,#mm-detail img{display:block;width:100%;object-fit:cover}
+#mm-results.mm-grid .mm-cover{aspect-ratio:1}
+#mm-results.mm-grid img{height:100%;min-height:0}
+#mm-results.mm-masonry img{max-height:calc(var(--mm-size)*2.2)}
+#modelPage input[type=checkbox]{accent-color:var(--mm-accent);width:17px;height:17px;cursor:pointer;vertical-align:middle}
+#mm-results input,#mm-results button.mm-star{position:absolute;top:10px;margin:0;z-index:1}
+#mm-results input{left:10px;width:21px;height:21px;filter:drop-shadow(0 1px 3px #0003)}
+#mm-results button.mm-star{right:10px;border-radius:99px;background:#172957ad!important;color:white!important;line-height:26px;padding:0;width:28px;font-size:17px}
+#mm-results .mm-meta{padding:12px 14px;min-width:0;line-height:1.55}
+#mm-results .mm-meta strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:14px}
+#mm-results small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--dim);font-size:12px}
+#mm-results b,#modelPage .mm-change b{color:var(--acc)}
+#mm-results.mm-list article{display:flex;align-items:center;padding:7px 46px 7px 44px;margin-bottom:8px}
+#mm-results.mm-list .mm-cover{width:clamp(48px,calc(var(--mm-size)*.32),145px);aspect-ratio:1;border-radius:10px;flex:none}
+#mm-results.mm-list img{height:100%}
+#mm-results.mm-list input,#mm-results.mm-list button{top:50%;transform:translateY(-50%)}
+#modelPage .mm-empty{text-align:center;color:var(--dim);padding:15vh 14px 30px;line-height:1.75;column-span:all}
+#modelPage .mm-empty strong,#mm-detail>.mm-strip:first-child strong{font-size:17px;color:var(--txt)}
+#mm-detail .mm-hero{margin-top:15px;border-radius:13px;cursor:zoom-in}
+#mm-detail .mm-hero img{max-height:32vh;object-fit:contain}
+#mm-detail h3{font-size:17px;margin:14px 0}
+#modelPage h4{font-size:14px;margin:18px 0 8px}
+#mm-detail dl{display:grid;grid-template-columns:54px 1fr;gap:8px 4px;line-height:1.55;padding:14px 0;border-block:1px solid var(--line)}
+#mm-detail dt,#mm-detail p,#mm-dialog p{color:var(--dim)}
+#mm-detail dd{margin:0}
+#mm-detail p,#mm-dialog p{line-height:1.7;white-space:pre-line}
+#mm-detail button{padding:6px 9px}
+#mm-detail .mm-words button{white-space:normal;text-align:left;overflow-wrap:anywhere;margin:0 5px 5px 0}
+#mm-menu,#mm-dialog{background:var(--mm-solid);color:var(--txt);border:1px solid var(--line);box-shadow:0 18px 65px #1428633b;border-radius:15px}
+#mm-menu{position:absolute;z-index:12;padding:6px;max-height:85%;overflow:auto;min-width:182px}
+#mm-menu button{display:block;width:100%;text-align:left;background:transparent!important;border-color:transparent!important;box-shadow:none}
+#mm-menu button:hover{background:var(--panel2)!important}
+#mm-dialog{width:min(540px,92vw);padding:0;max-height:88vh;overflow:hidden;margin:auto}
+#mm-dialog::backdrop{background:#101f463f;backdrop-filter:blur(5px)}
+#mm-dialog form{display:flex;flex-direction:column;max-height:86vh;margin:0}
+#mm-dialog .mm-content{padding:12px 22px;overflow:auto;overflow-wrap:anywhere}
+#mm-dialog .mm-dialog-title,#mm-dialog .mm-actions{padding:14px 22px;border-bottom:1px solid var(--line);font-size:16px;font-weight:600}
+#mm-dialog .mm-actions{border-top:1px solid var(--line);justify-content:flex-end;font-size:13px}
+#mm-dialog label{display:block;margin:10px 0}
+#mm-dialog .mm-field input,#mm-dialog textarea{display:block;margin-top:5px;width:100%}
+#mm-dialog .mm-change{padding:10px 0;border-top:1px solid var(--line);line-height:1.6}
+#mm-photo img{display:block;margin:0 auto 12px;max-width:100%;max-height:56vh;object-fit:contain}
+@media(max-width:1040px){#modelPage:not(.hidden){grid-template-columns:minmax(0,1fr) 306px}#mm-bar,#mm-results,#mm-footer{padding:10px}#modelPage button:not(:where(#mm-chain *,#cats *)){padding:6px 8px}}
+@media(max-width:800px){
+  #modelPage:not(.hidden){grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto minmax(0,1fr);height:calc(100dvh - 150px)!important;min-height:430px}
+  #mm-side{grid-row:1;border-left:0}
+  #mm-tabs{margin:6px 10px}
+  #mm-side:not(.mm-expanded)>:not(#mm-tabs){display:none}
+  #mm-side.mm-expanded{position:absolute;inset:0 0 0 auto;width:min(385px,100%);z-index:6;background:var(--mm-solid)}
+  #mm-side.mm-expanded #mm-tabs #mm-fold{display:flex}
+  #segLora:not([hidden]){grid-template-columns:repeat(4,minmax(75px,1fr))!important;overflow-x:auto}
+  #mm-bar.mm-pin{position:relative}
+}
+
+</style>
 </head>
 <body class="amane">
 <script id="seraph-auth-client">
@@ -3181,7 +3354,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   </div>
   <div class="subbar" id="subbar" hidden>
     <div class="seg" id="segLora">
-      <button id="segMount" class="on">挂载选图</button>
+      <button id="segModels" class="on">模型管理</button>
       <button id="segCats">分类整理</button>
       <button id="segPresets">画风预设<i class="n" id="nPresets"></i></button>
       <button id="tpreset" title="内置组合与自定义预设，点一条整套加进已选">预设库</button>
@@ -3212,7 +3385,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   <div id="rwait" class="mwait"><div>LoRA 轮盘正在启动…</div><div id="rmsg" class="mdim"></div><button id="rretry" class="primary" style="display:none">再试一次</button></div>
 </main>
 
-<main id="lpage">
+<main id="lpage" class="hidden">
   <div class="left">
     <div class="lbar">
       <div class="seg" id="bmSeg">
@@ -3247,6 +3420,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   </div>
 </main>
 
+<main id="modelPage" class="hidden"></main>
 <main id="kpage" class="hidden">
   <div class="left">
     <div class="cats" id="kcats"></div>
@@ -3782,6 +3956,7 @@ function renderCats(){
   const box = $('cats');
   if (!box) return;
   if (!BM) {
+    if(MODE==='models')$('selOnly').textContent='仅看已挂载 '+CHAIN.length;
     box.hidden = true;
     box.style.display = 'none';
     box.innerHTML = '';
@@ -3849,7 +4024,8 @@ function renderCats(){
   dSel.textContent = '已选 ' + nSel;
   dSel.title = '只看当前底模下已经勾进挂载链的 lora';
   dSel.onclick = () => { catOn = (catOn === '__sel' ? null : '__sel'); renderCats(); renderGrid(); };
-  box.appendChild(dSel);
+  if(MODE==='models')$('selOnly').textContent='仅看已挂载 '+nSel;
+  else box.appendChild(dSel);
   for (const [c, n] of cats) {
     const isFallback = /^未分类(?:·(?:moss|krea2|anima))?$/i.test(c);
     mk(c, n, c, !isFallback);
@@ -3928,6 +4104,8 @@ function filtered(){
 }
 
 function renderGrid(){
+  if(MODE==='models')modelUI.syncFilters();
+  if(MODE!=='lora')return;
   const list = filtered();
   const g = $('grid');
   if (g) g.className = "grid " + (VIEWG === "gal" ? "gal" : "compact");
@@ -4037,6 +4215,8 @@ function renderChain(){
   const box = $('rlist');
   box.innerHTML = '';
   $('rcnt').textContent = CHAIN.length + ' 条';
+  if(MODE==='models')modelUI.syncChain();
+  if(!CHAIN.length){ renderCats(); psRenderQuick(); }
   if (!CHAIN.length){
     box.innerHTML = '<div class="empty">还没勾。<br>左边点卡片就加到这儿，<br>加进来的能拖着换顺序。</div>';
     return;
@@ -4073,6 +4253,8 @@ function renderChain(){
     sl.oninput = () => {
       c.weight = Number(sl.value);
       d.querySelector('.wv').textContent = c.weight.toFixed(2);
+      psRenderQuick();
+      if(MODE==='models')modelUI.paintMounted();
     };
     sl.onclick = e => e.stopPropagation();
     // 权重滑块在整条可拖的行里面，一按就变成拖整条（像拖图片那样）。
@@ -4090,7 +4272,7 @@ function renderChain(){
       e.preventDefault(); d.classList.remove('over');
       const from = Number(e.dataTransfer.getData('text/plain'));
       const to = i;
-      if (Number.isNaN(from) || from === to) return;
+      if (!Number.isInteger(from) || from<0 || from>=CHAIN.length || from === to) return;
       const [mv] = CHAIN.splice(from, 1);
       CHAIN.splice(to, 0, mv);
       renderChain();
@@ -4329,7 +4511,7 @@ async function psApplyPreset(p){
 }
 
 async function psOverwritePreset(p){
-  if (!CHAIN.length) return toast('当前挂载链是空的，先在「挂载选图」勾几条 LoRA', true);
+  if (!CHAIN.length) return toast('当前挂载链是空的，先在「模型管理」勾几条 LoRA', true);
   const ok = typeof libConfirm === 'function'
     ? await libConfirm(`用当前挂载链（${CHAIN.length} 条 LoRA）覆盖更新预设「${p.name}」？\n已保存的预览图会保留。`, '覆盖更新', false)
     : true;
@@ -4394,7 +4576,7 @@ function psOpenSaveModal(editPreset){
   const m = $('psSaveModal');
   if (!m) return;
   if (!PS_MODAL_EDIT && !CHAIN.length) {
-    toast('一条 LoRA 都没勾，先在「挂载选图」选好挂载链再存成预设', true);
+    toast('一条 LoRA 都没勾，先在「模型管理」选好挂载链再存成预设', true);
     return;
   }
   const matched = PS_MODAL_EDIT ? null : psMatchedPreset();
@@ -4621,14 +4803,14 @@ function psRenderOverview(root, kw){
               <div class="ps-sort-tip">💡 也可以直接拖拽卡片调整位置</div>
             </div>
           </div>
-          <button class="ps-btn" id="psNewBtn" title="把当前挂载选图页勾选的 LoRA 存为新预设">＋ 存当前挂载为预设</button>
+          <button class="ps-btn" id="psNewBtn" title="把当前模型管理页勾选的 LoRA 存为新预设">＋ 存当前挂载为预设</button>
           <button class="ps-btn primary" id="psOpenRoot" title="用资源管理器打开预览图目录">📂 打开预览图文件夹</button>
         </div>
       </div>
       ${!list.length ? `
         <div class="ps-empty-drop" id="psOverviewEmpty">
           <div style="font-size:15px;font-weight:600;color:#E2E8F0;margin-bottom:6px">${PS.length ? '没有搜到匹配的预设' : '还没有画风预设'}</div>
-          <div style="font-size:12.5px">${PS.length ? '换个关键词试试' : '先去「挂载选图」勾选几条 LoRA，再点击右上角「＋ 存当前挂载为预设」'}</div>
+          <div style="font-size:12.5px">${PS.length ? '换个关键词试试' : '先去「模型管理」勾选几条 LoRA，再点击右上角「＋ 存当前挂载为预设」'}</div>
         </div>
       ` : `
         <div class="ps-grid" id="psGrid">
@@ -5417,10 +5599,10 @@ async function kPost(url, payload) {
   }
   if (!j.ok) {
     toast(j.error || '没成', true);
-    await load();
+    await load(true); if(MODE==='models')await modelUI.changed();
     return null;
   }
-  await load();
+  await load(true); if(MODE==='models')await modelUI.changed();
   return j;
 }
 
@@ -5474,7 +5656,7 @@ function pickThumbLocal(it){
       it.thumb_v = Date.now();
       renderGrid();
       kRender();
-      toast('预览图换好了');
+      modelUI.changed(); toast('预览图换好了');
     } catch (e) {
       toast('没换成：' + (e.message || e), true);
     }
@@ -5596,7 +5778,7 @@ async function pickThumb(it){
           renderGrid();
           kRender();
           close();
-          toast('已从图库换好预览图');
+          modelUI.changed(); toast('已从图库换好预览图');
         } catch (e) {
           cntEl.textContent = '设置失败：' + (e.message || e);
           toast('没换成：' + (e.message || e), true);
@@ -5627,13 +5809,15 @@ async function pickThumb(it){
   }
 }
 
-async function load(){
+async function load(keepChain=false){
   const j = await (await fetch('/api/items')).json();
   ITEMS = Array.isArray(j) ? j : (j.items || []);
   ACCEL = Array.isArray(j) ? [] : (j.accel || []);
+  if(!keepChain){
   const sel = await (await fetch('/api/selected')).json();
   CHAIN = Array.isArray(sel.chain) ? sel.chain.slice() : [];
   if (window.__SERAPH_REMOTE_RESTRICTED__) { const raw = seraphLoadDraft('seraph:remoteChainDraft'); if (raw) { try { const dr = JSON.parse(raw); if (Array.isArray(dr)) CHAIN = dr; } catch (e) {} } }
+  }
   try {
     const cj = await (await fetch('/api/cats')).json();
     KC = Array.isArray(cj.cats) ? cj.cats : [];
@@ -5644,6 +5828,7 @@ async function load(){
 }
 
 $('q').oninput = e => {
+  if(MODE==='models')return modelUI.search();
   const v = e.target.value;
   if (MODE === 'prompt') { Pq = v; pRender(); return; }
   if (MODE === 'tag') {
@@ -5680,13 +5865,14 @@ $('reload').onclick = () => load().then(() => toast('重读完了'));
 
 // 顶栏刷新：不整页重载，停在原页签、原筛选，把数据重读一遍
 $('refresh').onclick = async () => {
+  if(MODE==='models')return modelUI.open();
   const b = $('refresh'), old = b.textContent;
   if (b.disabled) return;
   b.disabled = true; b.textContent = '刷着…';
   const guard = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('等太久')), ms))]);
   try {
     await guard((async () => {
-      await load();
+      await load(true);
       if (MODE === 'prompt') await pLoad();
       else if (MODE === 'tag') await tGo();
       else if (MODE === 'cost') await cGo();
@@ -5742,7 +5928,7 @@ $('pcq').onkeydown = e => { if (e.key === 'Escape') { e.target.value = ''; PCQ.q
 $('clear').onclick = () => { CHAIN = []; renderGrid(); renderChain(); };
 
 // ============ 提示词库那一页 ============
-let MODE = 'lora';
+let MODE = '';
 let PL = [], PC = [], PCat = null, Pq = '', PSEL = null;
 let PVAL_TEXT = '';
 
@@ -6003,7 +6189,531 @@ if ($('pauto')) $('pauto').onclick = async () => {
 };
 
 
-const PAGES = ['lora', 'cat', 'preset', 'char', 'prompt', 'tag', 'cost', 'pose', 'scene', 'comp', 'gen', 'manga', 'craft', 'lib', 'roul'];
+const modelUI=(()=>{
+  const host=$('modelPage'),E=esc;
+  const el=id=>document.getElementById('mm-'+id);
+  const btn=(a,label,cls='',title='')=>`<button type="button" data-do="${a}" class="${cls}" title="${E(title||label)}">${E(label)}</button>`;
+  const option=(val,label,active)=>`<option value="${E(val)}" ${val===active?'selected':''}>${E(label)}</option>`;
+  const select=(k,list,value,title)=>`<select id="mm-${k}" aria-label="${title}" title="${title}">${list.map(x=>Array.isArray(x)?option(x[0],x[1],value):option(x,x,value)).join('')}</select>`;
+  const field=(k,label,v='',area=false)=>`<label class="mm-field">${label}${area?`<textarea id="mm-${k}" rows="4">${E(v)}</textarea>`:`<input id="mm-${k}" value="${E(v)}">`}</label>`;
+  const chk=(k,label,on)=>`<label><input type="checkbox" id="mm-${k}" ${on?'checked':''}> ${label}</label>`;
+  const size=n=>n>1073741824?(n/1073741824).toFixed(2)+' GB':(n/1048576).toFixed(1)+' MB';
+  const defaults={view:'masonry',width:246,sort:'file',desc:false,limit:60,hidden:[],rules:'人物=character,角色\n画风=style,风格',pin:true,showFile:true,showMeta:true,radius:16,accent:'#4478fb'};
+  let prefs={...defaults},rows=[],visible=[],focus='',detail=null,anchor='',page=1,checked=new Set(),filters={},info={},timer,loaded=false,running=false,activeJob='',generation=0,detailSeq=0;
+  const menus={
+    renameMenu:[['rename','自定义改名'],['cname','文件名 → C 站名称'],['localize','文件名 → 中文'],['settings','改名设置']],
+    organizeMenu:[['organize','按规则整理'],['move','批量移动到文件夹'],['undo','恢复上次整理或改名']],
+    inspectMenu:[['verify','校验完整性'],['dedup','磁盘查重'],['cleanup','清理冗余文件']],
+    infoMenu:[['sync','从 C 站同步'],['identify','识别模型信息'],['translate','翻译简介'],['json','生成 SD 可读 JSON'],['cover','下载封面图'],['images','下载示例图']],
+    more:[['folders','文件夹显隐'],['logs','打开日志文件夹'],['settings','管理设置'],['trash','移到回收目录'],['removed','找回移除的模型']]
+  };
+  const labels=Object.fromEntries(Object.values(menus).flat().concat([['check','检查更新'],['download','更新选中'],['zhName','翻译文件名']]));
+  const name=r=>r.name||r.file.replace(/\.[^.]+$/,'');
+  const find=id=>rows.find(x=>x.id===id);
+  const icons={
+    scan:'M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4M3 12h18',
+    check:'M20 11a8 8 0 1 0-2 6M20 5v6h-6M9 12l2 2 4-5',
+    download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+    pin:'M14 3l7 7-4 1-4 4-1 4-7-7 4-1 4-4zM8 16l-5 5',
+    style:'M3 7h5m4 0h9M3 17h10m4 0h4M8 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+    list:'M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11',
+    masonry:'M3 3h7v11H3zM14 3h7v5h-7zM3 18h7v3H3zM14 12h7v9h-7z',
+    grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'
+  };
+  const tool=(a,label,cls='')=>`<button type="button" data-do="${a}" class="${cls}" title="${label}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[a]}"/></svg>${label}</button>`;
+  const thumb=(r,large=false)=>r.thumb?`<img alt="" loading="lazy" decoding="async" src="/api/plug/astrbot_plugin_lora_menu/img/thumb/${encodeURIComponent(r.id)}?v=${Number(r.v)||0}">`:'<span class="mm-none">暂无封面</span>';
+  host.innerHTML=`<div class="mm-left">
+    <div id="mm-scroll"><div id="mm-bar">
+      <div class="mm-tools">
+        <div class="mm-group mm-sync" role="group" aria-label="扫描和更新">${tool('scan','扫描模型','mm-primary')+tool('check','检查更新')+tool('download','更新选中')}</div>
+        <div class="mm-group mm-operations" role="group" aria-label="模型操作">${btn('renameMenu','改名')+btn('organizeMenu','整理')+btn('inspectMenu','检查')+btn('infoMenu','信息处理')+btn('more','更多')}</div>
+        <div class="mm-group mm-settings" role="group" aria-label="界面设置">${tool('pin','固定菜单')+tool('style','卡片外观')}</div>
+      </div>
+      <div id="mm-filters" class="mm-strip"></div>
+      <div id="mm-family" class="lbar"></div>
+      <div class="mm-count">
+        <div class="mm-group mm-summary"><strong id="mm-total"></strong><span id="mm-count"></span></div>
+        <div class="mm-group mm-selection" role="group" aria-label="批量选择">${btn('all','全选')+btn('invert','反选')+btn('none','清除勾选')+btn('mount','加入挂载链','mm-primary')}</div>
+        <div class="mm-group mm-views" role="group" aria-label="显示方式">${tool('list','列表')+tool('masonry','瀑布流')+tool('grid','方格')}</div>
+      </div>
+      <div id="mm-progress" hidden><span></span>${btn('stop','停止')}</div>
+    </div>
+    <div id="mm-results"></div></div>
+    <div id="mm-footer" class="mm-strip"></div>
+  </div><div id="mm-side">
+    <div id="mm-tabs" role="group" aria-label="右栏切换">
+      <button type="button" id="mm-infoTab" aria-controls="mm-detail" aria-pressed="true">模型信息</button>
+      <button type="button" id="mm-chainTab" aria-controls="mm-chain" aria-pressed="false">挂载链 <span id="mm-badge">0</span></button>
+      <button type="button" id="mm-fold" aria-label="收起侧栏">×</button>
+    </div>
+    <section id="mm-detail"></section>
+  </div>
+  <div id="mm-menu" hidden></div><dialog id="mm-dialog"></dialog>`;
+  // Move the original controls intact, retaining the same chain, drag handlers and preset actions.
+  const legacy=$('lpage'),chainBox=legacy.querySelector('.right'),oldBar=legacy.querySelector('.lbar');
+  const quick=$('bmSeg'),cats=$('cats'),only=$('selOnly');
+  chainBox.id='mm-chain';
+  const chainTools=document.createElement('div');
+  chainTools.className='mm-hint';
+  chainTools.innerHTML='<span>点卡片挂载或移除，拖动调整顺序</span>'+btn('clearChain','清空挂载');
+  chainBox.querySelector('.psquick').after(chainTools);
+  let chainMode=false,lastFamily='',lastCategory=null,lastOnly=false;
+  const narrow=()=>matchMedia('(max-width:800px)').matches;
+  function switchSide(chain,expand=true){
+    chainMode=chain;
+    host.classList.toggle('mm-mounting',chain);
+    el('side').classList.toggle('mm-expanded',expand);
+    el('infoTab').setAttribute('aria-pressed',String(!chain));
+    el('chainTab').setAttribute('aria-pressed',String(chain));
+    el('detail').hidden=chain;
+    chainBox.hidden=!chain;
+    if(!chain)showDetail();
+  }
+  el('infoTab').onclick=()=>switchSide(false);
+  el('chainTab').onclick=()=>switchSide(true);
+  el('fold').onclick=()=>el('side').classList.remove('mm-expanded');
+  function attach(){
+    if(chainBox.parentNode===el('side'))return;
+    el('family').append(quick,cats,only);
+    only.textContent='仅看已挂载';
+    el('side').append(chainBox);
+    chainTools.hidden=false;
+    switchSide(chainMode,false);
+  }
+  function restoreLegacy(){
+    oldBar.prepend(quick,only);oldBar.after(cats);
+    only.textContent='仅看已选';
+    legacy.append(chainBox);chainBox.hidden=false;chainTools.hidden=true;
+  }
+  function syncFilters(){
+    if(BM===lastFamily&&catOn===lastCategory&&SELONLY===lastOnly)return;
+    if(BM!==lastFamily||catOn!==lastCategory){
+      filters.cat='';filters.base='';
+      if(el('base'))el('base').value='';
+      if(el('cat'))el('cat').value='';
+    }
+    lastFamily=BM;lastCategory=catOn;lastOnly=SELONLY;
+    if(loaded)render(true);
+  }
+  function paintMounted(){
+    el('badge').textContent=CHAIN.length;
+    for(const card of el('results').querySelectorAll('article[data-id]')){
+      const row=find(card.dataset.id);
+      const i=row?chainIdxOf(row.loader):-1;
+      const badge=card.querySelector('.mm-weight');
+      card.classList.toggle('mm-mounted',i>=0);
+      badge.hidden=i<0;
+      badge.textContent=i<0?'':'#'+(i+1)+' · '+Number(CHAIN[i].weight).toFixed(2);
+    }
+  }
+  function syncChain(){
+    if(!loaded)return;
+    if(SELONLY)render();
+    else paintMounted();
+    if(detail){
+      const toggleBtn=el('detail').querySelector('[data-do="toggle"]');
+      if(toggleBtn)toggleBtn.textContent=chainHas(detail.loader)?'取消挂载':'加入挂载';
+    }
+  }
+  async function api(op,data={}){
+    const res=await fetch('/api/models/manage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op,...data})});
+    let j;try{j=await res.json();}catch{throw Error('模型管理服务未加载，请重启插件后端');}
+    if(!j?.ok)throw Error(j?.error||'模型管理请求失败');
+    return j;
+  }
+  const fail=e=>toast(e.message||String(e),true);
+  function savePrefs(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>api('prefs',{prefs}).catch(fail),350);
+  }
+  function dialog(title,html,yes='确定'){
+    const d=el('dialog');
+    d.innerHTML=`<form method="dialog"><div class="mm-dialog-title">${E(title)}<span class="mm-space"></span><button type="button" id="mm-close" aria-label="关闭">×</button></div>
+      <div class="mm-content">${html}</div><div class="mm-actions"><button type="button" id="mm-no">${yes?'取消':'关闭'}</button>${yes?`<button class="mm-primary" type="submit" value="ok">${E(yes)}</button>`:''}</div></form>`;
+    d.returnValue='';d.showModal();el('no').onclick=el('close').onclick=()=>d.close('cancel');
+    return new Promise(resolve=>d.onclose=()=>resolve(d.returnValue==='ok'));
+  }
+  function menu(b,items,coord){
+    const box=el('menu');
+    box.innerHTML=items.map(([a,t])=>btn(a,t)).join('');
+    box.hidden=false;
+    const rect=b.getBoundingClientRect(),bounds=host.getBoundingClientRect();
+    box.style.left=Math.max(4,Math.min((coord?.clientX??rect.left)-bounds.left,bounds.width-box.offsetWidth-6))+'px';
+    box.style.top=Math.max(4,Math.min((coord?.clientY??rect.bottom)-bounds.top+5,bounds.height-box.offsetHeight-6))+'px';
+  }
+  document.addEventListener('pointerdown',e=>{if(!el('menu').contains(e.target))el('menu').hidden=true;},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')el('menu').hidden=true;});
+  function filtersBar(){
+    const dims={base:'底模',type:'类型',author:'作者',cat:'分类',folder:'文件夹',status:'状态'};
+    el('filters').innerHTML=Object.entries(dims).map(([k,label])=>{
+      const opts=[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'));
+      if(!opts.includes(filters[k]))filters[k]='';
+      return select(k,[['','全部'+label],...opts],filters[k],label);
+    }).join('')+btn('favorites','★ 收藏',filters.favorite?'mm-on':'')+btn('reset','重置');
+  }
+  function updateCount(){
+    el('count').textContent='已勾选 '+checked.size;
+    el('total').textContent=visible.length+' / '+rows.length+' 个模型';
+    for(const card of el('results').querySelectorAll('[data-id]')){
+      card.classList.toggle('mm-focus',card.dataset.id===focus);
+      const on=checked.has(card.dataset.id);
+      card.classList.toggle('mm-checked',on);
+      card.querySelector('input').checked=on;
+    }
+  }
+  function cardStyle(r){
+    const styles=prefs.styles||{},parts=r.folder.split(/[\\/]/);
+    let style=styles['base:'+r.base];
+    for(let i=1;i<=parts.length;i++)style=styles['folder:'+parts.slice(0,i).join('\\')]||style;
+    if(!style||!/^#[a-f0-9]{6}$/i.test(style.color))return '';
+    return `style="--mm-glow:${style.color};--mm-edge:${style.frame==='double'?'double':style.frame==='dashed'?'dashed':'solid'}" data-frame="1"`;
+  }
+  function render(reset=false){
+    if(reset){page=1;el('scroll').scrollTop=0;}
+    const query=$('q').value.trim().toLowerCase().split(/\s+/);
+    visible=rows.filter(r=>(!BM||(!r.accel&&bmOf(r)===BM))
+      &&(!catOn||r.cat===catOn)
+      &&(!SELONLY||chainHas(r.loader))
+      &&!prefs.hidden.includes(r.folder)&&Object.entries(filters).every(([k,v])=>!v||r[k]===v)
+      &&query.every(q=>[r.name,r.loader,r.cat,r.base,r.tags,r.triggers,r.author,r.version,r.desc,r.description].join(' ').toLowerCase().includes(q)));
+    const found=new Set(visible.map(r=>r.id));
+    checked=new Set([...checked].filter(x=>found.has(x)));
+    if(!found.has(focus)){focus='';detail=null;showDetail();}
+    visible.sort((a,b)=>Number(b.favorite)-Number(a.favorite)||(prefs.desc?-1:1)*(typeof a[prefs.sort]==='number'?a[prefs.sort]-b[prefs.sort]:
+      String(a[prefs.sort]||'').localeCompare(String(b[prefs.sort]||''),'zh',{numeric:true})));
+    const limit=Number(prefs.limit)||Math.max(visible.length,1),pages=Math.max(1,Math.ceil(visible.length/limit));
+    page=Math.max(1,Math.min(page,pages));
+    const part=visible.slice((page-1)*limit,page*limit);
+    const list=el('results');
+    list.className='mm-'+prefs.view+(prefs.hover&&prefs.view!=='list'?' mm-overlay':'');
+    host.style.setProperty('--mm-size',prefs.width+'px');
+    host.style.setProperty('--mm-radius',prefs.radius+'px');
+    host.style.setProperty('--mm-accent',prefs.accent);
+    el('bar').classList.toggle('mm-pin',prefs.pin);
+    for(const a of ['list','grid','masonry','pin'])host.querySelector('[data-do="'+a+'"]').classList.toggle('mm-on',a==='pin'?prefs.pin:prefs.view===a);
+    list.innerHTML=part.map(r=>`<article data-id="${E(r.id)}" ${cardStyle(r)} tabindex="0" title="${E(r.loader)}">
+      <div class="mm-cover">${thumb(r)}</div><div class="mm-meta">
+      <strong><span class="mm-weight" hidden></span>${E(name(r))}</strong>
+      ${prefs.showFile?`<small>${E(r.file)}</small>`:''}
+      ${prefs.showMeta?`<small>${E([r.base,r.author||r.cat,r.version,size(r.size)].filter(Boolean).join(' · '))}</small>`:''}
+      ${r.missing||r.status==='有更新'||r.verification?.startsWith('异常')?`<b>${E(r.missing?'文件缺失':r.status==='有更新'?'有更新 · '+r.latest:r.verification)}</b>`:''}
+      </div><input aria-label="勾选 ${E(name(r))}" type="checkbox">${btn('star',r.favorite?'★':'☆','mm-star','收藏置顶')}</article>`).join('')||'<div class="mm-empty">没有匹配的模型，试试重置筛选或扫描模型。</div>';
+    const sorts=[['file','文件名'],['size','大小'],['name','C 站名称'],['author','作者'],['version','版本'],['date','创建时间'],['type','类型'],['base','底模'],['cat','分类']];
+    el('footer').innerHTML=select('sort',sorts,prefs.sort,'排序')+btn('order',prefs.desc?'↓ 降序':'↑ 升序')+
+      `<span class="mm-space"></span>${btn('prev','‹','','上一页')} ${page} / ${pages} ${btn('next','›','','下一页')}${select('limit',[['0','不分页'],...[12,24,36,60,96,120,180,240].map(n=>[String(n),n+' / 页'])],String(prefs.limit),'分页')}`;
+    updateCount();paintMounted();
+  }
+  function showDetail(){
+    const box=el('detail'),r=detail;
+    if(!r||!focus){box.innerHTML='<div class="mm-empty"><strong>点击卡片查看详情</strong><p>勾选左上角可批量管理<br>切换到挂载链可直接点选模型</p></div>';return;}
+    const line=(t,v)=>v?`<dt>${E(t)}</dt><dd>${E(v)}</dd>`:'';
+    box.innerHTML=`<div class="mm-strip"><strong>模型详情</strong><span class="mm-space"></span>${btn('favorite',r.favorite?'★ 已收藏':'☆ 收藏')+btn('close','×','','关闭详情')}</div>
+      <div class="mm-hero" data-do="preview">${thumb(r)}</div>
+      <h3>${E(name(r))}</h3>
+      <div class="mm-strip">${(r.accel||r.missing?'':btn('toggle',chainHas(r.loader)?'取消挂载':'加入挂载','mm-primary'))+btn('edit','编辑信息')+btn('upload','设置封面')}</div>
+      <dl>${line('文件',r.loader)+line('大小',size(r.size))+line('底模',r.base)+line('分类',r.cat)+line('类型',r.type)+line('作者',r.author)+line('版本',r.version)+line('更新',r.missing?'文件缺失':r.status+(r.latest?' · '+r.latest:''))+line('校验',r.verification)+line('SHA256',r.sha)+line('标签',r.tags)}</dl>
+      <h4>触发词</h4><div class="mm-words">${r.triggers?r.triggers.split('\n').map((w,i)=>btn('word'+i,w,'','复制这一组触发词')).join('')+btn('words','复制全部'):'暂无触发词'}</div>
+      <h4>简介</h4><p>${E(r.description||r.desc||'暂无简介')}</p>
+      ${r.translated?`<h4>中文翻译</h4><p>${E(r.translated)}</p>`:''}
+      <div class="mm-strip">${btn('copyDesc','复制简介')+(r.author?btn('authorLink','复制作者链接'):'')+(r.nsfw?'<b>NSFW</b>':'')}</div>
+      <div class="mm-strip">${btn('folder','打开目录')+btn('site','C 站页面')+btn('copy','复制文件名')+btn('ignore',r.ignore?'恢复更新提醒':'忽略更新')}</div>
+      <h4>模型操作</h4><div class="mm-strip">${['identify','sync','translate','json','images','rename','cname','localize','move','verify'].map(a=>btn('one-'+a,labels[a])).join('')}</div>
+      ${r.images?.length?`<h4>示例图 · ${r.images.length}</h4><div class="mm-strip">${btn('gallery','查看示例图')+btn('one-cover','下载封面图')}</div>`:''}`;
+  }
+  async function inspect(id){
+    const seq=++detailSeq;
+    focus=id;detail=find(id);updateCount();showDetail();el('detail').scrollTop=0;
+    const j=await api('detail',{id});
+    if(seq===detailSeq&&focus===id){detail=j.row;showDetail();}
+  }
+  async function refresh(sync=false,changes=[]){
+    const seq=++generation;
+    const j=await api('list');
+    if(seq!==generation)return;
+    if(!loaded){prefs={...defaults,...j.prefs};loaded=true;}
+    info=j;rows=j.rows;
+    if(sync){
+      const current=await (await fetch('/api/items')).json();
+      for(const c of CHAIN){
+        const old=findLora(c.loader);
+        const move=changes.find(x=>x.id===old?.id||x.from===c.loader);
+        if(move)c.loader=move.to;
+      }
+      ITEMS=current.items;ACCEL=current.accel;
+      await psLoad();renderCats();renderGrid();renderChain();renderAccel();kRender();
+    }
+    if(MODE==='models'){
+      filtersBar();render();
+      if(focus)await inspect(focus);
+      if(info.job&&!running)track(info.job).catch(fail);
+    }
+  }
+
+  async function preview(action,ids,params={}){
+    if(action==='rename'){
+      if(!await dialog('自定义改名',field('pattern','文件名（无需扩展名）',ids.length===1?find(ids[0]).file.replace(/\.[^.]+$/,''):'{n}-{name}')+'<p>可用 {name} 原名、{n} 序号、{version} 版本、{author} 作者和 {base} 底模。</p>','预览'))return;
+      params.pattern=el('pattern').value;
+    }
+    if(action==='move'){
+      if(!await dialog('移动到文件夹',field('folderName','相对于各自模型根目录的文件夹','整理')+'<p>可填多级目录，填 . 移回根目录。只在同一模型根目录内移动。</p>','预览'))return;
+      params.folder=el('folderName').value;
+    }
+    if(action==='organize'){
+      if(!await dialog('整理模型',select('rule',[['cat','按插件分类'],['base','按底模'],['tags','按类型 / 底模 / C 站标签'],['keywords','按关键词规则']],prefs.rule||'cat','整理规则')+field('rules','关键词规则，每行写 文件夹=词1,词2',prefs.rules,true)+'<p>仅移动匹配项。文件会留在各自的模型根目录。</p>','预览'))return;
+      params.rule=prefs.rule=el('rule').value;params.rules=prefs.rules=el('rules').value;savePrefs();
+    }
+    const p=await api('preview',{action,ids,includeVersion:prefs.includeVersion,...params});
+    if(!await dialog(labels[action]+' · 操作预览',`<p>共 ${p.rows.length} 项，涉及 ${p.count} 个文件或目录。${action==='cleanup'?'仅将内容完全相同的多余附属文件移至 _trash/redundant。':'同名附属文件将随模型移动，挂载链与预设引用同时更新。'}</p>`+
+      p.rows.map(x=>`<div class="mm-change">${E(x.from)}<br><b>→ ${E(x.to)}</b></div>`).join(''),'确认执行'))return;
+    const result=await api('apply',{id:p.id});
+    await refresh(true,result.rows);toast('已处理 '+result.rows.length+' 项');
+  }
+  async function track(job){
+    if(running)return;
+    running=true;activeJob=job.id;
+    const box=el('progress');box.hidden=false;
+    try{
+      while(job?.busy&&job.id===activeJob){
+        box.querySelector('span').textContent=labels[job.action]+' · '+job.results.length+' / '+job.total+'  '+(find(job.current)?.file||'')+(job.bytes?' · '+size(job.bytes):'');
+        await new Promise(r=>setTimeout(r,650));job=(await api('status')).job;
+      }
+      if(!job||job.id!==activeJob)throw Error('后台任务已变化，请刷新');
+      await refresh(true);
+      if(job.error)throw Error(job.error);
+      const failed=job.results.filter(x=>x.error).length;
+      if(MODE!=='models')return toast(labels[job.action]+'已结束，失败 '+failed+' 项');
+      if(job.action==='zhName'&&!failed&&!job.cancelled)return preview('localize',job.results.map(x=>x.id));
+      const results=job.results.map(x=>`<div class="mm-change"><strong>${E(find(x.id)?.file||x.id)}</strong><br>${E(x.error||x.text)}</div>`).join('');
+      if(!el('dialog').open)await dialog(labels[job.action]+(job.cancelled?'已停止':'完成')+' · 成功 '+(job.results.length-failed)+'，失败 '+failed,results,'');
+    }finally{box.hidden=true;running=false;activeJob='';}
+  }
+  async function batch(action,ids){
+    if(!ids.length&&action!=='undo')throw Error('请先勾选模型');
+    if(['move','rename','cname','organize','undo','cleanup'].includes(action))return preview(action,ids);
+    if(action==='localize')action='zhName';
+    if(action==='download'){
+      ids=ids.filter(id=>find(id)?.status==='有更新');
+      if(!ids.length)throw Error('所选模型没有同底模更新，请先检查更新');
+    }
+    if(action==='trash'){
+      if(ids.some(id=>chainHas(find(id).loader)))throw Error('请先从当前挂载链中移除该模型');
+      if(!await dialog('移到回收目录',`<p>将移除 ${ids.length} 项，并把权重文件移入同目录的 _trash。正在使用的挂载和预设请先调整。</p>`+ids.map(id=>`<p>${E(find(id).loader)}</p>`).join(''),'确认移除'))return;
+      const j=await api('trash',{ids});
+      checked.clear();focus='';await refresh(true);rmLoad();toast(j.message);return;
+    }
+    if(['translate','zhName'].includes(action)&&!info.canTranslate)return settings();
+    const notes={check:'按文件 SHA256 查询 Civitai，仅提示相同底模的新版本。',sync:'向 Civitai 查询文件 SHA256，同步同名 .civitai.info，原文件将备份。保留手动编辑的信息。',identify:'使用文件 SHA256 查询 Civitai，补齐缺少的模型信息。',download:'下载新版 safetensors 并校验，保留旧版和当前挂载。',json:'写入同名 SD JSON。原文件会备份到管理日志目录。',cover:'下载第一张示例图作为封面，备份已有同名预览图。',images:'将 C 站示例图保存至同名 .images 目录，跳过已有图片。',translate:'将简介发送给百度翻译，译文保存在模型管理页。',zhName:'将文件名发送给百度翻译，完成后预览改名结果。',verify:'逐个读取完整文件计算 SHA256，检查 safetensors 数据范围。缺少参考哈希时只报告结构结果。'};
+    if(!await dialog(labels[action]+' · '+ids.length+' 项','<p>'+notes[action]+'</p>','开始'))return;
+    await track((await api('run',{action,ids})).job);
+  }
+  async function settings(){
+    const roots=Object.entries(info.roots).map(([a,b])=>`<p>${E(a||'LoRA')} → ${E(b)}</p>`).join('');
+    if(!await dialog('模型管理设置',chk('versionToggle','改名时附加版本号',prefs.includeVersion)+
+      '<h4>扫描目录</h4>'+roots+'<p>可从「库管理」挂载其他目录。重复映射的路径只扫描一次。</p>'+
+      '<h4>在线服务</h4><p>Civitai · '+(info.hasToken?'已配置密钥':'公开访问。受限下载需为插件服务设置 CIVITAI_API_KEY')+'</p>'+
+      '<p>百度翻译 · '+(info.canTranslate?'已配置':'未配置。请设置环境变量 BAIDU_TRANSLATE_APPID 和 BAIDU_TRANSLATE_KEY，重启服务后生效。')+'</p>','保存'))return;
+    prefs.includeVersion=el('versionToggle').checked;savePrefs();
+  }
+  async function appearance(){
+    const targets=['base','folder'].flatMap(k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort().map(v=>[k+':'+v,(k==='base'?'底模 · ':'文件夹 · ')+v]));
+    if(!await dialog('卡片外观',`<label>图片宽度（Alt + 滚轮）<input type="range" id="mm-width" min="120" max="500" step="10" value="${prefs.width}"></label>
+      <label>圆角 <input type="range" id="mm-radius" min="0" max="32" value="${prefs.radius}"></label>
+      <label>选中颜色 <input type="color" id="mm-accent" value="${E(prefs.accent)}"></label>
+      ${chk('fileToggle','显示文件名',prefs.showFile)+chk('metaToggle','显示作者、底模和大小',prefs.showMeta)+chk('hover','悬停显示卡片信息',prefs.hover)}
+      <h4>按底模或文件夹设置边框</h4>
+      <label>边框样式 ${select('frame',[['solid','实线'],['double','双线'],['dashed','虚线'],['reset','恢复默认']],'solid','边框样式')} <input id="mm-glow" type="color" value="#79acff"></label>
+      <div class="mm-assign">${targets.map(([k,t],i)=>chk('target'+i,E(t)+(prefs.styles?.[k]?' · 已设置':''),false)).join('')}</div>`,'应用'))return;
+    prefs.hover=el('hover').checked;prefs.styles||={};
+    targets.forEach(([k],i)=>{
+      if(!el('target'+i).checked)return;
+      if(el('frame').value==='reset')delete prefs.styles[k];
+      else prefs.styles[k]={frame:el('frame').value,color:el('glow').value};
+    });
+    Object.assign(prefs,{width:+el('width').value,radius:+el('radius').value,accent:el('accent').value,showFile:el('fileToggle').checked,showMeta:el('metaToggle').checked});
+    savePrefs();render();
+  }
+  async function copy(text){
+    if(!text)throw Error('暂无内容');
+    try{await navigator.clipboard.writeText(text);toast('已复制');}
+    catch{
+      const t=document.createElement('textarea');t.value=text;host.append(t);t.select();
+      const done=document.execCommand('copy');t.remove();
+      if(done)toast('已复制');
+      else await dialog('选中文本后复制',field('manual','内容',text,true),'');
+    }
+  }
+  async function edit(r){
+    const fields={name:'模型名',author:'作者',base:'底模',type:'类型',version:'版本',tags:'标签',triggers:'触发词（每行一组）',description:'简介'};
+    if(!await dialog('编辑模型信息',Object.entries(fields).map(([k,t])=>field('edit-'+k,t,r[k]||(k==='description'?r.desc:''),['triggers','description'].includes(k))).join('')+
+      chk('syncDesc','同时替换挂载卡片的简介',false),'保存'))return;
+    await api('edit',{id:r.id,fields:Object.fromEntries(Object.keys(fields).map(k=>[k,el('edit-'+k).value])),syncDesc:el('syncDesc').checked});
+    await refresh(true);
+  }
+  async function gallery(r,index=0){
+    const img=r.images[index];if(!img)return;
+    const p=dialog('示例图 '+(index+1)+' / '+r.images.length,`<div id="mm-photo">正在加载…</div>
+      <div class="mm-strip">${btn('backPic','上一张')+btn('nextPic','下一张')+btn('copyPic','复制提示词')}</div><p>${E(img.prompt)}</p><p>${E(img.negative)}</p>`,'设为封面');
+    const box=el('photo');
+    api('image',{id:r.id,index}).then(j=>box.innerHTML=`<img src="${E(j.src)}">`).catch(e=>box.textContent=e.message);
+    el('dialog').querySelector('[data-do=copyPic]').onclick=()=>copy(img.prompt).catch(fail);
+    for(const [act,step] of [['backPic',-1],['nextPic',1]])el('dialog').querySelector('[data-do='+act+']').onclick=()=>el('dialog').close(String(step));
+    if(await p)await track((await api('run',{action:'cover',ids:[r.id],index})).job);
+    else if(Number(el('dialog').returnValue))return gallery(r,(index+Number(el('dialog').returnValue)+r.images.length)%r.images.length);
+  }
+  async function execute(a,b){
+    const r=detail,id=focus,ids=[...checked];
+    if(menus[a])return menu(b,menus[a]);
+    if(a==='stop')return api('stop',{id:activeJob});
+    if(['list','masonry','grid','order','pin','prev','next'].includes(a)){
+      if(a==='order')prefs.desc=!prefs.desc;
+      else if(a==='pin')prefs.pin=!prefs.pin;
+      else if(a==='prev'||a==='next'){page+=a==='next'?1:-1;el('scroll').scrollTop=0;}
+      else prefs.view=a;
+      render();savePrefs();return;
+    }
+    if(a==='favorites'){filters.favorite=!filters.favorite;filtersBar();render(true);return;}
+    if(a==='reset'){
+      filters={};prefs.hidden=[];$('q').value='';
+      BM=lastFamily='';catOn=lastCategory=null;SELONLY=lastOnly=false;catAdding=false;
+      quick.querySelectorAll('button').forEach(b=>b.classList.toggle('on',!b.dataset.bm));
+      only.classList.remove('on');renderCats();filtersBar();render(true);savePrefs();return;
+    }
+    if(a==='folders'){
+      const dirs=[...new Set(rows.map(x=>x.folder))].sort();
+      if(await dialog('显示这些文件夹',dirs.map((d,i)=>chk('dir'+i,E(d),!prefs.hidden.includes(d))).join(''),'应用')){
+        prefs.hidden=dirs.filter((_,i)=>!el('dir'+i).checked);savePrefs();render(true);
+      }return;
+    }
+    if(a==='style')return appearance();
+    if(a==='settings')return settings();
+    if(a==='logs'||a==='folder')return api('open',{id,logs:a==='logs'});
+    if(a==='scan'){
+      if(!await dialog('扫描已挂载的模型库','<p>仅新增文件、补齐封面，保留已有分类、说明、预设和未找到的条目。</p>','扫描'))return;
+      const j=await api('scan');await refresh(true);return toast(j.message);
+    }
+    if(a==='removed'){
+      if(!info.trash.length)return dialog('管理回收目录','<p>暂无回收的模型。其他移除记录可在「库管理」查看。</p>','');
+      if(await dialog('找回移除的模型',select('restore',info.trash.map(x=>[x.id,x.loader]),'','回收目录'),'恢复')){
+        await api('restore',{id:el('restore').value});await refresh(true);rmLoad();toast('已恢复模型和原分类');
+      }return;
+    }
+    if(a==='dedup'){
+      if(a==='dedup')$('dirIn').value=info.roots[''];
+      admOpen(true);return;
+    }
+    if(['all','none','invert'].includes(a)){
+      checked=new Set(visible.filter(x=>a==='all'||a==='invert'&&!checked.has(x.id)).map(x=>x.id));updateCount();return;
+    }
+    if(a==='clearChain'){
+      if(CHAIN.length&&await dialog('清空挂载链','<p>将移除当前挂载的 '+CHAIN.length+' 个模型。点击保存后才会改动存档。</p>','清空挂载'))$('clear').click();
+      return;
+    }
+    if(a==='mount'||a==='toggle'){
+      const adding=(a==='toggle'?[r]:ids.map(find)).filter(x=>x&&!x.accel&&!x.missing);
+      if(!adding.length)throw Error('请选择可挂载的模型');
+      if(a==='toggle')toggle(r);
+      else{
+        let count=0;
+        for(const x of adding)if(!chainHas(x.loader)){CHAIN.push({loader:x.loader,weight:1});count++;}
+        renderChain();switchSide(true);toast('新增 '+count+' 条挂载');
+      }
+      showDetail();return;
+    }
+    if(a==='close'){focus='';detail=null;switchSide(false,false);updateCount();return;}
+    if(a==='favorite'||a==='ignore'){
+      await api('flag',{id,field:a,value:!r[a]});await refresh();return;
+    }
+    if(a==='copy')return copy(r.file);
+    if(a==='copyDesc')return copy(r.description||r.desc);
+    if(a==='authorLink')return copy('https://civitai.com/user/'+encodeURIComponent(r.author));
+    if(a==='copyName')return copy(r.name);
+    if(a==='words')return copy(r.triggers);
+    if(a.startsWith('word'))return copy(r.triggers.split('\n')[Number(a.slice(4))]);
+    if(a==='site'){
+      if(!r.modelId)throw Error('请先识别模型信息');
+      const url='https://civitai.com/models/'+r.modelId+(r.versionId?'?modelVersionId='+r.versionId:'');
+      if(!window.open(url,'_blank'))await copy(url);return;
+    }
+    if(a==='edit')return edit(r);
+    if(a==='upload'){
+      const i=findLora(r.loader);
+      if(!i)throw Error('请刷新列表');
+      await pickThumb(i);return;
+    }
+    if(a==='gallery')return gallery(r);
+    if(a==='preview'&&r.thumb){
+      const showing=dialog(name(r),'<div id="mm-photo">'+thumb(r)+'</div>','');
+      const box=el('photo');
+      api('image',{id,index:-1}).then(j=>box.innerHTML=`<img src="${E(j.src)}">`).catch(fail);
+      return showing;
+    }
+    if(a==='preview')return;
+    if(a.startsWith('one-'))return batch(a.slice(4),[id]);
+    return batch(a,a==='check'&&!ids.length?visible.map(x=>x.id):ids);
+  }
+  host.addEventListener('click',e=>{
+    if(el('dialog').contains(e.target))return;
+    const card=e.target.closest('article'),b=e.target.closest('[data-do]');
+    el('menu').hidden=true;
+    if(card){
+      const id=card.dataset.id;
+      if(b?.dataset.do==='star'){
+        api('flag',{id,field:'favorite',value:!find(id).favorite}).then(()=>refresh()).catch(fail);return;
+      }
+      if(e.target.matches('input')||e.ctrlKey||e.metaKey||e.shiftKey){
+        const a=visible.findIndex(x=>x.id===anchor),z=visible.findIndex(x=>x.id===id);
+        if(e.shiftKey&&a>=0)for(const x of visible.slice(Math.min(a,z),Math.max(a,z)+1))checked.add(x.id);
+        else if(checked.has(id))checked.delete(id);else checked.add(id);
+      }else if(chainMode){
+        const item=find(id);
+        if(item.accel||item.missing)return toast(item.accel?'加速器由工作流自动挂载':'模型文件缺失',true);
+        toggle(item);
+        if(!SELONLY||chainHas(item.loader))inspect(id).catch(fail);
+        if(narrow())el('side').classList.remove('mm-expanded');
+        return;
+      }else if(narrow())el('side').classList.add('mm-expanded');
+      anchor=id;inspect(id).catch(fail);return;
+    }
+    if(b&&!running||b?.dataset.do==='stop')execute(b.dataset.do,b).catch(fail);
+  });
+  host.addEventListener('contextmenu',e=>{
+    const card=e.target.closest('article');if(!card)return;
+    e.preventDefault();inspect(card.dataset.id).catch(fail);
+    menu(card,[['favorite','收藏 / 取消置顶'],['folder','打开所在文件夹'],['site','打开 C 站'],['copy','复制文件名'],['copyName','复制 C 站名称'],['edit','编辑模型信息'],
+      ...['rename','cname','localize','move','organize','identify','json'].map(k=>['one-'+k,labels[k]]),['ignore','切换更新提醒'],['one-trash','移到回收目录']],e);
+  });
+  host.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('article'))e.target.click();});
+  host.addEventListener('change',e=>{
+    const k=e.target.id.slice(3);
+    if(['sort','limit'].includes(k)){prefs[k]=e.target.value;savePrefs();render(true);}
+    else if(el('filters').contains(e.target)){
+      if(k==='cat'||k==='base'){
+        BM=lastFamily='';catOn=lastCategory=null;catAdding=false;
+        quick.querySelectorAll('button').forEach(b=>b.classList.toggle('on',!b.dataset.bm));
+        renderCats();
+      }
+      filters[k]=e.target.value;render(true);
+    }
+  });
+  el('scroll').addEventListener('wheel',e=>{
+    if(!e.altKey)return;
+    e.preventDefault();prefs.width=Math.max(120,Math.min(500,prefs.width-Math.sign(e.deltaY)*10));render();savePrefs();
+  },{passive:false});
+  new MutationObserver(()=>{if(MODE==='models'&&$('libAdmin').hidden)refresh(true).catch(fail);}).observe($('libAdmin'),{attributes:true,attributeFilter:['hidden']});
+  async function open(){
+    attach();
+    try{
+      await initialLibrary;
+      if(MODE!=='models')return;
+      if(window.__SERAPH_REMOTE_RESTRICTED__)return showPage('lora',true,true);
+      renderCats();renderChain();
+      await refresh();
+    }catch(e){el('results').textContent=e.message;fail(e);}
+  }
+  return {open,restoreLegacy,syncChain,paintMounted,syncFilters,search:()=>render(true),changed:()=>MODE==='models'?refresh().catch(fail):null};
+})();
+
+const PAGES = ['lora', 'cat', 'models', 'preset', 'char', 'prompt', 'tag', 'cost', 'pose', 'scene', 'comp', 'gen', 'manga', 'craft', 'lib', 'roul'];
 let PAGE_USER_PICKED = false;
 // 第五轮收尾：手机端草稿统一走这两个 helper；写失败必须返回 false + 提示，不能骗「保存成功」。
 function seraphSaveDraft(key, value) {
@@ -6023,6 +6733,7 @@ function saveActivePageState(which) {
 }
 
 function showPage(which, noHash, fromRestore){
+  if(which==='lora'||which==='models')which=window.__SERAPH_REMOTE_RESTRICTED__?'lora':'models';
   if (window.__SERAPH_STANDALONE__ && ['manga','craft','roul','scene','comp','char'].includes(which)) {
     try { toast('独立远程模式暂不支持该功能，请在电脑端 AstrBot 面板使用', true); } catch (e) {}
     return;
@@ -6040,16 +6751,17 @@ function showPage(which, noHash, fromRestore){
       catch { location.hash = want; }
     }
   }
-  const TOP = { lora:'tabLora', cat:'tabLora', preset:'tabLora', char:'tabData', prompt:'tabData', tag:'tabData', cost:'tabData', pose:'tabData', scene:'tabData', comp:'tabData', gen:'tabData', manga:'tabManga', craft:'tabCraft', lib:'tabLib', roul:'tabRoul' };
+  const TOP = { lora:'tabLora', cat:'tabLora', models:'tabLora', preset:'tabLora', char:'tabData', prompt:'tabData', tag:'tabData', cost:'tabData', pose:'tabData', scene:'tabData', comp:'tabData', gen:'tabData', manga:'tabManga', craft:'tabCraft', lib:'tabLib', roul:'tabRoul' };
   ['tabLora','tabData','tabManga','tabCraft','tabLib','tabRoul'].forEach(id => { const el = $(id); if (el) el.classList.toggle('on', TOP[which] === id); });
   // 第二行子导航：LoRA 出「挂载选图/分类整理/画风预设」，资料库出六个统一子库
   const isData = which === 'char' || which === 'prompt' || which === 'tag' || which === 'cost' || which === 'pose' || which === 'scene' || which === 'comp' || which === 'gen';
-  const isLora = which === 'lora' || which === 'cat' || which === 'preset';
+  const isLora = which === 'models' || which === 'lora' || which === 'cat' || which === 'preset';
   const sbEl = $('subbar'), sgL = $('segLora'), sgD = $('segData');
   if (sbEl) sbEl.hidden = !(isLora || isData);
   if (sgL) sgL.hidden = !isLora;
   if (sgD) sgD.hidden = !isData;
-  if ($('segMount')) $('segMount').classList.toggle('on', which === 'lora');
+  $('segModels').classList.toggle('on',which==='models'||which==='lora');
+  $('segModels').textContent=window.__SERAPH_REMOTE_RESTRICTED__?'挂载选图':'模型管理';
   if ($('segCats')) $('segCats').classList.toggle('on', which === 'cat');
   if ($('segPresets')) $('segPresets').classList.toggle('on', which === 'preset');
   if ($('libAdminBtn')) $('libAdminBtn').style.display = isLora ? '' : 'none';
@@ -6059,7 +6771,7 @@ function showPage(which, noHash, fromRestore){
     ['tabChar','tabCost','tabPose','tabScene','tabComp','tabTag'].forEach(id => { const el = $(id); if (el) el.classList.toggle('on', id === key); });
   }
   const wasLibInited = typeof LIB !== 'undefined' && LIB && LIB.inited;
-  [['lpage','lora'],['kpage','cat'],['pspage','preset'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['chpage','char'],['scpage','scene'],['cppage','comp'],['gpage','gen'],['mpage','manga'],['pcpage','craft'],['libpage','lib'],['rpage','roul']]
+  [['lpage','lora'],['kpage','cat'],['modelPage','models'],['pspage','preset'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['chpage','char'],['scpage','scene'],['cppage','comp'],['gpage','gen'],['mpage','manga'],['pcpage','craft'],['libpage','lib'],['rpage','roul']]
     .forEach(([id, k]) => { const el = $(id); if (el) el.classList.toggle('hidden', which !== k); });
   if (which === 'lib') {
     if (!wasLibInited && typeof libEnsure === 'function') libEnsure();
@@ -6072,6 +6784,7 @@ function showPage(which, noHash, fromRestore){
   qEl.value = '';
   qEl.placeholder = {
     lora: '搜名字、分类、说明…（比如 丝袜 / 平涂 / 加速）',
+    models: '搜文件名、作者、触发词、底模…',
     cat: '搜名字、目录…（在这堆 lora 里找人）',
     preset: '搜预设名、备注、或包含的 LoRA…（比如 画风4 / moss）',
     char: '搜角色…中/日/英/作品名（比如 芙莉莲 / miku / 原神）',
@@ -6086,7 +6799,8 @@ function showPage(which, noHash, fromRestore){
   // 顶栏的「N / N 条」和「清空勾选」只对 LoRA 相关页有意义；preset 保留计数但不显示清空按钮。
   $('cnt').style.display = (which === 'lora' || which === 'cat' || which === 'preset' || which === 'char' || which === 'cost' || which === 'pose' || which === 'scene' || which === 'comp') ? '' : 'none';
   $('clear').style.display = (which === 'lora' || which === 'cat') ? '' : 'none';
-  if (which === 'lora') { q = ''; renderGrid(); }
+  if (which === 'lora') { modelUI.restoreLegacy(); q = ''; renderGrid(); }
+  else if (which === 'models') modelUI.open();
   else if (which === 'cat') { KQ = ''; kRender(); }
   else if (which === 'preset') { PS_Q = ''; psRender(); }
   else if (which === 'char') { CHQ = ''; chGo(); }
@@ -6104,7 +6818,7 @@ function showPage(which, noHash, fromRestore){
 
 $('tabLora').onclick = () => showPage('lora');
 $('tabData').onclick = () => showPage(window.__SERAPH_STANDALONE__ ? 'cost' : 'char');  // 第五轮：standalone 默认避开被禁的 char
-$('segMount').onclick = () => showPage('lora');
+$('segModels').onclick = () => showPage('models');
 $('segCats').onclick = () => showPage('cat');
 if ($('segPresets')) $('segPresets').onclick = () => showPage('preset');
 $('libAdminBtn').onclick = () => { if (typeof libAdminOpen === 'function') libAdminOpen(); };
@@ -8724,7 +9438,7 @@ if ($('cpcopy')) $('cpcopy').onclick = () => {
   copyText($('cpPromptTa') ? $('cpPromptTa').value : '', $('cpPromptTa'), '构图提示词已复制');
 };
 
-load();
+const initialLibrary=load();
 pLoad().catch(e => toast('提示词库没读上：' + e.message, true));
 
 // 地址后面带 #tag / #cost / #pose / #prompt / #cat / #gen 就直接开到那一页；否则恢复上次离开时的界面
@@ -8748,7 +9462,7 @@ const _hashGo = async () => {
       return;
     }
   } catch {}
-  if (!PAGE_USER_PICKED && !PAGES.includes(localSaved)) showPage('lora', true, true);
+  if (!PAGE_USER_PICKED && !MODE) showPage('lora', true, true);
 };
 setTimeout(_hashGo, 40);
 window.addEventListener('hashchange', _hashGo);
