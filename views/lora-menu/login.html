@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0B0D12">
+<title>安全远程接入 · 登录</title>
+<style>
+  :root { --bg:#0B0D12; --panel:#131722; --line:#25324a; --txt:#E6EAF2; --dim:#8B95A8; --acc:#5B9DFF; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse 70% 60% at 50% 0%, #17264a 0%, var(--bg) 70%);
+    color:var(--txt); font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; padding:16px; }
+  .card { width:min(92vw,400px); background:var(--panel); border:1px solid var(--line); border-radius:16px;
+    padding:26px 22px; box-shadow:0 20px 60px rgba(0,0,0,.45); }
+  h1 { font-size:19px; margin:0 0 6px; }
+  p { margin:0 0 16px; color:var(--dim); font-size:13px; }
+  input { width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:var(--bg);
+    color:var(--txt); font-size:16px; outline:none; }
+  input:focus { border-color:var(--acc); }
+  button { width:100%; margin-top:12px; min-height:46px; border:0; border-radius:10px; cursor:pointer;
+    background:linear-gradient(135deg,#1D3C8C,#2F6BFF); color:#fff; font-size:16px; font-weight:700; }
+  button:disabled { opacity:.55; }
+  .msg { min-height:20px; margin-top:8px; font-size:12.5px; color:#ff6b6b; }
+  .hint { margin-top:12px; font-size:12px; color:var(--dim); }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>🔒 安全远程接入</h1>
+  <p>这台服务器已开启口令保护。输入访问口令后才能进入绘图终端。</p>
+  <form id="f" autocomplete="off">
+    <input id="password" type="password" placeholder="访问口令" autocomplete="current-password" autofocus>
+    <button id="go" type="submit">登 录</button>
+    <div id="msg" class="msg"></div>
+  </form>
+  <div class="hint">本机桌面端（127.0.0.1）访问不需要登录。</div>
+</main>
+<script>
+(function () {
+  // 只允许同源相对跳转：用 URL 解析后强制比对 origin，挡住 /\\evil.com 这类绕过。
+  function safeNext() {
+    try {
+      var raw = new URLSearchParams(location.search).get('next') || '/';
+      var u = new URL(raw, location.origin);
+      if (u.origin !== location.origin) return '/';
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '/';
+      return u.pathname + u.search + u.hash;
+    } catch (e) { return '/'; }
+  }
+  var next = safeNext();
+  fetch('/api/auth/session', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.authRequired || j.authenticated) location.replace(next);
+  }).catch(function () {});
+  var form = document.getElementById('f'), msg = document.getElementById('msg'), go = document.getElementById('go');
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var pw = document.getElementById('password').value;
+    if (!pw) { msg.textContent = '请输入访问口令'; return; }
+    go.disabled = true;
+    try {
+      var r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      var j = {}; try { j = await r.json(); } catch (x) {}
+      if (r.ok && j.ok) { location.replace(safeNext()); return; }
+      msg.textContent = j.error || ('登录失败（' + r.status + '）');
+    } catch (err) { msg.textContent = '连不上服务器：' + (err && err.message || err); }
+    go.disabled = false;
+  });
+})();
+</script>
+</body>
+</html>

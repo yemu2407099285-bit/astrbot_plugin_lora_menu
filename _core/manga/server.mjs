@@ -869,6 +869,8 @@ async function clearServerInfo() {
   }
 }
 
+process.on('unhandledRejection', (err) => { try { console.error('[unhandledRejection]', err); } catch {} });
+process.on('uncaughtException', (err) => { try { console.error('[uncaughtException]', err); } catch {} });
 server.listen(PORT, HOST, async () => {
   const config = await readConfig(CONFIG_DIR);
   const state = await readState(ARCHIVE);

@@ -1,11 +1,10 @@
 name: astrbot_plugin_lora_menu
-desc: 绘图终端 —— LoRA 管理器、资料库、漫画工作台、构图工坊、图库与聊天生图一体插件
+desc: 绘图终端 —— 聊天里换画风、改 lora 权重、直接出图，不依赖外面那个 5178
 author: xixi
-version: 1.2.1
-astrbot_version: ">=4.16,<5"
+version: 1.2.2
 repo: "https://github.com/yemu2407099285-bit/astrbot_plugin_lora_menu"
 views:
   - name: lora-menu
     title: 绘图终端
     target: plugin_page
-    description: 勾 lora、拖权重、换画风、构图工坊与直接出图；后端服务内嵌于插件中，开箱即用
+    description: 勾 lora、拖权重、换画风、直接出图；数据与后端都在插件里，5178 关了照常能用

@@ -1,17 +1,16 @@
 {
   "base_url": {
-    "description": "面板后端地址（插件内置 Node 服务默认端口 5179）",
+    "description": "面板后端地址（插件自己起的，默认 5179；外面那个 5178 关掉不影响）",
     "type": "string",
     "default": "http://127.0.0.1:5179"
   },
-  "owner_qq": {
-    "description": "可选：额外指定的主人 QQ/平台用户 ID（留空则默认由 AstrBot 管理员控制管理/云端/重起/出图等权限）",
-    "type": "string",
-    "default": ""
-  },
   "comfy_url": {
-    "description": "ComfyUI API 地址（本机一般为 http://127.0.0.1:8188；远程或云端代理可改为实际地址）",
+    "description": "ComfyUI 运行端（下拉直接切本机 8188 / Colab 18188，无需手动输入）",
     "type": "string",
+    "options": [
+      "http://127.0.0.1:8188",
+      "http://127.0.0.1:18188"
+    ],
     "default": "http://127.0.0.1:8188"
   },
   "server_script": {
@@ -25,7 +24,7 @@
     "default": ""
   },
   "comfy_root": {
-    "description": "ComfyUI 根目录（必填项，如 D:\\ComfyUI-aki\\ComfyUI；用于自动扫描工作流、底模与默认 models/loras 目录）",
+    "description": "ComfyUI 根目录（留空用本机默认；新装请填对方 ComfyUI 根目录，会自动读工作流和默认 LoRA 目录）",
     "type": "string",
     "default": ""
   },

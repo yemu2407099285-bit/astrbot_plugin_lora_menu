@@ -13,13 +13,23 @@ function atomic(file, data, encoding) {
 
 function childPath(root, name) {
   const parts = String(name || '').split(/[\\/]/);
-  let current = guardPath.resolve(root);
+  const rootAbs = guardPath.resolve(root);
+  let rootReal = rootAbs;
+  try { rootReal = guardFS.realpathSync.native(rootAbs); } catch (e) {}
+  let current = rootAbs;
   for (const part of parts) {
     if (!part || /[. ]$|[:\x00-\x1f]|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part))
       throw new Error('非法文件名');
     current = guardPath.join(current, part);
-    if (guardFS.lstatSync(current, {throwIfNoEntry:false})?.isSymbolicLink())
-      throw new Error('不允许链接路径');
+    const st = guardFS.lstatSync(current, {throwIfNoEntry:false});
+    if (st && st.isSymbolicLink()) {
+      // 合法 Junction / 链接（真实目标仍在根目录内）放行；指向根外的拒绝（P1-7）。
+      let real = '';
+      try { real = guardFS.realpathSync.native(current); } catch (e) { throw new Error('链接路径无法解析'); }
+      const rel = guardPath.relative(rootReal, real);
+      if (rel === '' || (!rel.startsWith('..') && !guardPath.isAbsolute(rel))) continue;
+      throw new Error('不允许链接路径（真实目标在根目录外）');
+    }
   }
   return current;
 }

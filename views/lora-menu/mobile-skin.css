@@ -1,0 +1,335 @@
+/* 圣翼生图台 · 完整 AstrBot 桌面端 UI 手机自适应皮肤（仅在 <= 768px 生效，电脑端零影响） */
+@media (max-width: 768px) {
+  /* 1. 原生窗口滚动：彻底解决 Android WebView 划不动与误触下拉刷新 */
+  html {
+    height: auto !important;
+    min-height: 100% !important;
+    overflow: visible !important;
+    overflow-x: clip !important;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    height: auto !important;
+    min-height: 100vh !important;
+    display: block !important;
+    overflow: visible !important;
+    overflow-x: clip !important;
+    touch-action: pan-y;
+    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* 2. 顶栏与二级栏：绝不裁切、绝不撑宽页面 */
+  header {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 40 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    padding: 8px 10px 6px !important;
+    overflow-x: clip !important;
+  }
+  header .row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  header h1 {
+    font-size: 14.5px !important;
+    margin: 0 auto 0 0 !important;
+    flex: 0 0 auto !important;
+  }
+  header h1 .am-avatar {
+    width: 26px !important;
+    height: 26px !important;
+  }
+  header .tabs {
+    order: 2;
+    display: flex !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 3px !important;
+  }
+  header .tabs::-webkit-scrollbar { display: none; }
+  header .tabs button {
+    flex: 0 0 auto !important;
+    min-height: 36px !important;
+    padding: 5px 11px !important;
+    font-size: 12.5px !important;
+    white-space: nowrap !important;
+  }
+  header #q {
+    order: 3;
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    margin-left: 0 !important;
+    font-size: 15px !important;
+    min-height: 38px !important;
+    padding: 6px 11px !important;
+  }
+  header .count,
+  header #clear,
+  header #refresh,
+  header #amNightBtn {
+    order: 4;
+    flex: 0 0 auto !important;
+    min-height: 32px !important;
+    padding: 4px 9px !important;
+    font-size: 11.5px !important;
+  }
+
+  .subbar {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin-top: 6px !important;
+    padding-top: 6px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .subbar[hidden] { display: none !important; }
+  .subbar::-webkit-scrollbar { display: none; }
+  .seg[hidden],
+  #segLora[hidden],
+  #segData[hidden] {
+    display: none !important;
+  }
+  .seg:not([hidden]),
+  #segLora:not([hidden]),
+  #segData:not([hidden]) {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    grid-template-columns: none !important;
+    flex-wrap: nowrap !important;
+    gap: 3px !important;
+    max-width: none !important;
+    width: auto !important;
+    overflow: visible !important;
+  }
+  .seg button,
+  #segLora button,
+  #segData button {
+    flex: 0 0 auto !important;
+    min-width: auto !important;
+    min-height: 34px !important;
+    padding: 5px 11px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+  }
+  #libAdminBtn {
+    flex: 0 0 auto !important;
+    margin-left: 0 !important;
+    min-height: 34px !important;
+    padding: 5px 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+  }
+
+  /* 3. 所有主页面：单列自适应 + 原生上下滚动 */
+  main, #lpage, #kpage, #pspage, #ppage, #tpage, #cpage, #opage, #chpage, #scpage, #cppage, #gpage, #libpage, #pcpage, #mpage, #rpage {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    overflow: visible !important;
+    overflow-x: clip !important;
+  }
+  main.hidden, #lpage.hidden, #kpage.hidden, #pspage.hidden, #ppage.hidden, #tpage.hidden,
+  #cpage.hidden, #opage.hidden, #chpage.hidden, #scpage.hidden, #cppage.hidden, #gpage.hidden,
+  #libpage.hidden, #pcpage.hidden, #mpage.hidden, #rpage.hidden {
+    display: none !important;
+  }
+
+  .left, .right, .pside, .kman, .viewer, .libside, .libmain, .libgrid, .tgrid, .gwrap {
+    overflow: visible !important;
+    overflow-y: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    min-width: 0 !important;
+    max-width: 100vw !important;
+  }
+  .left { padding: 10px 10px 24px !important; }
+
+  /* 4. 筛选胶囊行：横向顺滑滑动 */
+  .chiprow, .chips, .mat-chips, .libdirs, .psquick, .tseg, .grow, .kbar, .kbulk {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .chiprow, .mat-chips {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px !important;
+  }
+  .chiprow::-webkit-scrollbar, .mat-chips::-webkit-scrollbar { display: none; }
+  .chiprow button, .mat-chips button, .chip {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+  }
+
+  /* 5. 卡片网格：手机端舒服的 1–2 列 */
+  .grid, .ps-grid, .pk-packs, .pk-cards {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+  .grid.gal, #cgrid, #ogrid, #scgrid, #cpgrid, #chgrid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  .libgrid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    padding: 6px !important;
+  }
+  .libcard {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 3 / 4 !important;
+  }
+  .card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* 6. 右侧挂载链/出图面板 → 变成底部抽屉（点浮动按钮弹出，不挡列表） */
+  main:not(#gpage) > .right,
+  #lpage > .right {
+    display: none !important;
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    top: auto !important;
+    max-height: 78vh !important;
+    overflow-y: auto !important;
+    z-index: 9992 !important;
+    border-radius: 18px 18px 0 0 !important;
+    border-top: 1px solid rgba(91,157,255,.35) !important;
+    box-shadow: 0 -16px 48px rgba(0,0,0,.38) !important;
+    background: var(--panel, #ffffff) !important;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  body.amane:not(.amane-night) main:not(#gpage) > .right,
+  body.amane:not(.amane-night) #lpage > .right {
+    background: #ffffff !important;
+  }
+  body.amane.amane-night main:not(#gpage) > .right,
+  body.amane.amane-night #lpage > .right {
+    background: #111827 !important;
+  }
+  body.seraph-drawer-open main:not(#gpage),
+  body.seraph-drawer-open #lpage {
+    position: relative !important;
+    z-index: 9993 !important;
+  }
+  body.seraph-drawer-open main:not(#gpage) > .right,
+  body.seraph-drawer-open #lpage > .right {
+    display: flex !important;
+    z-index: 9994 !important;
+  }
+  #seraphDrawerBackdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 9985;
+    background: rgba(6, 10, 20, .48);
+    backdrop-filter: blur(2px);
+  }
+  body.seraph-drawer-open #seraphDrawerBackdrop {
+    display: block;
+  }
+
+  /* 7. 构图工坊 / 轮盘 iframe：给足高度，手机能顺滑滑 */
+  #pcframe, #rframe, #mframe {
+    width: 100% !important;
+    min-height: calc(100vh - 140px) !important;
+    height: calc(100vh - 140px) !important;
+    border: 0 !important;
+  }
+
+  /* 8. 退出登录按钮不再浮在卡片上面遮挡单选圈 */
+  #seraphLogoutBtn {
+    position: static !important;
+    display: inline-block !important;
+    margin: 14px auto 8px !important;
+    right: auto !important;
+    bottom: auto !important;
+    z-index: 10 !important;
+  }
+  body > #seraphLogoutBtn {
+    display: block !important;
+    width: fit-content !important;
+  }
+
+  /* 9. 底部手机固定操作栏：已选抽屉 / 保存 / 开画 / 精简版入口 */
+  #mobileActionBar {
+    display: flex !important;
+    align-items: center !important;
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 9990 !important;
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)) !important;
+    gap: 7px !important;
+  }
+  #mobileActionBar .mobile-hint { display: none !important; }
+  #mobileChainBtn {
+    flex: 1 1 auto !important;
+    min-height: 44px !important;
+    padding: 6px 10px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    background: rgba(91, 157, 255, .18) !important;
+    color: #dbeafe !important;
+    border: 1px solid rgba(91, 157, 255, .4) !important;
+    white-space: nowrap !important;
+  }
+  #mobileSaveBtn {
+    flex: 0 0 auto !important;
+    min-height: 44px !important;
+    padding: 6px 11px !important;
+    font-size: 12.5px !important;
+  }
+  #mobileRunBtn {
+    flex: 1 1 auto !important;
+    max-width: none !important;
+    min-height: 44px !important;
+    font-size: 14px !important;
+  }
+
+  /* 10. 弹窗 / 灯箱 / 输入框防溢出 */
+  input, select, textarea { font-size: 15px !important; max-width: 100% !important; }
+  .modal > div, .nsfw-box, .libtrashbox, #presetModal > div {
+    width: 96vw !important;
+    max-width: 96vw !important;
+    max-height: 90vh !important;
+  }
+  #lb img { max-width: 96vw !important; max-height: 70vh !important; }
+  #genLightbox img { max-width: 96vw !important; max-height: 74vh !important; }
+  .lvwrap { grid-template-columns: 1fr !important; }
+  .lvimgwrap { padding: 12px !important; }
+}

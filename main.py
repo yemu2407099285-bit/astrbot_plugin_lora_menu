@@ -1,6 +1,6 @@
 """绘图终端 ⇄ AstrBot 桥
 
-将内置 LoRA 管理器与绘图终端面板（LoRA / 资料库 / 漫画工作台 / 构图工坊 / 图库）接入 AstrBot。
+将内置 LoRA 管理器与绘图终端面板（LoRA / 资料库 / 漫画工作台 / 构图工坊 / 图库 / LoRA轮盘）接入 AstrBot。
 
     /lora 画风                        看有哪些画风预设
     /lora 现在                        看当前挂着哪几条 lora、权重多少
@@ -9,7 +9,7 @@
     /lora 取消 幽兰黛尔                摘掉一条
     /lora 重起                        面板服务卡死时重拉一次
 
-LLM 也能直接调 lora_draw / lora_presets / lora_selected 等工具。
+LLM 也能直接调 lora_draw / lora_presets / lora_selected 三个工具。
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def _reload_hub():
         logger.exception("构图工坊热重载失败，继续使用上个版本")
     return _pc_hub
 PLUGIN_DIR = Path(__file__).parent
-# 插件自带的后端：跟着插件走
+# 插件自带的后端：跟着插件走，不再借 5178 那个桥
 CORE_SCRIPT = PLUGIN_DIR / "_core" / "server.mjs"
 OWNER_QQ = os.getenv("LORA_MENU_OWNER_QQ", "").strip()
 
@@ -571,7 +571,7 @@ def _cloudstudio_power(start: bool, profile_id: str | None = None) -> str:
         return f"{label} 启停请求异常：{exc}"
 
 DEFAULT_CONFIG = {
-    # 这个端口是插件自己起的，默认 5179
+    # 这个端口是插件自己起的，外面那个 5178 关掉也不影响
     "base_url": "http://127.0.0.1:5179",
     "owner_qq": "",
     "comfy_url": "http://127.0.0.1:8188",
@@ -620,17 +620,19 @@ def _limited(resp):
 
 def _allowed_target(target, media=False):
     raw = urllib.parse.unquote(target.partition("?")[0])
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return False
     if not raw.startswith("/") or "\\" in raw or any(x in ("", ".", "..") for x in raw.split("/")[1:]):
         return False
-    if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+)", raw):
+    if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+|prompt-craft/mat-img|roulette/img/.+)", raw):
         return True
-    return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|models|comfy)(?:/.*)?",raw))
+    return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|roulette|models|comfy)(?:/.*)?",raw))
 
 def _weight(value):
     w = float(1 if value is None else value)
     if not math.isfinite(w):
         raise BridgeError("无效权重")
-    return max(0.,min(2.,w))
+    return max(-2.,min(2.,w))
 
 def _limit_draw(fn):
     @functools.wraps(fn)
@@ -761,6 +763,11 @@ class LoraMenuPlugin(Star):
         self._server_lock = asyncio.Lock()
         self._cloud_lock = asyncio.Lock()
         self._submitting = 0
+        self._roul_port = int(os.environ.get("LORA_ROULETTE_PORT") or 3010)
+        self._roul_base = f"http://127.0.0.1:{self._roul_port}"
+        self._roul_proc: asyncio.subprocess.Process | None = None
+        self._roul_owned = False
+        self._roul_lock = asyncio.Lock()
 
     def _owner_qq(self) -> str:
         return str(self.cfg.get("owner_qq") or OWNER_QQ or "").strip()
@@ -770,6 +777,8 @@ class LoraMenuPlugin(Star):
             return True
         oq = self._owner_qq()
         return bool(oq and str(event.get_sender_id()) == oq)
+
+    # ---------- 生命周期 ----------
 
     async def initialize(self) -> None:
         for route, handler, methods, desc in (
@@ -793,7 +802,215 @@ class LoraMenuPlugin(Star):
         page = Path(__file__).parent / "views" / "lora-menu" / "index.html"
         if not page.exists():
             return Response("<h1>面板文件缺了：views/lora-menu/index.html</h1>", status=404)
-        return Response(await asyncio.to_thread(page.read_text, encoding="utf-8"), mimetype="text/html")
+        return Response(
+            await asyncio.to_thread(page.read_text, encoding="utf-8"),
+            mimetype="text/html",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+        )
+
+    def _roulette_dir(self) -> Path:
+        return Path(__file__).resolve().parent / "_core" / "roulette"
+
+    def _roulette_data_dir(self) -> Path:
+        return self.data_dir / "roulette"
+
+    def _seed_roulette_data(self) -> None:
+        src_data = self._roulette_dir() / "data"
+        dst_root = self._roulette_data_dir()
+        dst_data = dst_root / "data"
+        dst_img = dst_root / "images"
+        dst_data.mkdir(parents=True, exist_ok=True)
+        dst_img.mkdir(parents=True, exist_ok=True)
+        for fn in ("defaults.json", "instances.json"):
+            s = src_data / fn
+            d = dst_data / fn
+            if s.is_file() and not d.is_file():
+                d.write_bytes(s.read_bytes())
+
+    async def _roulette_probe(self) -> bool:
+        try:
+            r = await asyncio.to_thread(_http, "GET", f"{self._roul_base}/api/instances", None, 2.0)
+            return isinstance(r, dict) and isinstance(r.get("instances"), list) and "active" in r
+        except Exception:
+            return False
+
+    async def _ensure_roulette_server(self) -> None:
+        async with self._roul_lock:
+            if await self._roulette_probe():
+                return
+            if self._roul_owned and self._roul_proc and self._roul_proc.returncode is None:
+                raise BridgeError("轮盘进程仍在运行，暂未响应")
+            rdir = self._roulette_dir()
+            script = rdir / "server.mjs"
+            if not script.is_file():
+                raise BridgeError(f"未找到 LoRA 轮盘服务：{script}")
+            await asyncio.to_thread(self._seed_roulette_data)
+            node = self._node()
+            flags = 0x08000000 if os.name == "nt" else 0
+            env = dict(os.environ)
+            env["PORT"] = str(self._roul_port)
+            env["HOST"] = "127.0.0.1"
+            env["COMFY"] = self.comfy_url
+            env.setdefault("LORA_MENU_BASE", self.base)
+            env["ROULETTE_DATA_DIR"] = str(self._roulette_data_dir() / "data")
+            env["ROULETTE_IMG_DIR"] = str(self._roulette_data_dir() / "images")
+            self._roul_proc = await asyncio.create_subprocess_exec(
+                node,
+                str(script),
+                cwd=tempfile.gettempdir(),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+                env=env,
+                creationflags=flags,
+            )
+            self._roul_owned = True
+            try:
+                for _ in range(32):
+                    if self._roul_proc.returncode is not None:
+                        raise BridgeError(f"LoRA 轮盘启动失败（退出码 {self._roul_proc.returncode}）")
+                    if await self._roulette_probe():
+                        logger.info(f"[{PLUGIN_NAME}] LoRA 轮盘已启动 {self._roul_base} pid={self._roul_proc.pid}")
+                        return
+                    await asyncio.sleep(0.25)
+                raise BridgeError(f"LoRA 轮盘启动超时，请检查 Node.js 与端口 {self._roul_port}")
+            except BaseException:
+                await self._stop_owned_roulette()
+                raise
+
+    async def _kill_roulette(self) -> None:
+        async with self._roul_lock:
+            await self._stop_owned_roulette()
+
+    async def _stop_owned_roulette(self) -> None:
+        p = self._roul_proc
+        if not p or not self._roul_owned:
+            return
+        try:
+            if p.returncode is None:
+                p.terminate()
+                try:
+                    await asyncio.wait_for(p.wait(), timeout=4.0)
+                except asyncio.TimeoutError:
+                    p.kill()
+                    await asyncio.wait_for(p.wait(), timeout=4.0)
+        except Exception as exc:
+            logger.warning(f"[{PLUGIN_NAME}] 轮盘关闭失败：{exc}")
+        finally:
+            if p.returncode is not None:
+                self._roul_proc = None
+                self._roul_owned = False
+
+    def _build_roulette_html(self) -> str:
+        import base64 as _b64
+        pub = self._roulette_dir() / "public"
+        css = (pub / "style.css").read_text(encoding="utf-8")
+        app_js = (pub / "app.js").read_text(encoding="utf-8")
+        def _mod_uri(name: str) -> str:
+            raw = (pub / "vendor" / name).read_bytes()
+            return "data:text/javascript;base64," + _b64.b64encode(raw).decode("ascii")
+        imp = json.dumps({
+            "imports": {
+                "preact": _mod_uri("preact.module.js"),
+                "preact/hooks": _mod_uri("hooks.module.js"),
+                "htm": _mod_uri("htm.module.js"),
+            }
+        })
+        app_safe = app_js.replace("</script", "<\\/script")
+        css_safe = css.replace("</style", "<\\/style")
+        bridge = r"""<script>
+(function(){
+  var frameId = Math.random().toString(36).slice(2) + '_';
+  var seq = 0, pend = new Map(), imgPend = new Map(), imgCache = new Map();
+  window.addEventListener('message', function(ev){
+    if (ev.source !== window.parent) return;
+    var d = ev.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.__roul_res && pend.has(d.id)) {
+      var cb = pend.get(d.id); pend.delete(d.id); cb(d);
+    } else if (d.__roul_img_res && imgPend.has(d.id)) {
+      var icb = imgPend.get(d.id); imgPend.delete(d.id); icb(d);
+    } else if (d.type === 'amane-theme') {
+      if (document.body) document.body.classList.toggle('amane-night', !!d.night);
+    }
+  });
+  var origFetch = window.fetch ? window.fetch.bind(window) : null;
+  window.fetch = function(input, init){
+    var url = typeof input === 'string' ? input : ((input && input.url) || '');
+    if (!url.startsWith('/api/')) return origFetch ? origFetch(input, init) : Promise.reject(new Error('blocked'));
+    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    var body = null;
+    if (init && init.body != null) {
+      if (typeof init.body === 'string') {
+        try { body = JSON.parse(init.body); } catch { body = init.body; }
+      } else { body = init.body; }
+    }
+    var id = 'rr_' + frameId + (++seq);
+    var mapped = '/api/roulette/' + url.slice(5);
+    return new Promise(function(resolve, reject){
+      var tm = setTimeout(function(){ pend.delete(id); reject(new Error('请求超时')); }, 120000);
+      pend.set(id, function(msg){
+        clearTimeout(tm);
+        var txt = typeof msg.raw === 'string' ? msg.raw : JSON.stringify(msg.data == null ? {} : msg.data);
+        var ok = msg.status ? (msg.status >= 200 && msg.status < 300) : (msg.ok !== false);
+        resolve({
+          ok: ok,
+          status: msg.status || (ok ? 200 : 500),
+          headers: { get: function(k){ return /^content-type$/i.test(k) ? 'application/json; charset=utf-8' : null; } },
+          json: function(){ try { return Promise.resolve(JSON.parse(txt)); } catch(e) { return Promise.resolve({}); } },
+          text: function(){ return Promise.resolve(txt); }
+        });
+      });
+      window.parent.postMessage({ __roul_req: 1, id: id, method: method, path: mapped, body: body }, '*');
+    });
+  };
+  function rewriteImg(el){
+    if (!el || el.tagName !== 'IMG') return;
+    var src = el.getAttribute('src') || '';
+    if (!src.startsWith('/images/')) return;
+    el.setAttribute('data-roul-src', src);
+    el.removeAttribute('src');
+    if (imgCache.has(src)) { el.setAttribute('src', imgCache.get(src)); return; }
+    var id = 'ri_' + frameId + (++seq);
+    imgPend.set(id, function(msg){
+      if (msg && msg.dataUrl) {
+        if (imgCache.size > 240) imgCache.delete(imgCache.keys().next().value);
+        imgCache.set(src, msg.dataUrl);
+        if (el.getAttribute('data-roul-src') === src) el.setAttribute('src', msg.dataUrl);
+      }
+    });
+    window.parent.postMessage({ __roul_img: 1, id: id, path: '/api/roulette/img' + src }, '*');
+  }
+  var mo = new MutationObserver(function(muts){
+    for (var i = 0; i < muts.length; i++) {
+      var m = muts[i];
+      if (m.type === 'attributes' && m.attributeName === 'src') rewriteImg(m.target);
+      else if (m.addedNodes) {
+        for (var j = 0; j < m.addedNodes.length; j++) {
+          var n = m.addedNodes[j];
+          if (n.nodeType !== 1) continue;
+          if (n.tagName === 'IMG') rewriteImg(n);
+          else if (n.querySelectorAll) { n.querySelectorAll('img[src^="/images/"]').forEach(rewriteImg); }
+        }
+      }
+    }
+  });
+  document.addEventListener('DOMContentLoaded', function(){
+    document.querySelectorAll('img[src^="/images/"]').forEach(rewriteImg);
+    mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+  });
+})();
+</script>"""
+        return (
+            "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\" />"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />"
+            "<title>LoRA Roulette</title>"
+            f"<style>{css_safe}</style>"
+            f"{bridge}"
+            f"<script type=\"importmap\">{imp}</script>"
+            "</head><body><div id=\"app\"></div>"
+            f"<script type=\"module\">{app_safe}</script>"
+            "</body></html>"
+        )
 
     async def _proxy(self):
         """面板 → 5178 的通用转发。
@@ -803,6 +1020,7 @@ class LoraMenuPlugin(Star):
                AstrBot 的页面桥不允许 endpoint 带 query，所以目标路径从 body 里走。
         """
         target = (quart_request.args.get("p") or "").strip()
+        req_method = quart_request.method
         data = None
         ctype = quart_request.headers.get("Content-Type") or "application/json"
         if quart_request.method == "POST":
@@ -824,20 +1042,49 @@ class LoraMenuPlugin(Star):
                     box = None
                 if isinstance(box, dict) and isinstance(box.get("__target"), str):
                     target = box["__target"].strip()
+                    m_ovr = str(box.get("__method") or "").strip().upper()
+                    if m_ovr in ("GET", "POST", "DELETE", "PUT", "PATCH"):
+                        req_method = m_ovr
                     payload = box.get("__payload", {})
                     if payload is None:
                         payload = {}
-                    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                    if isinstance(payload, dict) and isinstance(payload.get("__roul_method"), str):
+                        rm = payload.pop("__roul_method").strip().upper()
+                        if rm in ("GET", "POST", "DELETE", "PUT", "PATCH"):
+                            req_method = rm
+                    data = None if req_method in ("GET", "DELETE") else json.dumps(payload, ensure_ascii=False).encode("utf-8")
                     ctype = "application/json"
             else:
                 data = raw_body
-        if quart_request.method == 'POST' and data is None:
+        if quart_request.method == 'POST' and req_method == 'POST' and data is None:
             data = raw_body
         if not _allowed_target(target):
             return Response(
                 json.dumps({"ok": False, "error": "p 参数要是以 / 开头的路径"}, ensure_ascii=False),
                 status=400, mimetype="application/json",
             )
+        if target.startswith("/api/roulette/"):
+            try:
+                sub_path = urllib.parse.urlsplit(target).path
+                if sub_path == "/api/roulette/html":
+                    await self._ensure_roulette_server()
+                    html_doc = await asyncio.to_thread(self._build_roulette_html)
+                    return Response(
+                        json.dumps({"ok": True, "html": html_doc}, ensure_ascii=False),
+                        status=200, mimetype="application/json",
+                    )
+                await self._ensure_roulette_server()
+                fwd_target = "/api/" + target[len("/api/roulette/"):]
+                code, ct, raw = await asyncio.to_thread(
+                    _raw, req_method, self._roul_base + fwd_target, data, ctype, 120
+                )
+                mime = (ct or "").split(";")[0].strip() or "application/json"
+                return Response(raw, status=code, mimetype=mime)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"LoRA 轮盘接口错误：{e}"}, ensure_ascii=False),
+                    status=502, mimetype="application/json",
+                )
         if target.startswith("/api/prompt-craft/"):
             try:
                 _pc_path = urllib.parse.urlsplit(target).path
@@ -882,13 +1129,33 @@ class LoraMenuPlugin(Star):
                 status=400, mimetype="application/json",
             )
 
-        try:
-            code, ct, raw = await asyncio.to_thread(_raw, "GET", self.base + target, None, "", 120)
-        except Exception as e:
-            return Response(
-                json.dumps({"ok": False, "error": f"面板服务没回话：{e}"}, ensure_ascii=False),
-                status=502, mimetype="application/json",
-            )
+        if target.startswith("/api/prompt-craft/mat-img"):
+            try:
+                hub = await asyncio.to_thread(_get_pc_hub)
+                code, ct, raw = await hub.handle_proxy_request("GET", target, None, context=self.context)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"素材图读取失败：{e}"}, ensure_ascii=False),
+                    status=500, mimetype="application/json",
+                )
+        elif target.startswith("/api/roulette/img/"):
+            try:
+                await self._ensure_roulette_server()
+                fwd = "/" + target[len("/api/roulette/img/"):]
+                code, ct, raw = await asyncio.to_thread(_raw, "GET", self._roul_base + fwd, None, "", 120)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"轮盘图片读取失败：{e}"}, ensure_ascii=False),
+                    status=502, mimetype="application/json",
+                )
+        else:
+            try:
+                code, ct, raw = await asyncio.to_thread(_raw, "GET", self.base + target, None, "", 120)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"面板服务没回话：{e}"}, ensure_ascii=False),
+                    status=502, mimetype="application/json",
+                )
         mime = (ct or "").split(";")[0].strip() or "application/octet-stream"
         if not want_b64:
             return Response(raw, status=code, mimetype=mime)
@@ -915,6 +1182,22 @@ class LoraMenuPlugin(Star):
             target += "?" + qs
         if not _allowed_target(target, True):
             return Response(status=403)
+        if target.startswith("/api/prompt-craft/mat-img"):
+            try:
+                hub = await asyncio.to_thread(_get_pc_hub)
+                code, ct, raw = await hub.handle_proxy_request("GET", target, None, context=self.context)
+                return Response(raw, status=code, content_type=ct, headers={"Cache-Control": "public, max-age=86400"})
+            except Exception as e:
+                return Response(f"素材图读取失败：{e}", status=500, mimetype="text/plain")
+        if target.startswith("/api/roulette/img/"):
+            try:
+                await self._ensure_roulette_server()
+                fwd = "/" + target[len("/api/roulette/img/"):]
+                code, ct, raw = await asyncio.to_thread(_raw, "GET", self._roul_base + fwd, None, "", 120)
+                mime = (ct or "").split(";")[0].strip() or "application/octet-stream"
+                return Response(raw, status=code, mimetype=mime, headers={"Cache-Control": "public, max-age=86400"})
+            except Exception as e:
+                return Response(f"轮盘图片读取失败：{e}", status=502, mimetype="text/plain")
         try:
             code, ct, raw = await asyncio.to_thread(_raw, "GET", self.base + target, None, "", 120)
         except Exception as e:
@@ -928,6 +1211,7 @@ class LoraMenuPlugin(Star):
         if self._pump_task:
             self._pump_task.cancel()
         await self.kill_server()
+        await self._kill_roulette()
 
     # ---------- 5178 ----------
 
@@ -1005,18 +1289,14 @@ class LoraMenuPlugin(Star):
     async def _restore_proxy(self):
         cid = _get_active_cloud_id()
         if cid == "4":
-            status = await asyncio.to_thread(_colab_call, "status", 30)
+            status = await asyncio.to_thread(_colab_call,"status",30)
             if not status.get("ok") or not status.get("url"):
                 logger.warning("云端4 未返回在线地址，请手动启动")
                 return
             url = status["url"]
         else:
-            prof = CLOUDSTUDIO_PROFILES.get(cid)
-            if not prof:
-                logger.warning(f"未配置云端实例 {cid}，跳过云端代理恢复")
-                return
-            url = prof["comfy_url"]
-        await asyncio.to_thread(_ensure_cloud_proxy, url)
+            url = CLOUDSTUDIO_PROFILES[cid]["comfy_url"]
+        await asyncio.to_thread(_ensure_cloud_proxy,url)
 
     async def _start_server(self):
         if await self.probe():
@@ -1057,7 +1337,6 @@ class LoraMenuPlugin(Star):
         ffmpeg_path = str(self.cfg.get("ffmpeg_path") or "").strip()
         if comfy_root:
             env["LORA_MENU_COMFY_ROOT"] = comfy_root
-            os.environ["LORA_MENU_COMFY_ROOT"] = comfy_root
             if not loras_dir:
                 auto_lora = Path(comfy_root) / "models" / "loras"
                 if auto_lora.is_dir():
@@ -1093,6 +1372,7 @@ class LoraMenuPlugin(Star):
                 logger.info(f"[{PLUGIN_NAME}] {self.base} 起来了 pid={self._proc.pid}")
                 return
         await self.kill_server()
+        await self._kill_roulette()
         raise BridgeError("30 秒还没就绪，看上面 node 的输出")
 
     async def _pump(self) -> None:
@@ -1151,6 +1431,7 @@ class LoraMenuPlugin(Star):
             if not self._owned:
                 raise BridgeError("这个端口的服务是外面起的、不是插件起的，去那边重起吧")
         await self.kill_server()
+        await self._kill_roulette()
         await asyncio.sleep(0.5)
         if self._owned and self._proc and self._proc.returncode is None:
             raise BridgeError('旧面板进程仍在运行')
@@ -1247,7 +1528,7 @@ class LoraMenuPlugin(Star):
                 else:
                     continue
                 if nm:
-                    out.append((nm, max(0.0, min(2.0, w))))
+                    out.append((nm, max(-2.0, min(2.0, w))))
             return out
         out = []
         for raw_part in re.split(r"[\n,，、;；]+", s):
@@ -1260,7 +1541,7 @@ class LoraMenuPlugin(Star):
             else:
                 nm, w = part, 1.0
             if nm:
-                out.append((nm, max(0.0, min(2.0, w))))
+                out.append((nm, max(-2.0, min(2.0, w))))
         return out
 
     # ---------- 出图 ----------
@@ -1332,7 +1613,6 @@ class LoraMenuPlugin(Star):
         deadline = time.time() + float(self.cfg.get("gen_timeout_s") or 420)
         interval = max(1.0, float(self.cfg.get("poll_interval_s") or 3))
         last = ""
-        unknown = 0
         while time.time() < deadline:
             await asyncio.sleep(interval)
             try:
@@ -1341,10 +1621,9 @@ class LoraMenuPlugin(Star):
                 last = str(e)
                 continue
             state = st.get("state")
-            unknown = unknown+1 if state=="unknown" else 0
-            if unknown >= 10:
-                await self.say(umo,"未找到生成任务，请检查队列")
-                return
+            if state == "unknown":
+                last = str(st.get("msg") or last or "还没进历史，可能在排队")
+                continue
             if state == "done":
                 try:
                     await self._deliver(umo, st)
@@ -1421,7 +1700,7 @@ class LoraMenuPlugin(Star):
         rest = parts[1:]
         umo = event.unified_msg_origin
 
-        if sub in ("实例","实列","服务器","instances","目标","comfy","勾","设","权重","set","取消","去掉","删","unset","用","出图","画","draw","gen") and not self._is_owner(event):
+        if sub in ("实例","实列","服务器","instances","目标","comfy","勾","设","权重","set","取消","去掉","删","unset") and not self._is_owner(event):
             yield event.plain_result("仅主人或管理员可用")
             return
         try:
@@ -1449,7 +1728,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("重起", "重启", "restart"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可使用该指令。")
+                    yield event.plain_result("仅主人可使用该指令。")
                     return
                 await self.restart_server()
                 yield event.plain_result(f"面板服务拉起来了（当前 ComfyUI：{self.comfy_url}）")
@@ -1457,7 +1736,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("切colab", "colab", "切云端", "切云端1", "切云端2", "切云端3", "切云端4"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可使用切换/启停云端指令。")
+                    yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 if sub == "切云端1" or (sub == "切云端" and rest and rest[0] == "1"):
                     cid = "1"
@@ -1480,7 +1759,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("启动云端", "启动云端1", "启动云端2", "启动云端3", "启动云端4"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可使用切换/启停云端指令。")
+                    yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 if sub in ("启动云端1", "启动云端2", "启动云端3", "启动云端4"):
                     cid = sub[-1]
@@ -1517,7 +1796,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("全停", "停所有", "停全部", "全部停止", "stopall"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可使用切换/启停云端指令。")
+                    yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 yield event.plain_result("正在停止全部云端并同步切回本机 8188（如本机未开将自动拉起）…")
                 async with self._cloud_lock:
@@ -1529,7 +1808,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("切本机", "本机", "local"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可使用切换/启停云端指令。")
+                    yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 yield event.plain_result("正在停止当前云端并切回本机 8188（如本机未开将自动拉起）…")
                 _, msg = await self._switch_cloud_or_local("local")
@@ -1538,7 +1817,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("机时", "算力", "余额", "quota"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可查询云端机时。")
+                    yield event.plain_result("仅主人可查询云端机时。")
                     return
                 res_txt = await asyncio.to_thread(_cloudstudio_quota_all)
                 yield event.plain_result(res_txt)
@@ -1546,7 +1825,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("签到", "打卡", "领机时", "signin", "checkin"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可执行云端签到。")
+                    yield event.plain_result("仅主人可执行云端签到。")
                     return
                 res_txt = await asyncio.to_thread(_cloudstudio_checkin_all)
                 yield event.plain_result(res_txt)
@@ -1554,7 +1833,7 @@ class LoraMenuPlugin(Star):
 
             if sub in ("状态", "云端状态", "status", "st"):
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人或管理员可查看云端服务器状态。")
+                    yield event.plain_result("仅主人可查看云端服务器状态。")
                     return
                 r = await self.api("GET","/api/comfy-target",timeout=5)
                 cur = r.get("comfy", self.comfy_url)
@@ -1684,9 +1963,8 @@ class LoraMenuPlugin(Star):
 
     def _mark_flow(self, code: str) -> None:
         try:
-            target_file = Path(os.getenv("LORA_MENU_MARK_FILE") or str(self.data_dir / "current_flow.json"))
-            target_file.parent.mkdir(parents=True, exist_ok=True)
-            _pc_hub._atomic(target_file, json.dumps({"flow": code, "at": time.strftime("%Y-%m-%d %H:%M:%S")}, ensure_ascii=False))
+            self.MARK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _pc_hub._atomic(self.MARK_FILE,json.dumps({"flow":code,"at":time.strftime("%Y-%m-%d %H:%M:%S")},ensure_ascii=False))
 
         except Exception as e:
             logger.warning(f"[{PLUGIN_NAME}] 写当前流标记失败：{e}")
@@ -1767,7 +2045,7 @@ class LoraMenuPlugin(Star):
         wf_note = await self._ensure_local_workflow_compatible()
         if wf_note:
             notes.append(wf_note)
-        _, local_msg = await asyncio.to_thread(_ensure_local_comfy, 90, str(self.cfg.get("comfy_root") or ""))
+        _, local_msg = await asyncio.to_thread(_ensure_local_comfy, 90)
         notes.append(local_msg)
         return "\n".join(notes)
 
@@ -1780,19 +2058,15 @@ class LoraMenuPlugin(Star):
         tid = str(target_id or "").strip().lower()
         if tid in ("local", "本机", "本地"):
             cid = _get_active_cloud_id()
-            cres = {"ok": True}
-            cs_msg = ""
-            if cid == "4" and COLAB_SCRIPT and COLAB_SCRIPT.exists():
+            if cid == "4":
                 cres = await asyncio.to_thread(_colab_call, "stop", 60)
                 cs_msg = cres.get("msg", "已停止 Colab")
-            elif cid in CLOUDSTUDIO_PROFILES:
+            else:
                 cs_msg = await asyncio.to_thread(_cloudstudio_power, False, cid)
             local_summary = await self._finalize_local_switch()
-            if cid == "4" and COLAB_SCRIPT and COLAB_SCRIPT.exists() and not cres.get("ok"):
-                return False, f"{local_summary}，未确认云端停止：{cs_msg}"
-            if cid in CLOUDSTUDIO_PROFILES and "已自动停止" not in cs_msg:
-                return False, f"{local_summary}，未确认云端停止：{cs_msg}"
-            return True, (f"{local_summary}\n{cs_msg}".strip())
+            if (cid=='4' and not cres.get('ok')) or (cid!='4' and '已自动停止' not in cs_msg):
+                return False, f'{local_summary}，未确认云端停止：{cs_msg}'
+            return True, f"{local_summary}\n{cs_msg}"
 
         if tid not in (*CLOUDSTUDIO_PROFILES,'4'):
             return False,'云端编号无效'
@@ -1837,9 +2111,8 @@ class LoraMenuPlugin(Star):
                 {"id": cid, "name": f"☁ {CLOUDSTUDIO_PROFILES[cid]['name']}"}
                 for cid in sorted(CLOUDSTUDIO_PROFILES.keys())
             ],
+            {"id": "4", "name": "🚀 云端4 (Colab L4)"},
         ]
-        if COLAB_SCRIPT and COLAB_SCRIPT.exists():
-            options.append({"id": "4", "name": "🚀 云端4 (Colab L4)"})
         if method == "GET" and path == "/api/prompt-craft/cloud-status":
             async with self._cloud_lock:
                 try:
@@ -2038,7 +2311,7 @@ class LoraMenuPlugin(Star):
     @filter.command("y")
     async def cmd_y(self, event: AstrMessageEvent):
         """万能工作流/云端切换指令：支持查看并按序号/名字/步数切当前云端或本机的工作流。"""
-        if not self._is_owner(event):
+        if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
             yield event.plain_result("仅主人/管理员可切换工作流。")
             return
         raw = (event.message_str or "").strip()
@@ -2055,7 +2328,7 @@ class LoraMenuPlugin(Star):
             prefix_msg = ""
             if cloud_target:
                 if not self._is_owner(event):
-                    yield event.plain_result("仅主人/管理员可使用切换云端指令。")
+                    yield event.plain_result("仅主人可使用切换云端指令。")
                     return
                 if cloud_target == "4":
                     yield event.plain_result("正在启动 云端4 (Colab L4) 并挂载 Drive 模型与 ComfyUI，首次启动约需 1～2 分钟，请稍候…")
@@ -2174,7 +2447,7 @@ class LoraMenuPlugin(Star):
             loras(string): 可选，LoRA 列表。支持 JSON 数组（如 [{"name":"nai5其一","weight":0.8}]）或逗号分隔串（如 "nai5其一 0.8, 鬼针草 0.6"）；留空则直接把当前管理器已勾选的 LoRA 存成该预设
             desc(string): 可选，预设说明
         """
-        if not self._is_owner(event):
+        if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
             return "仅主人/管理员可保存画风预设。"
         preset_name = (name or "").strip()
         if not preset_name:
@@ -2240,14 +2513,14 @@ class LoraMenuPlugin(Star):
             workflow(string): 工作流文件名、序号或关键词（如 "MOSS-Image-文生图-12步-Turbo-云端.json"、"24步"、"全家桶"），留空则仅切换云端并列出可用工作流
             cloud(string): 可选，先切换目标实例（"1"/"2"/"3"/"4" 或 "云端1"~"云端4" 或 "本机"）
         """
-        if not self._is_owner(event):
+        if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
             return "仅主人/管理员可切换工作流。"
         try:
             msgs: list[str] = []
             c_arg = (cloud or "").strip()
             if c_arg:
                 if not self._is_owner(event):
-                    return "仅主人/管理员可切换云端。"
+                    return "仅主人可切换云端。"
                 c_target, trailing = self._parse_y_target((c_arg if not c_arg.isdigit() else f"云端{c_arg}").split())
                 if not c_target or trailing:
                     return f"不认识的云端目标：{c_arg}"
@@ -2293,8 +2566,6 @@ class LoraMenuPlugin(Star):
             steps(int): 强制步数，0 = 用工作流自带
             workflow(string): 可选，指定本次出图使用的工作流（文件名/关键词如 "24步"、"MOSS全家桶-云端"）；留空用当前默认工作流
         """
-        if not self._is_owner(event):
-            return "仅主人或管理员可出图"
         try:
             chain = None
             tag = "当前 lora"

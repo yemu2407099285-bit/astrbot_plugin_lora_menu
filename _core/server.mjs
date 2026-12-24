@@ -4,29 +4,34 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRemoteAuth, resolveDataDir } from './remote-auth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// 数据目录默认跟服务放一起；插件外面传 LORA_MENU_DATA 就听外面的——
-// AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
-const DATA = process.env.LORA_MENU_DATA || path.join(HERE, 'data');
-
-// 外部目录全部优先读取环境变量，未配置时安全落回 DATA / 插件内置目录
+const DATA = resolveDataDir(HERE);
+// —— 独立部署：外部目录全部可被环境变量覆盖，插件自带一份 data，不再依赖别处的服务 ——
+// prompt-lib 优先找插件自带的，没有才回落到开发目录
 const EXT_PROMPT_LIB = process.env.LORA_MENU_PROMPT_LIB
-  || (fs.existsSync(path.join(HERE, 'prompt-lib')) ? path.join(HERE, 'prompt-lib') : path.join(DATA, 'prompt-lib'));
-const EXT_COMFY_ROOT = (process.env.LORA_MENU_COMFY_ROOT || '').trim();
-const EXT_LORAS = process.env.LORA_MENU_LORAS
-  || (EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'loras') : '');
+  || (fs.existsSync(path.join(HERE, 'prompt-lib'))
+    ? path.join(HERE, 'prompt-lib')
+    : path.join(DATA, 'prompt-lib'));
+const EXT_LORAS = process.env.LORA_MENU_LORAS || '';
+const EXT_COMFY_ROOT = process.env.LORA_MENU_COMFY_ROOT || '';
 const EXT_COMFY = process.env.LORA_MENU_COMFY || 'http://127.0.0.1:8188';
 const EXT_WB_DATA = process.env.LORA_MENU_WB_DATA
-  || (fs.existsSync(path.join(HERE, 'wb-data')) ? path.join(HERE, 'wb-data') : path.join(DATA, 'wb-data'));
+  || (fs.existsSync(path.join(HERE, 'wb-data'))
+    ? path.join(HERE, 'wb-data')
+    : path.join(DATA, 'wb-data'));
+// 数据目录：优先显式 LORA_MENU_DATA；否则用 AstrBot 正式数据目录（instance\core\data\plugin_data\...），
+// 这就是桌面端 items 206 条 / 预设 29 个所在的位置。只有实在找不到时才回落插件自带 _core\data。
+// AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
+// 解析规则与 start_remote_server.ps1 共用 remote-auth.mjs: resolveDataDir()（见 P0-1）。
 
-// 图库：本地出图目录（优先环境变量，其次 ComfyUI/output，否则落回插件数据 out 目录）
+// 图库：本地出图目录（优先环境变量，再找本机默认，否则落回 ComfyUI/output 或插件数据 out 目录）
 const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
-  || (EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output'))
-    ? path.join(EXT_COMFY_ROOT, 'output')
-    : path.join(DATA, 'out'));
+  || ((EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output'))) ? path.join(EXT_COMFY_ROOT, 'output') : path.join(DATA, 'out'));
 const FFMPEG_BIN = (() => {
   const cands = [
     process.env.LORA_MENU_FFMPEG,
@@ -50,6 +55,80 @@ const REMOVED_F = path.join(DATA, 'removed.json');   // 从菜单删掉的，别
 const THUMBS = path.join(DATA, 'thumbs');
 const PORT = Number(process.env.LORA_MENU_PORT || 5179);
 
+// ─── 安全远程接入（默认完全关闭：不设 LORA_MENU_HOST 就是原来的 127.0.0.1 本机模式）───
+// LORA_MENU_HOST=0.0.0.0 / Tailscale IP 时才启用；非回环绑定必须配置口令，否则拒绝启动。
+// 口令/会话/限速见 _core/remote-auth.mjs：crypto.randomBytes(32) 会话 Token、crypto.timingSafeEqual 口令摘要比对、
+// Cookie 为 HttpOnly + SameSite=Lax（HTTPS / X-Forwarded-Proto: https 下自动加 Secure）。
+const BIND_HOST = String(process.env.LORA_MENU_HOST || '127.0.0.1').trim() || '127.0.0.1';
+const remoteAuth = createRemoteAuth({
+  dataDir: DATA,
+  bindHost: BIND_HOST,
+  allowHostsRaw: process.env.LORA_MENU_ALLOW_HOSTS || '',
+});
+if (remoteAuth.configError) {
+  console.error('[安全远程接入] 口令配置无效，已拒绝启动：' + remoteAuth.configError);
+  console.error('  请运行 start_remote_server.ps1 -SetupPassword，或设 LORA_MENU_PASSWORD（12–256 位、无换行）。');
+  process.exit(1);
+}
+if (remoteAuth.authRequired && !remoteAuth.configured) {
+  console.error('[安全远程接入] 已拒绝启动：' + (remoteAuth.remoteBind ? ('LORA_MENU_HOST=' + BIND_HOST + ' 不是本机回环地址') : '已开启 LORA_MENU_REQUIRE_AUTH') + '，但还没有设置口令。');
+  console.error('  请运行 start_remote_server.ps1 -SetupPassword 生成 ' + path.join(DATA, 'remote-auth.json') + '（scrypt 存储串），或设 LORA_MENU_PASSWORD。');
+  process.exit(1);
+}
+
+// ─── 单实例数据锁：同一 DATA 目录只允许一个 server.mjs 进程写入（禁止双实例并发写）───
+const DATA_LOCK_FILE = path.join(DATA, '.server-instance.lock');
+const DATA_LOCK_TOKEN = process.pid + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+function dataLockRead() { try { return JSON.parse(fs.readFileSync(DATA_LOCK_FILE, 'utf8')); } catch (e) { return null; } }
+function releaseDataLock() {
+  try {
+    const o = dataLockRead();
+    if (o && Number(o.pid) === process.pid && o.token === DATA_LOCK_TOKEN) fs.unlinkSync(DATA_LOCK_FILE);   // 所有权检查：只删自己的锁
+  } catch (e) {}
+}
+function acquireDataLock() {
+  try { fs.mkdirSync(DATA, { recursive: true }); } catch (e) {}
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const fd = fs.openSync(DATA_LOCK_FILE, 'wx');
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, token: DATA_LOCK_TOKEN, port: PORT, host: BIND_HOST, started: Date.now() }));
+      try { fs.fsyncSync(fd); } catch (e) {}
+      fs.closeSync(fd);
+      // 写后回读确认（崩在写到一半时能被下一个进程当作 stale 清掉）
+      const chk = dataLockRead(); if (!chk || chk.token !== DATA_LOCK_TOKEN) throw new Error('lock verify');
+      process.once('exit', releaseDataLock);
+      for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) { try { process.once(sig, () => { releaseDataLock(); process.exit(0); }); } catch (e) {} }
+      return true;
+    } catch (e) {
+      if (e.code !== 'EEXIST') { if (e.message === 'lock verify') continue; console.error('[启动失败] 无法创建数据目录锁：' + e.message); process.exit(1); }
+      let beforeRaw = (() => { try { return fs.readFileSync(DATA_LOCK_FILE, 'utf8'); } catch (x) { return ''; } })();
+      // 空文件/半写 JSON：可能是另一个进程刚 open 还没 write（并发启动窗口），先给 400ms，再读；仍不可解析才当 stale
+      for (let w = 0; w < 8 && !String(beforeRaw || '').trim(); w++) { const e = Date.now() + 50; while (Date.now() < e) {} try { beforeRaw = fs.readFileSync(DATA_LOCK_FILE, 'utf8'); } catch (x) {} }
+      let owner = null; try { owner = JSON.parse(beforeRaw); } catch (e2) {}
+      for (let w = 0; w < 8 && !owner && String(beforeRaw || '').trim(); w++) { const e = Date.now() + 50; while (Date.now() < e) {} try { beforeRaw = fs.readFileSync(DATA_LOCK_FILE, 'utf8'); owner = JSON.parse(beforeRaw); } catch (e2) {} }
+      if (!owner) {
+        // 空文件/坏文件：不是“活锁”，删掉让本轮重新抢（异常退出留下的空壳也能恢复）
+        try { const nowRaw = fs.readFileSync(DATA_LOCK_FILE, 'utf8'); if (nowRaw === beforeRaw) fs.unlinkSync(DATA_LOCK_FILE); } catch (e2) {}
+        continue;
+      }
+      let alive = false;
+      if (Number(owner.pid) > 0) {
+        try { process.kill(Number(owner.pid), 0); alive = true; }
+        catch (e2) { if (e2.code === 'EPERM') alive = true; }
+      }
+      if (alive && Number(owner.pid) !== process.pid) {
+        console.error('[启动失败] 数据目录已被另一个 server.mjs 进程占用（pid=' + owner.pid + '）：' + DATA);
+        console.error('  禁止双实例并发写同一份数据。请先停掉已运行的服务，或给它指定另一份 LORA_MENU_DATA。');
+        process.exit(1);
+      }
+      // stale：只有内容仍是刚才读到的同一份才删（防并发误删新主）
+      try { const nowRaw = fs.readFileSync(DATA_LOCK_FILE, 'utf8'); if (nowRaw === beforeRaw) fs.unlinkSync(DATA_LOCK_FILE); } catch (e2) {}
+    }
+  }
+  console.error('[启动失败] 无法获得数据目录锁：' + DATA_LOCK_FILE); process.exit(1);
+}
+acquireDataLock();
+
 // 缩略图要缩一下再用（81 张原图合起来两百多兆，直接当缩略图滚动会卡）
 // 系统里本来就有这个 ffmpeg，不额外装东西
 const FFMPEG = process.env.LORA_MENU_FFMPEG || process.env.FFMPEG_PATH
@@ -58,7 +137,8 @@ let HAS_FF = false;
 try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
-// 预设的预览图放在 preset_gallery_dir（未配置时落回 DATA/preset-gallery）
+// 预设的预览图放在 D:\Lora\预览图（本机存在时优先沿用；新环境落回 DATA/preset-gallery）
+// 老的那套在 data/thumbs/_presets/ 里只存一张，启动时会自动搬过来
 const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR
   || path.join(DATA, 'preset-gallery');
 
@@ -303,9 +383,24 @@ function catCounts() {
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh'));
 }
 
+const PRESET_THUMB_CACHE = path.join(DATA, 'preset-thumb-cache');
 function send(res, code, body, type = 'application/json; charset=utf-8') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
-  res.end(body);
+  const headers = { 'Content-Type': type, 'Cache-Control': res.getHeader('Cache-Control') || 'no-cache' };
+  let payload = body;
+  const req = res.req;
+  const enc = String((req && req.headers && req.headers['accept-encoding']) || '');
+  const compressible = /^(?:text\/|application\/(?:json|javascript|manifest\+json))/i.test(type);
+  if (compressible && /\bgzip\b/i.test(enc) && payload != null && (!req || req.method !== 'HEAD')) {
+    const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
+    if (buf.length >= 1024) {
+      payload = zlib.gzipSync(buf, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+      headers['Vary'] = 'Accept-Encoding';
+      headers['Content-Length'] = String(payload.length);
+    }
+  }
+  res.writeHead(code, headers);
+  res.end(payload);
 }
 
 function body(req, limit) {
@@ -321,6 +416,7 @@ function body(req, limit) {
     });
     req.on('end', () => { if (!dead) ok(Buffer.concat(cs).toString('utf8')); });
     req.on('error', no);
+    req.on('aborted', () => no(new Error('aborted')));
   });
 }
 
@@ -336,6 +432,7 @@ function raw(req) {
     });
     req.on('end', () => ok(Buffer.concat(chunks)));
     req.on('error', no);
+    req.on('aborted', () => no(new Error('aborted')));
   });
 }
 
@@ -393,8 +490,61 @@ function walkWeights(root, depth = 0, out = [], seenDir = new Set()) {
   return out;
 }
 
+const CFT_ROOT = process.env.CFT_DATA_DIR || '';
+function loadCftThumbIndex() {
+  const byFile = new Map(), byModelId = new Map();
+  if (!CFT_ROOT) return { byFile, byModelId };
+  const haDir = path.join(CFT_ROOT, 'history_assets');
+  if (!fs.existsSync(haDir)) return { byFile, byModelId };
+  try {
+    const dhPath = path.join(CFT_ROOT, 'download_history.json');
+    if (fs.existsSync(dhPath)) {
+      const dh = JSON.parse(fs.readFileSync(dhPath, 'utf8'));
+      for (const x of (Array.isArray(dh) ? dh : [])) {
+        if (!x || !x.id || !x.filename) continue;
+        const hash = createHash('sha256').update(String(x.id)).digest('hex');
+        const jpg = path.join(haDir, hash + '.jpg');
+        if (fs.existsSync(jpg)) {
+          const fn = String(x.filename).toLowerCase();
+          byFile.set(fn, jpg);
+          byFile.set(path.basename(fn, path.extname(fn)), jpg);
+        }
+      }
+    }
+    for (const f of fs.readdirSync(haDir)) {
+      if (!f.endsWith('.json')) continue;
+      const jpg = path.join(haDir, f.slice(0, -5) + '.jpg');
+      if (!fs.existsSync(jpg)) continue;
+      try {
+        const j = JSON.parse(fs.readFileSync(path.join(haDir, f), 'utf8'));
+        const mid = String(j?.modelId || j?.id || '');
+        if (mid && !byModelId.has(mid)) byModelId.set(mid, jpg);
+      } catch {}
+    }
+  } catch {}
+  return { byFile, byModelId };
+}
+function findCftThumb(dir, stem, itemId, idx) {
+  if (!idx) return null;
+  const src = idx.byFile.get(stem.toLowerCase()) || idx.byFile.get((stem + '.safetensors').toLowerCase()) || (() => {
+    const ci = path.join(dir, stem + '.civitai.info');
+    if (!fs.existsSync(ci)) return null;
+    try {
+      const j = JSON.parse(fs.readFileSync(ci, 'utf8'));
+      const mid = String(j?.modelId || j?.id || '');
+      return mid ? (idx.byModelId.get(mid) || null) : null;
+    } catch { return null; }
+  })();
+  if (!src) return null;
+  try {
+    fs.mkdirSync(THUMBS, { recursive: true });
+    const dst = path.join(THUMBS, (itemId || require_md5(stem)) + path.extname(src).toLowerCase());
+    fs.copyFileSync(src, dst);
+    return dst;
+  } catch { return src; }
+}
 function findThumb(dir, stem) {
-  for (const ext of ['.preview.png', '.preview.jpg', '.png', '.jpg', '.jpeg', '.webp']) {
+  for (const ext of ['.preview.png', '.preview.jpg', '.preview.jpeg', '.preview.webp', '.png', '.jpg', '.jpeg', '.webp']) {
     const q = path.join(dir, stem + ext);
     if (fs.existsSync(q)) return q;
   }
@@ -404,6 +554,36 @@ function findThumb(dir, stem) {
 function isInside(parent, child) {
   const r = path.relative(parent, child);
   return !!r && !r.startsWith('..') && !path.isAbsolute(r);
+}
+function isInsideOrSame(parent, child) { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); }
+
+// P1-7 真实路径授权：所有 LoRA 文件移动/删除先按 realpath 校验，只允许
+//   LORAS 根 → 以及根下一层「合法 Junction 挂载」（/api/scan 的 ensureJunction 建）的真实目录。
+// 不用 lexical path 比较，避免 .. / 符号链接逃逸；合法 junction 仍能正常用（不砍用户挂载）。
+function allowedLoraRealRoots() {
+  const roots = new Set();
+  try { roots.add(fs.realpathSync.native(LORAS).toLowerCase()); } catch {}
+  try {
+    for (const e of fs.readdirSync(LORAS, { withFileTypes: true })) {
+      if (!e.isSymbolicLink()) continue;
+      try {
+        const lp = path.join(LORAS, e.name);
+        if (fs.statSync(lp).isDirectory()) roots.add(fs.realpathSync.native(lp).toLowerCase());
+      } catch (e2) {}
+    }
+  } catch (e) {}
+  return roots;
+}
+function authorizedLoraRealPath(loader) {
+  if (typeof loader !== 'string' || !loader || loader.includes('\0')) throw new Error('非法 LoRA 路径');
+  const lexical = path.resolve(LORAS, loader);
+  let real;
+  try { real = fs.realpathSync.native(lexical); } catch (e) { throw new Error('LoRA 文件不存在'); }
+  const st = fs.statSync(real);
+  if (!st.isFile()) throw new Error('LoRA 路径不是文件');
+  const low = real.toLowerCase();
+  for (const root of allowedLoraRealRoots()) if (isInsideOrSame(root, low)) return real;
+  throw new Error('LoRA 文件路径未授权（不在 LORAS 或已挂载的合法 Junction 内）');
 }
 
 // 读 lora 旁边的简介文件：先找 <stem>.json（纯文本版），再退到 .civitai.info（HTML 版）
@@ -703,8 +883,6 @@ const BS = String.fromCharCode(92);
 const WB_DATA = EXT_WB_DATA;
 const DAN_DIR = path.join(WB_DATA, 'danbooru');
 const DANBOORU_DB = process.env.LORA_MENU_DANBOORU_DB || [
-  path.resolve(HERE, '..', 'danbooru.db'),
-  path.join(DATA, 'danbooru.db'),
   path.resolve(DATA, '..', 'astrbot_plugin_danbooru_search', 'danbooru.db'),
   path.resolve(HERE, '..', '..', 'astrbot_plugin_danbooru_search', 'danbooru.db'),
 ].find(p0 => { try { return fs.existsSync(p0); } catch { return false; } }) || '';
@@ -1054,12 +1232,10 @@ const STUDIO_F = path.join(HERE, 'studio.html');
 const FORGE_F = path.join(DATA, 'forge.json');
 const LMETA_F = path.join(DATA, 'loras_meta.json');
 const SKILLS_D = path.join(DATA, 'model-skills');
-const CKPT_D = EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'checkpoints') : '';
-const WF_D = EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'user', 'default', 'workflows') : '';
-const UNET_D = EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'diffusion_models') : '';
-const OUT_D = (EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output')))
-  ? path.join(EXT_COMFY_ROOT, 'output')
-  : path.join(DATA, 'out');
+const CKPT_D = path.join(EXT_COMFY_ROOT, 'models', 'checkpoints');
+const WF_D = path.join(EXT_COMFY_ROOT, 'user', 'default', 'workflows');
+const UNET_D = path.join(EXT_COMFY_ROOT, 'models', 'diffusion_models');
+const OUT_D = path.join(EXT_COMFY_ROOT, 'output');
 let COMFY = EXT_COMFY;
 
 function isLocalComfy(url) {
@@ -1105,15 +1281,15 @@ function saveRemoteOutputToGallery(relPath, buf) {
   return '';
 }
 
-function scanDir(dir, acc, depth) {
+function scanDir(dir, acc, depth, extensions = EXT) {
   acc = acc || []; depth = depth || 0;
   if (depth > 3) return acc;
   let ents = [];
   try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return acc; }
   for (const e of ents) {
     const full = path.join(dir, e.name);
-    if (e.isDirectory()) scanDir(full, acc, depth + 1);
-    else if (EXT.has(path.extname(e.name).toLowerCase())) acc.push(full);
+    if (e.isDirectory()) scanDir(full, acc, depth + 1, extensions);
+    else if (extensions.has(path.extname(e.name).toLowerCase())) acc.push(full);
   }
   return acc;
 }
@@ -1191,26 +1367,32 @@ function wfFiles() {
     return fs.readdirSync(WF_D)
       .filter(f => /\.json$/i.test(f) && !f.startsWith('.'))
       .map(f => {
-        const full = path.join(WF_D, f);
+        const full = wfPath(f);   // 枚举与读取共用同一 realpath/类型/大小边界
+        if (!full) return null;
         const st = fs.statSync(full);
         let steps = 0;
         try { steps = extractWorkflowSteps(JSON.parse(fs.readFileSync(full, 'utf8'))); } catch (e) {}
         return { name: f, mtime: st.mtimeMs, kb: Math.round(st.size / 1024), steps, remote: false };
       })
+      .filter(Boolean)
       .sort((a, b) => b.mtime - a.mtime);
   } catch (e) { return []; }
 }
 function wfPath(name) {
-  if (!WF_D) return '';
-  const safe = String(name || '').replace(/[\\/]/g, '');
-  if (!safe || safe !== name || !/\.json$/i.test(safe)) return '';
-  const f = childPath(WF_D, safe);
-  return fs.existsSync(f) && fs.statSync(f).isFile() && fs.statSync(f).size <= 16*1048576 ? f : '';
+  const raw = String(name || '');
+  if (!raw || raw !== name || /[\\/:]/.test(raw) || raw.includes('..') || !/\.json$/i.test(raw)) return '';
+  try {
+    const rootReal = fs.realpathSync.native(WF_D);
+    const rf = fs.realpathSync.native(path.join(WF_D, raw));
+    if (!isInsideOrSame(rootReal, rf)) return '';
+    const st = fs.statSync(rf);
+    return st.isFile() && st.size <= 16 * 1048576 ? rf : '';
+  } catch (e) { return ''; }
 }
 async function readRemoteWorkflow(name, timeoutMs = 4000) {
   if (isLocalComfy(COMFY)) return null;
-  const safe = String(name || '').replace(/[\\/]/g, '');
-  if (!safe || safe.includes('..') || safe.includes(':')) return null;
+  const safe = String(name || '');
+  if (!safe || /[\\/:]/.test(safe) || safe.includes('..') || !/\.json$/i.test(safe)) return null;
   try {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -1335,8 +1517,12 @@ function findTextNode(graph, startKey, fromId) {
     if (/CLIPTextEncode|TextEncode/i.test(nd.class_type)) return id;
     const ins = nd.inputs || {};
     const KEYS = ['conditioning', 'conditioning_1', 'conditioning_2', 'positive', 'negative', 'model', 'clip'];
-    const extra = Object.keys(ins).filter(k => /^any_/.test(k)).sort().reverse();
-    for (const k of KEYS.concat(extra)) {
+    // 2026-12-21：白垩光实际工作流是 30 → 12 → 21 → 22，21 是 easy cleanGpuUsed 的 * 透传节点。
+    // 旧逻辑只认几个硬编码键 + any_* 前缀，漏了它（其输入键叫 anything）。这里把其余 link 型输入
+    // 按字典序也兜底走一遍，任何中间透传/重命名节点都能穿过。
+    const tried = new Set(KEYS);
+    const rest = Object.keys(ins).filter(k => !tried.has(k)).sort();
+    for (const k of KEYS.concat(rest)) {
       const v = ins[k];
       if (Array.isArray(v) && v.length === 2 && graph[v[0]]) { const r = walk(v[0]); if (r) return r; }
     }
@@ -1352,18 +1538,33 @@ function injectWorkflow(graph, o) {
   const sampler = ids.find(id => /^(?:KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type));
   if (sampler) {
     const si = graph[sampler].inputs || {};
-    let pn = null;
+    const pn = findTextNode(graph, 'positive', sampler);
+    const pv = pn && graph[pn].inputs && graph[pn].inputs.text;
+    const up = Array.isArray(pv) && pv.length === 2 && graph[pv[0]];
+    const pK2 = !!(up && up.class_type === 'K2EditorialBuilder');
     if (o.pos) {
-      pn = findTextNode(graph, 'positive', sampler);
-      if (pn && graph[pn].inputs && 'text' in graph[pn].inputs) { graph[pn].inputs.text = String(o.pos); notes.push('正向写进 #' + pn); }
+      if (pK2) {
+        notes.push('正向保留 K2-Editorial 节点 #' + pv[0] + '（未覆盖连线）');
+      } else if (pn && graph[pn].inputs && 'text' in graph[pn].inputs) {
+        graph[pn].inputs.text = String(o.pos);
+        notes.push('正向写进 #' + pn);
+      }
     }
     if (o.neg) {
       const nn = findTextNode(graph, 'negative', sampler);
-      if (nn && nn !== pn && graph[nn].inputs && 'text' in graph[nn].inputs) { graph[nn].inputs.text = String(o.neg); notes.push('负向写进 #' + nn); }
-      else if (nn && nn === pn) notes.push('负向和正向是同一个编码节点，跳过负向');
+      const nv = nn && graph[nn].inputs && graph[nn].inputs.text;
+      const nup = Array.isArray(nv) && nv.length === 2 && graph[nv[0]];
+      if (nup && nup.class_type === 'K2EditorialBuilder') {
+        notes.push('负向保留 K2-Editorial 节点 #' + nv[0] + '（未覆盖连线）');
+      } else if (nn && nn !== pn && graph[nn].inputs && 'text' in graph[nn].inputs) {
+        graph[nn].inputs.text = String(o.neg); notes.push('负向写进 #' + nn);
+      } else if (nn && nn === pn) notes.push('负向和正向是同一个编码节点，跳过负向');
     }
     if (o.stepsForce && Number(o.steps) > 0 && 'steps' in si) si.steps = Number(o.steps);
     else if ('steps' in si) notes.push('步数用工作流的 ' + si.steps);
+    if (Object.hasOwn(si, 'cfg') && Number.isFinite(o.cfg)) si.cfg = o.cfg;
+    if (Object.hasOwn(si, 'sampler_name') && typeof o.sampler === 'string' && o.sampler.trim()) si.sampler_name = o.sampler.trim();
+    if (Object.hasOwn(si, 'scheduler') && typeof o.scheduler === 'string' && o.scheduler.trim()) si.scheduler = o.scheduler.trim();
     if (Number(o.seed) > 0 && 'seed' in si) si.seed = Number(o.seed);
     else if ('seed' in si && !Array.isArray(si.seed)) si.seed = Math.floor(Math.random()*2**48);
   }
@@ -1437,7 +1638,20 @@ function injectWorkflow(graph, o) {
   } else if (sampler && !loras.length) {
     notes.push('没勾 lora，用工作流自带的');
   }
-  if (o.base && o.kind) {
+  if (o.base && o.kind && Array.isArray(o.modelNodeIds)) {
+    // Only replace the requested loaders. Other branches may use different models.
+    for (const id of o.modelNodeIds) {
+      const node = Object.hasOwn(graph, id) && graph[id];
+      const inputs = node?.inputs || {};
+      const key = o.kind === 'ckpt' ? 'ckpt_name' : ('gguf_name' in inputs ? 'gguf_name' : 'unet_name');
+      if (!/load/i.test(node?.class_type || '') || typeof inputs[key] !== 'string' ||
+          /\.gguf$/i.test(inputs[key]) !== /\.gguf$/i.test(o.base)) {
+        throw Error('工作流底模节点已变化，请刷新后重试');
+      }
+      inputs[key] = o.base;
+    }
+    notes.push('模型换成 ' + o.base);
+  } else if (o.base && o.kind) {
     let hit = 0;
     for (const id of ids) {
       const nd = graph[id];
@@ -1447,8 +1661,10 @@ function injectWorkflow(graph, o) {
     }
     if (hit) notes.push('模型换成 ' + o.base);
   }
-  // 尺寸：显式传 w/h 优先；否则竖图默认 1024×1536（爸 2026-11-25 定），横图/方图不动
-  {
+  // 工作流画幅必须保留宽高连线，包括多分支和根据输入图动态计算的尺寸。
+  if (o.workflowResolution === true) {
+    notes.push('沿用工作流分辨率');
+  } else {
     const wantW = Number(o.w) > 0 ? Number(o.w) : 0;
     const wantH = Number(o.h) > 0 ? Number(o.h) : 0;
     const LAT = /^(EmptyLatentImage|EmptyFlux2LatentImage|EmptySD3LatentImage)$/;
@@ -1600,6 +1816,124 @@ async function comfyCall(p, opt, target = COMFY) {
 // 生成任务内存表：pid → {started, base, state, msg, images}
 const GEN = new Map();
 
+// ─── 绘图任务限流：会话并发 / 全局任务 / 有限队列 / 超时 / 重复提交保护 ───
+const GEN_MAX_ACTIVE = Math.max(1, Number(process.env.LORA_MENU_GEN_MAX_ACTIVE || 4) || 4);
+const GEN_MAX_PER_SESSION = Math.max(1, Number(process.env.LORA_MENU_GEN_MAX_PER_SESSION || 2) || 2);
+const GEN_MAX_QUEUE = Math.max(0, Number(process.env.LORA_MENU_GEN_MAX_QUEUE || 20) || 20);
+const GEN_QUEUE_TIMEOUT_MS = Math.max(1000, Number(process.env.LORA_MENU_GEN_QUEUE_TIMEOUT_MS || 120000) || 120000);
+const GEN_TASK_TIMEOUT_MS = Math.max(1000, Number(process.env.LORA_MENU_GEN_TASK_TIMEOUT_MS || 600000) || 600000);
+const GEN_DUP_WINDOW_MS = Math.max(0, Number(process.env.LORA_MENU_GEN_DUP_WINDOW_MS || 4000) || 4000);
+const GEN_ACTIVE = new Map();       // slotKey -> {session, expiresAt}
+const GEN_WAITERS = [];
+const GEN_DUP = new Map();          // signature -> {at, pid}
+const GEN_INFLIGHT = new Map();     // signature -> {promise}（同内容并发只发一次上游）
+let GEN_SLOT_SEQ = 0;
+const GEN_SESSION_SALT = randomBytes(16);   // 独立内部会话编号的盐（绝不返回给客户端、不是 Cookie 片段）
+
+function genSessionKey(req) {
+  const m = /(?:^|;\s*)lm_session=([^;]+)/.exec(String(req.headers.cookie || ''));
+  const h = createHash('sha256').update(GEN_SESSION_SALT).update(m ? m[1] : ('anon:' + String((req.socket && req.socket.remoteAddress) || 'unknown')));
+  return (m ? 'gs_' : 'ga_') + h.digest('hex').slice(0, 24);
+}
+function genCountSession(session) { let n = 0; for (const v of GEN_ACTIVE.values()) if (v.session === session) n++; return n; }
+function genSlotKey() { return 'slot:' + (++GEN_SLOT_SEQ); }
+function genPump() {
+  while (GEN_ACTIVE.size < GEN_MAX_ACTIVE && GEN_WAITERS.length) {
+    let idx = -1;
+    for (let i = 0; i < GEN_WAITERS.length; i++) if (genCountSession(GEN_WAITERS[i].session) < GEN_MAX_PER_SESSION) { idx = i; break; }
+    if (idx < 0) break;
+    const e = GEN_WAITERS.splice(idx, 1)[0];
+    if (e.done) continue;
+    e.done = true; clearTimeout(e.timer);
+    const k = genSlotKey(); GEN_ACTIVE.set(k, { session: e.session, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS });
+    e.resolve({ ok: true, slotKey: k });
+  }
+}
+function genCleanup() {
+  const now = Date.now();
+  for (const [k, v] of GEN_ACTIVE) if (v.expiresAt <= now) {
+    if (v.pid) { const jj = GEN.get(v.pid); if (jj && jj.state !== 'done' && jj.state !== 'error') { jj.state = 'error'; jj.error = 'timeout'; jj.terminal = genTimeoutPayload(jj, v.pid); } }
+    GEN_ACTIVE.delete(k);
+  }
+  for (const [k, v] of GEN_DUP) if (now - v.at > 60000) GEN_DUP.delete(k);
+  genPump();
+}
+function genRelease(slotKey) { GEN_ACTIVE.delete(slotKey); genPump(); }
+function genSlotDone(pid) { for (const [k, v] of GEN_ACTIVE) if (v && v.pid === pid) { GEN_ACTIVE.delete(k); genPump(); return true; } return false; }
+function acquireGenSlot(session) {
+  genCleanup();
+  if (genCountSession(session) >= GEN_MAX_PER_SESSION) return Promise.resolve({ ok: false, status: 429, code: 'GEN_SESSION_LIMIT', error: '这个会话同时出图的任务太多了，等前一张完成再开画' });
+  if (GEN_ACTIVE.size < GEN_MAX_ACTIVE) { const k = genSlotKey(); GEN_ACTIVE.set(k, { session, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS }); return Promise.resolve({ ok: true, slotKey: k }); }
+  if (GEN_WAITERS.length >= GEN_MAX_QUEUE) return Promise.resolve({ ok: false, status: 429, code: 'GEN_QUEUE_FULL', error: '出图队列已满，请稍后再试' });
+  return new Promise((resolve) => {
+    const e = { session,resolve,done:false,timer:null };
+    e.timer = setTimeout(() => { if (e.done) return; e.done = true; const i = GEN_WAITERS.indexOf(e); if (i >= 0) GEN_WAITERS.splice(i,1); resolve({ ok:false,status:429,code:'GEN_QUEUE_TIMEOUT',error:'排队超时，请稍后再试' }); }, GEN_QUEUE_TIMEOUT_MS);
+    GEN_WAITERS.push(e); genPump();
+  });
+}
+const genCleanupTimer = setInterval(genCleanup, 30000); if (genCleanupTimer.unref) genCleanupTimer.unref();
+
+// P0-5：任务响应只给显式白名单字段，绝不把内部 GEN 对象（session/slotKey/expiresAt/cachedOut）直接回给客户端。
+function genPublicMeta(job) {
+  if (!job || typeof job !== 'object') return null;
+  return { started: job.started, base: job.base, nodes: job.nodes, remote: !!job.remote, state: job.state || 'running' };
+}
+// 第五轮 P0-2：图片身份统一为 `type:relpath`（temp / output 同名不同命，绝不混）。
+function genOutKey(outType, rel) { return (outType === 'temp' ? 'temp' : 'output') + ':' + String(rel || '').replace(/\\/g, '/'); }
+// P0-2（第四轮）：服务端维护「该任务实际产出的文件清单」——输出图片归属要同时验会话、任务、具体文件。
+function genRecordOutputs(job, ent) {
+  if (!job || !ent || !ent.outputs) return;
+  if (!(job.outputFiles instanceof Set)) job.outputFiles = new Set();
+  for (const nodeId of Object.keys(ent.outputs || {})) for (const im of (ent.outputs[nodeId].images || [])) {
+    const rel = String((im.subfolder ? im.subfolder + '/' : '') + im.filename).replace(/\\/g, '/');
+    if (rel) job.outputFiles.add(genOutKey(im.type === 'temp' ? 'temp' : 'output', rel));
+  }
+}
+function genImageItems(ent, pid, job) {
+  const useRemote = job ? !!job.remote : !isLocalComfy(COMFY);
+  const images = [];
+  for (const nodeId of Object.keys(ent.outputs || {})) for (const im of (ent.outputs[nodeId].images || [])) {
+    const rel = (im.subfolder ? im.subfolder + '/' : '') + im.filename;
+    const qExtra = '&pid=' + encodeURIComponent(pid) + (useRemote ? '&remote=1':'') + (im.type === 'temp' ? '&type=temp':'');
+    images.push({ node: nodeId, filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output', url: '/api/out?f=' + encodeURIComponent(rel) + qExtra });
+  }
+  return images;
+}
+function genTerminalPayload(job, pid, ent) {
+  const status = ent.status || {};
+  const state = (status.completed === true && status.status_str === 'success') ? 'done' : (status.status_str === 'error' ? 'error' : '');
+  if (!state) return null;
+  return { ok: true, pid, state, msg: status.status_str || '', images: genImageItems(ent, pid, job), meta: genPublicMeta(job),
+    error: (status.messages || []).filter(m => m[0] === 'execution_error').map(m => m[1])[0] || null };
+}
+function genTimeoutPayload(job, pid) {
+  return { ok: true, pid, state: 'error', msg: 'timeout', images: [], meta: genPublicMeta(job), error: '出图任务超时，已释放排队名额' };
+}
+// P1-4：客户端走了也要在服务端继续推动终态/释放名额（5s 一次轻量查 ComfyUI /history）。
+let GEN_SYNC_BUSY = false;
+async function genSyncOnce() {
+  if (GEN_SYNC_BUSY) return;
+  GEN_SYNC_BUSY = true;
+  try {
+    for (const [pid, job] of GEN) {
+      if (!job || job.state === 'done' || job.state === 'error') continue;
+      if (job.expiresAt && Date.now() > job.expiresAt) { job.state = 'error'; job.error = 'timeout'; job.terminal = genTimeoutPayload(job, pid); genSlotDone(pid); continue; }
+      try {
+        const hr = await comfyCall('/history/' + encodeURIComponent(pid), undefined, job.comfy || COMFY);
+        const ent = hr.json && hr.json[pid];
+        if (ent) {
+          genRecordOutputs(job, ent);
+          const st = ent.status || {};
+          if (st.completed === true && st.status_str === 'success') job.state = 'done';
+          else if (st.status_str === 'error') job.state = 'error';
+          if (job.state === 'done' || job.state === 'error') { job.terminal = genTerminalPayload(job, pid, ent); genSlotDone(pid); }
+        }
+      } catch (e) {}
+    }
+  } finally { GEN_SYNC_BUSY = false; }
+}
+const genSyncTimer = setInterval(() => { genSyncOnce().catch(() => {}); }, Math.max(1000, Number(process.env.LORA_MENU_GEN_SYNC_MS || 5000) || 5000)); if (genSyncTimer.unref) genSyncTimer.unref();
+
 /* ══════════ 漫画工作台（moss-manga-studio）══════════
    它是个自带前端的独立小服务，前端全用绝对路径（/api/...、/app.mjs），
    挂到 /manga/ 子路径下会全断，所以让它自己占一个端口，这边用 iframe 嵌。
@@ -1638,6 +1972,7 @@ async function startManga() {
     }
     return { ok: true, port: MANGA_PORT, url: `http://127.0.0.1:${MANGA_PORT}/`, spawned: false };
   }
+  let mangaErrTail = '';
   try {
     const env = Object.assign({}, process.env, {
       PORT: String(MANGA_PORT),
@@ -1645,7 +1980,10 @@ async function startManga() {
       MOSS_CONFIG: path.join(DATA, 'manga', 'config'),
       MOSS_ARCHIVE: ARCHIVE,
     });
-    MANGA_PROC = spawn(process.execPath, [entry], { cwd: MANGA_DIR, env, stdio: 'ignore', windowsHide: true });
+    MANGA_PROC = spawn(process.execPath, [entry], { cwd: MANGA_DIR, env, stdio: ['ignore','ignore','pipe'], windowsHide: true });
+    if (MANGA_PROC.stderr) MANGA_PROC.stderr.on('data', (d) => {
+      const s = String(d); mangaErrTail = (mangaErrTail + s).slice(-2000); console.error('[manga]', s.trim());
+    });
     MANGA_PROC.on('exit', () => { MANGA_PROC = null; });
     MANGA_PROC.on('error', () => { MANGA_PROC = null; });
     MANGA_PROC.unref();
@@ -1656,7 +1994,7 @@ async function startManga() {
     await new Promise((r) => setTimeout(r, 250));
     if (await mangaPing()) return { ok: true, port: MANGA_PORT, url: `http://127.0.0.1:${MANGA_PORT}/`, spawned: true };
   }
-  return { ok: false, error: `漫画工作台 20 秒没起来（端口 ${MANGA_PORT}）` };
+  return { ok: false, error: `漫画工作台 20 秒没起来（端口 ${MANGA_PORT}）` + (mangaErrTail ? '：' + mangaErrTail.slice(-300) : '') };
 }
 
 function validateParams(params) {
@@ -1694,28 +2032,130 @@ import {atomic,childPath,requestObject} from './http-guards.mjs';
 function boundedWeight(value) {
   const w = Number(value ?? 1);
   if (!Number.isFinite(w)) throw Error('无效权重');
-  return Math.min(2, Math.max(0,w));
+  return Math.min(2, Math.max(-2,w));
 }
 async function limited(response, cap = 64 * 1024 * 1024) {
   const chunks = [];
   let n = 0;
-  for await (const chunk of response.body) {
+  // fetch Response 用 response.body（ReadableStream）；node http.get 的 IncomingMessage 本身可迭代，没有 .body
+  const stream = response && response.body ? response.body : response;
+  for await (const chunk of stream) {
     if ((n += chunk.length) > cap) throw Error('响应过大');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
 }
 
+// ─── 远程权限隔离 / HTTP 方法白名单 ───────────────────────────────
+// 每个已知接口先按表校验 HTTP 方法：写接口不再「万能方法」，GET 只读、POST 才写。
+const API_METHOD_RULES = [
+  [/^\/api\/health$/, ['GET', 'HEAD']],
+  [/^\/api\/auth\/(?:session|status)$/, ['GET']],
+  [/^\/api\/auth\/(?:login|logout)$/, ['POST']],
+  [/^\/api\/items$/, ['GET']],
+  [/^\/api\/manga\/url$/, ['GET']],
+  [/^\/api\/auto-zh$/, ['GET', 'POST']],
+  [/^\/api\/prompts$/, ['GET']],
+  [/^\/api\/prompts\/import$/, ['POST']],
+  [/^\/api\/prompt$/, ['GET']],
+  [/^\/api\/prompt-selected$/, ['GET', 'POST']],
+  [/^\/api\/selected$/, ['GET', 'POST']],
+  [/^(?:\/api)?\/preset-thumb\//, ['GET', 'POST']],
+  [/^\/api\/presets$/, ['GET', 'POST']],
+  [/^\/api\/removed$/, ['GET', 'POST']],
+  [/^\/api\/remove$/, ['GET', 'POST']],
+  [/^\/api\/scan$/, ['POST']],
+  [/^\/api\/dedup$/, ['GET', 'POST']],
+  [/^\/api\/dedup\/disk$/, ['POST']],
+  [/^\/api\/cats$/, ['GET', 'POST']],
+  [/^\/api\/item-cat$/, ['POST']],
+  [/^(?:\/api)?\/thumb\//, ['GET', 'POST']],
+  [/^\/api\/tags\/custom$/, ['GET', 'POST']],
+  [/^\/api\/tags\/card-img\//, ['GET']],
+  [/^\/api\/tags\/presets$/, ['GET', 'POST']],
+  [/^\/api\/tags\/pgcat$/, ['GET']],
+  [/^\/api\/tags\/danbooru-rand-char$/, ['GET']],
+  [/^\/api\/tags$/, ['GET']],
+  [/^\/api\/costumes$/, ['GET']],
+  [/^\/api\/costumes\/prompt$/, ['POST']],
+  [/^\/api\/poses$/, ['GET']],
+  [/^\/api\/studio$/, ['GET']],
+  [/^\/api\/loras-meta$/, ['POST']],
+  [/^\/api\/forge$/, ['GET', 'POST']],
+  [/^\/api\/skill$/, ['GET', 'POST']],
+  [/^\/api\/comfy-target$/, ['GET', 'POST']],
+  [/^\/api\/gen\/ping$/, ['GET']],
+  [/^\/api\/workflows$/, ['GET']],
+  [/^\/api\/gen\/settings$/, ['POST']],
+  [/^\/api\/gen$/, ['GET', 'POST']],
+  [/^\/api\/out$/, ['GET']],
+];
+function allowedRouteMethods(method, pathname) {
+  const m = method === 'HEAD' ? 'GET' : method;
+  for (const [re, allowed] of API_METHOD_RULES) if (re.test(pathname)) return allowed.includes(m);
+  return null;
+}
+// P0-4 / 第四轮：普通远程会话采用「写操作允许列表」而不是黑名单——不在表里的写请求一律 403。
+// 第四轮再收紧：共享衣装提示词（/api/costumes/prompt）以及共享配置（selected/prompt-selected/forge/gen-settings）
+// 全部只读；普通远程会话唯一允许的写是发起生成本身（请求里带完整 pos/neg/loras/params，不需要改共享存档）。
+const REMOTE_WRITE_ALLOW = new Set(['/api/gen']);
+const STUDIO_MODULES_ON = process.env.LORA_MENU_ENABLE_STUDIO_MODULES === '1';
+const ROULETTE_PORT = Number(process.env.LORA_ROULETTE_PORT || 3010);
+const PROMPT_CRAFT_PORT = Number(process.env.PROMPT_CRAFT_BRIDGE_PORT || 5189);
+const LOCAL_ONLY_PATHS_ANY = new Set(['/api/scan', '/api/dedup', '/api/dedup/disk']);
+function isLocalOnlyBlocked(method, pathname) {
+  if (LOCAL_ONLY_PATHS_ANY.has(pathname)) return true;
+  if (STUDIO_MODULES_ON && (pathname.startsWith('/api/prompt-craft/') || pathname.startsWith('/api/roulette/'))) return false;
+  const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  if (isWrite && !REMOTE_WRITE_ALLOW.has(pathname)) return true;
+  return false;
+}
+function proxyLocalHttp(req, res, targetPort, targetPath, timeoutMs = 120000) {
+  return new Promise((resolve) => {
+    const headers = {};
+    if (req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
+    if (req.headers['content-length']) headers['content-length'] = req.headers['content-length'];
+    headers['host'] = '127.0.0.1:' + targetPort;
+    const proxyReq = http.request({ host: '127.0.0.1', port: targetPort, method: req.method, path: targetPath, headers, timeout: timeoutMs }, (pr) => {
+      const ct = pr.headers['content-type'] || 'application/octet-stream';
+      const outHeaders = { 'Content-Type': ct, 'Cache-Control': res.getHeader('Cache-Control') || 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+      res.writeHead(pr.statusCode || 502, outHeaders);
+      pr.pipe(res);
+      pr.on('end', () => resolve(true));
+      pr.on('error', () => { try { res.destroy(); } catch {} resolve(true); });
+    });
+    req.once('aborted', () => proxyReq.destroy());
+    req.once('error', err => proxyReq.destroy(err));
+    res.once('close', () => {
+      if (!res.writableFinished) proxyReq.destroy();
+      resolve(true);
+    });
+    proxyReq.on('timeout', () => {
+      proxyReq.destroy(new Error('timeout'));
+    });
+    proxyReq.on('error', (err) => {
+      if (!res.destroyed && !res.headersSent) send(res, 502, JSON.stringify({ ok: false, error: '本机子服务未响应：' + String(err.message || err) }));
+      resolve(true);
+    });
+    if (req.method === 'GET' || req.method === 'HEAD') proxyReq.end();
+    else req.pipe(proxyReq);
+  });
+}
+
+import { createDiskDedup } from './disk-dedup.mjs';
+const diskDedup = createDiskDedup({loras:LORAS,reload:reloadItems,
+  paths:{items:ITEMS_F,accel:ACCEL_F,sel:SEL_F,presets:PRESETS_F,removed:REMOVED_F}});
 const server = http.createServer(async (req, res) => {
   try {
 
   res.on('error', () => res.destroy());
   res.setHeader('X-Content-Type-Options','nosniff');
-  const host = req.headers.host;
+  const host = String(req.headers.host || '').trim();
   const origin = req.headers.origin;
-  const local = ['127.0.0.1','localhost','[::1]'].some(h => host === h + ':' + req.socket.localPort);
-  const foreign = origin ? origin !== 'http://' + host : ['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
-  if (!local || foreign || !req.url.startsWith('/') || req.url.startsWith('//')) {
+  const hostOk = remoteAuth.hostAllowed(host, req.socket.localPort);
+  const originOk = !origin || remoteAuth.originAllowed(origin, host);
+  const foreign = origin ? !originOk : ['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
+  if (!hostOk || foreign || !req.url.startsWith('/') || req.url.startsWith('//')) {
     res.writeHead(403); return res.end('Forbidden');
   }
 
@@ -1725,6 +2165,67 @@ const server = http.createServer(async (req, res) => {
   }
   const u = new URL(req.url, 'http://x');
   const p = decodeURIComponent(u.pathname);
+  // 私人成图 / 私人缩略图（LoRA、预设、标签卡）一律 private：默认 no-store；手机端显式 ?c=1 时允许 7 天仅本机私有缓存（绝不进公共 CDN）
+  if (p === '/api/out' || p.startsWith('/api/thumb/') || p.startsWith('/thumb/') || p.startsWith('/api/preset-thumb/') || p.startsWith('/preset-thumb/') || p.startsWith('/api/tags/card-img/') || p.startsWith('/api/gallery/thumb')) {
+    const isThumb = p !== '/api/out';
+    const wantPrivateCache = isThumb && u.searchParams.get('c') === '1';
+    res.setHeader('Cache-Control', wantPrivateCache ? 'private, max-age=31536000, immutable' : 'private, no-store');
+  }
+
+  // ─── 安全远程接入：公开端点（健康检查 / 登录会话，无需登录）───
+  if (p === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+    return send(res, 200, JSON.stringify({ ok: true, name: 'lora-menu', authRequired: remoteAuth.authRequired }));
+  }
+  if ((p === '/api/auth/session' || p === '/api/auth/status') && req.method === 'GET') {
+    return send(res, 200, JSON.stringify({ ok: true, authenticated: remoteAuth.isAuthenticated(req) || remoteAuth.isLocalOperator(req), authRequired: remoteAuth.authRequired, localOperator: remoteAuth.isLocalOperator(req) }));
+  }
+  if (p === '/api/auth/login' && req.method === 'POST') {
+    const key = remoteAuth.clientKey(req);
+    const locked = remoteAuth.lockedFor(key);
+    if (locked > 0) {
+      res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(locked), 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: '尝试太频繁，请稍后再试（' + locked + ' 秒）' }));
+    }
+    let j = {};
+    try { j = requestObject(await body(req, 8192)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: '请求格式错误' })); }
+    if (!remoteAuth.authRequired) return send(res, 200, JSON.stringify({ ok: true, authRequired: false, note: '本机模式无需登录' }));
+    if (!remoteAuth.checkPassword(typeof j.password === 'string' ? j.password : '')) {
+      const st = remoteAuth.noteFailure(key);
+      await new Promise((r) => setTimeout(r, 250));
+      if (st.locked) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(st.retryAfter), 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: false, error: '口令错误次数过多，已锁定 ' + st.retryAfter + ' 秒' }));
+      }
+      return send(res, 401, JSON.stringify({ ok: false, error: '口令不对' }));
+    }
+    remoteAuth.clearFailures(key);
+    const sess = remoteAuth.issueSession();
+    res.setHeader('Set-Cookie', remoteAuth.cookieFor(req, sess.token, sess.maxAgeSec));
+    return send(res, 200, JSON.stringify({ ok: true, expiresIn: sess.maxAgeSec }));
+  }
+  if (p === '/api/auth/logout' && req.method === 'POST') {
+    remoteAuth.destroySession(req);
+    res.setHeader('Set-Cookie', remoteAuth.clearCookieFor(req));
+    return send(res, 200, JSON.stringify({ ok: true }));
+  }
+
+  // ─── 安全远程接入：除公开端点与静态白名单外，未登录一律 401 ───
+  // 本机直连（真回环 socket + 回环 Host，无转发头）视为本机操作者：不要求口令，AstrBot 的 127.0.0.1 请求桥照旧能通。
+  if (remoteAuth.authRequired && !remoteAuth.isLocalOperator(req) && !remoteAuth.isAuthenticated(req) && !remoteAuth.isPublicPath(req.method, p)) {
+    if (p.startsWith('/api/')) return send(res, 401, JSON.stringify({ ok: false, error: '需要先登录', code: 'AUTH_REQUIRED' }));
+    return send(res, 401, 'Unauthorized', 'text/plain; charset=utf-8');
+  }
+
+  // ─── 远程权限隔离：普通远程会话只有普通绘图权限，高风险管理操作默认仅限本机 ───
+  const localOperator = !remoteAuth.authRequired || remoteAuth.isLocalOperator(req);
+  if (remoteAuth.authRequired && !localOperator && isLocalOnlyBlocked(req.method, p)) {
+    return send(res, 403, JSON.stringify({ ok: false, error: '该操作仅限电脑本机使用（远程会话只保留普通绘图权限）', code: 'LOCAL_ONLY' }));
+  }
+  req.seraphRemoteReadOnly = remoteAuth.authRequired && !localOperator;
+
+  // ─── 每个已知接口先校验 HTTP 方法 ───
+  const methodOk = allowedRouteMethods(req.method, p);
+  if (methodOk === false) return send(res, 405, JSON.stringify({ ok: false, error: 'method not allowed' }));
 
   if (req.method !== 'GET' && (/^\/(preset-thumb|api\/(presets|removed|scan|tags|gallery|forge|gen\/settings))\b/.test(p))) {
     const prior = pendingWrite;
@@ -1738,13 +2239,303 @@ const server = http.createServer(async (req, res) => {
   }
   if (await gallery(req, res, p, u)) return;
 
-  if (p.startsWith('/api/prompt-craft/')) return send(res,404,JSON.stringify({ok:false,error:'构图工坊需要从 AstrBot 插件面板打开'}));
-  if (p === '/' || p === '/index.html') {
-    const f = path.join(HERE, '..', 'views', 'lora-menu', 'index.html');
-    if (!fs.existsSync(f)) return send(res, 404, 'index.html 不在', 'text/plain; charset=utf-8');
-    return send(res, 200, fs.readFileSync(f,'utf8').replaceAll('/api/plug/astrbot_plugin_lora_menu/img/', '/'), MIME['.html']);
+  if (p === '/api/prompt-craft/html' && req.method === 'GET') {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
+    const cf = path.join(HERE, '..', 'views', 'prompt-craft', 'index.html');
+    if (!fs.existsSync(cf)) return send(res, 404, JSON.stringify({ ok: false, error: 'prompt-craft index not found' }));
+    let ch = fs.readFileSync(cf, 'utf8');
+    ch = ch.replace('</head>', `<style>@media(max-width:768px){html,body{max-width:100vw!important;overflow-x:hidden!important;overflow-y:auto!important;height:auto!important}header,nav,.tabs,.toolbar,.top-bar,.pg-top,.pc-tabs{flex-wrap:wrap!important;max-width:100vw!important}.main,.layout,.grid,.cols,.pg-grid,.pg-body,.split,.two-col,.pc-grid,.cv-grid,.g-grid{display:flex!important;flex-direction:column!important;grid-template-columns:1fr!important;width:100%!important}*{box-sizing:border-box}input,select,textarea{max-width:100%!important;font-size:15px}}</style></head>`);
+    return send(res, 200, JSON.stringify({ ok: true, html: ch }));
+  }
+  if (p === '/api/prompt-craft/cloud-status') {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
+    return send(res, 200, JSON.stringify({ ok: true, running: false, online: false, mode: 'local', label: '本地电脑模式', message: '手机远程直连家里电脑' }));
+  }
+  if (p.startsWith('/api/prompt-craft/')) {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
+    if (p === '/api/prompt-craft/mat-img' && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    }
+    await proxyLocalHttp(req, res, PROMPT_CRAFT_PORT, p + (u.search || ''), 150000);
+    return;
+  }
+  if (p === '/api/roulette/html' && req.method === 'GET') {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持 LoRA 轮盘，请在电脑端 AstrBot 面板使用'}));
+    const rf = path.join(HERE, 'roulette', 'public', 'index.html');
+    if (!fs.existsSync(rf)) return send(res, 404, JSON.stringify({ ok: false, error: 'roulette index not found' }));
+    let rh = fs.readFileSync(rf, 'utf8');
+    const pub = path.join(HERE, 'roulette', 'public');
+    const css = fs.existsSync(path.join(pub, 'style.css')) ? fs.readFileSync(path.join(pub, 'style.css'), 'utf8').replaceAll('</style', '<\\/style') : '';
+    const appJs = fs.existsSync(path.join(pub, 'app.js')) ? fs.readFileSync(path.join(pub, 'app.js'), 'utf8').replaceAll('</script', '<\\/script') : '';
+    const modUri = (fn) => 'data:text/javascript;base64,' + fs.readFileSync(path.join(pub, 'vendor', fn)).toString('base64');
+    const imp = JSON.stringify({ imports: { preact: modUri('preact.module.js'), 'preact/hooks': modUri('hooks.module.js'), htm: modUri('htm.module.js') } });
+    const bridge = `<script>(function(){
+      var frameId=Math.random().toString(36).slice(2)+'_',seq=0,pend=new Map(),imgPend=new Map(),imgCache=new Map();
+      window.addEventListener('message',function(ev){if(ev.source!==window.parent)return;var d=ev.data;if(!d||typeof d!=='object')return;if(d.__roul_res&&pend.has(d.id)){var cb=pend.get(d.id);pend.delete(d.id);cb(d);}else if(d.__roul_img_res&&imgPend.has(d.id)){var icb=imgPend.get(d.id);imgPend.delete(d.id);icb(d);}else if(d.type==='amane-theme'){if(document.body)document.body.classList.toggle('amane-night',!!d.night);}});
+      var of=window.fetch?window.fetch.bind(window):null;
+      window.fetch=function(input,init){var u=typeof input==='string'?input:((input&&input.url)||'');if(!u.startsWith('/api/'))return of?of(input,init):Promise.reject(new Error('blocked'));var m=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();var b=null;if(init&&init.body!=null){if(typeof init.body==='string'){try{b=JSON.parse(init.body);}catch{b=init.body;}}else b=init.body;}var id='rr_'+frameId+(++seq);return new Promise(function(res,rej){var tm=setTimeout(function(){pend.delete(id);rej(new Error('请求超时'));},120000);pend.set(id,function(msg){clearTimeout(tm);var txt=typeof msg.raw==='string'?msg.raw:JSON.stringify(msg.data==null?{}:msg.data);var ok=msg.status?(msg.status>=200&&msg.status<300):(msg.ok!==false);res({ok:ok,status:msg.status||(ok?200:500),headers:{get:function(k){return /^content-type$/i.test(k)?'application/json; charset=utf-8':null;}},json:function(){try{return Promise.resolve(JSON.parse(txt));}catch{return Promise.resolve({});}},text:function(){return Promise.resolve(txt);}});});window.parent.postMessage({__roul_req:1,id:id,method:m,path:'/api/roulette/'+u.slice(5),body:b},'*');});};
+      function fix(el){if(!el||el.tagName!=='IMG')return;var s=el.getAttribute('src')||'';if(!s.startsWith('/images/'))return;el.setAttribute('data-roul-src',s);el.removeAttribute('src');if(imgCache.has(s)){el.setAttribute('src',imgCache.get(s));return;}var id='ri_'+frameId+(++seq);imgPend.set(id,function(msg){if(msg&&msg.dataUrl){if(imgCache.size>240)imgCache.delete(imgCache.keys().next().value);imgCache.set(s,msg.dataUrl);if(el.getAttribute('data-roul-src')===s)el.setAttribute('src',msg.dataUrl);}});window.parent.postMessage({__roul_img:1,id:id,path:'/api/roulette/img'+s},'*');}
+      var mo=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes'&&m.attributeName==='src')fix(m.target);else if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')fix(n);else if(n.querySelectorAll)n.querySelectorAll('img[src^="/images/"]').forEach(fix);});});});
+      document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('img[src^="/images/"]').forEach(fix);mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});});
+    })();</script>`;
+    const built = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoRA Roulette</title><style>${css}</style><style>@media(max-width:768px){html,body{max-width:100vw;overflow-x:hidden;overflow-y:auto!important}.wrap,.container,.main,.layout,.grid{grid-template-columns:1fr!important;flex-direction:column!important}*{box-sizing:border-box}}</style><script type="importmap">${imp}</script>${bridge}</head><body><div id="app"></div><script type="module">${appJs}</script></body></html>`;
+    return send(res, 200, JSON.stringify({ ok: true, html: built }));
+  }
+  if (p.startsWith('/api/roulette/img/')) {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持 LoRA 轮盘，请在电脑端 AstrBot 面板使用'}));
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res,405,JSON.stringify({ok:false,error:'method not allowed'}));
+    const sub = p.slice('/api/roulette/img/'.length);
+    if (!sub.startsWith('images/') || sub.split('/').some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part))) return send(res,403,JSON.stringify({ok:false,error:'invalid image path'}));
+    await proxyLocalHttp(req, res, ROULETTE_PORT, '/' + sub.split('/').map(encodeURIComponent).join('/') + u.search, 60000);
+    return;
+  }
+  if (p.startsWith('/api/roulette/')) {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持 LoRA 轮盘，请在电脑端 AstrBot 面板使用'}));
+    const fwd = '/api/' + p.slice('/api/roulette/'.length).split('/').map(encodeURIComponent).join('/') + u.search;
+    await proxyLocalHttp(req, res, ROULETTE_PORT, fwd, 120000);
+    return;
+  }
+  if (p.startsWith('/roulette-static/')) {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持 LoRA 轮盘'}));
+    try {
+      const f = childPath(path.join(HERE, 'roulette', 'public'), p.slice('/roulette-static/'.length));
+      if (fs.existsSync(f) && fs.statSync(f).isFile()) {
+        const ext = path.extname(f).toLowerCase();
+        const ct = ext === '.css' ? 'text/css; charset=utf-8'
+          : (ext === '.js' || ext === '.mjs') ? 'text/javascript; charset=utf-8'
+          : (ext === '.json' ? 'application/json; charset=utf-8' : (MIME[ext] || 'application/octet-stream'));
+        return send(res, 200, fs.readFileSync(f), ct);
+      }
+    } catch (e) {}
+    return send(res, 404, 'not found', 'text/plain; charset=utf-8');
+  }
+  if (p === '/roulette' || p === '/roulette.html') {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持 LoRA 轮盘'}));
+    const rf = path.join(HERE, 'roulette', 'public', 'index.html');
+    if (!fs.existsSync(rf)) return send(res, 404, 'roulette index not found', 'text/plain; charset=utf-8');
+    let rh = fs.readFileSync(rf, 'utf8');
+    rh = rh.replaceAll('href="/style.css', 'href="/roulette-static/style.css')
+           .replaceAll('src="/app.js', 'src="/roulette-static/app.js')
+           .replaceAll('"/vendor/', '"/roulette-static/vendor/');
+    const roulBar = `<style id="seraph-roul-mobile">
+      html,body{max-width:100vw;overflow-x:hidden;overflow-y:auto!important;-webkit-overflow-scrolling:touch;padding-top:46px}
+      #seraphBackBar{position:fixed;top:0;left:0;right:0;height:44px;z-index:99999;display:flex;align-items:center;gap:10px;padding:0 12px;background:rgba(15,23,42,.92);color:#fff;backdrop-filter:blur(10px);font:600 14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+      #seraphBackBar a{color:#fff;text-decoration:none;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px}
+      @media(max-width:768px){*{max-width:100vw;box-sizing:border-box}.wrap,.container,.main,.layout,.grid{grid-template-columns:1fr!important;flex-direction:column!important}}
+    </style>
+    <script id="seraph-roul-bridge">(function(){
+      var of=window.fetch.bind(window);
+      window.fetch=function(input,init){
+        var u=typeof input==='string'?input:((input&&input.url)||'');
+        if(u.startsWith('/api/')&&!u.startsWith('/api/roulette/')) input='/api/roulette/'+u.slice(5);
+        return of(input,init);
+      };
+      function fixImg(el){if(!el||el.tagName!=='IMG')return;var s=el.getAttribute('src')||'';if(s.startsWith('/images/'))el.setAttribute('src','/api/roulette/img'+s);}
+      var mo=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes')fixImg(m.target);else if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')fixImg(n);else if(n.querySelectorAll)n.querySelectorAll('img[src^="/images/"]').forEach(fixImg);});});});
+      document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('img[src^="/images/"]').forEach(fixImg);mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});});
+    })();</script>`;
+    rh = rh.replace('</head>', roulBar + '</head>').replace('<body>', '<body><div id="seraphBackBar"><a href="/m">‹ 返回手机版</a><span>🎰 LoRA 轮盘</span></div>');
+    return send(res, 200, rh, MIME['.html']);
+  }
+  if (p === '/craft' || p === '/craft.html') {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊'}));
+    const cf = path.join(HERE, '..', 'views', 'prompt-craft', 'index.html');
+    if (!fs.existsSync(cf)) return send(res, 404, 'prompt-craft index not found', 'text/plain; charset=utf-8');
+    let ch = fs.readFileSync(cf, 'utf8');
+    const craftBar = `<style id="seraph-craft-mobile">
+      html,body{max-width:100vw!important;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch;padding-top:46px}
+      #seraphBackBar{position:fixed;top:0;left:0;right:0;height:44px;z-index:99999;display:flex;align-items:center;gap:10px;padding:0 12px;background:rgba(15,23,42,.92);color:#fff;backdrop-filter:blur(10px);font:600 14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+      #seraphBackBar a{color:#fff;text-decoration:none;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px}
+      @media(max-width:768px){
+        body{height:auto!important;min-width:0!important;overflow-y:auto!important}
+        header,nav,.tabs,.toolbar,.top-bar,.pg-top,.pc-tabs{max-width:100vw!important;overflow-x:auto!important;flex-wrap:wrap!important}
+        .main,.layout,.grid,.cols,.pg-grid,.pg-body,.split,.two-col,.pc-grid,.cv-grid,.g-grid{display:flex!important;flex-direction:column!important;grid-template-columns:1fr!important;width:100%!important;max-width:100%!important}
+        *{box-sizing:border-box}
+        input,select,textarea{max-width:100%!important;font-size:15px}
+      }
+    </style>`;
+    const craftShim = `<script id="seraph-craft-shim">window.__seraphCraftBridge=async function(type,extra){
+      if(type==='pc-gen-info'){
+        const [sr,wr,pr,sel]=await Promise.all([
+          fetch('/api/studio').then(x=>x.json()).catch(()=>({})),
+          fetch('/api/workflows').then(x=>x.json()).catch(()=>({})),
+          fetch('/api/presets').then(x=>x.json()).catch(()=>({})),
+          fetch('/api/selected').then(x=>x.json()).catch(()=>({})),
+        ]);
+        const ch=Array.isArray(sel&&sel.chain)?sel.chain:[];
+        return {ok:true,comfy:(sr&&sr.comfy)||{},forge:(sr&&sr.forge)||{},models:Array.isArray(sr&&sr.models)?sr.models:[],workflows:wr||{},presets:Array.isArray(pr&&pr.presets)?pr.presets:[],chain:ch.map(c=>({loader:c.loader,weight:c.weight,stem:c.stem||c.name||''}))};
+      }
+      if(type==='pc-media'){
+        const u=(extra&&extra.url)||'';
+        if(/^data:|^blob:/i.test(u))return {ok:true,url:u,data_b64:u,dataUri:u};
+        const r=await fetch(u);if(!r.ok)throw Error('图片读取失败 '+r.status);const bl=await r.blob();
+        const du=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result));fr.onerror=rej;fr.readAsDataURL(bl);});
+        return {ok:true,url:u,data_b64:du,dataUri:du,mime:bl.type||'image/png'};
+      }
+      return {ok:false,error:'不支持的桥接操作: '+type};
+    };</script>`;
+    ch = ch.replace("return Promise.reject(new Error('独立打开模式暂不支持主面板桥接'));", "if(window.__seraphCraftBridge)return window.__seraphCraftBridge(type,extra);return Promise.reject(new Error('独立打开模式暂不支持主面板桥接'));");
+    ch = ch.replace('</head>', craftBar + craftShim + '</head>').replace('<body>', '<body><div id="seraphBackBar"><a href="/m">‹ 返回手机版</a><span>🎨 构图工坊</span></div>');
+    return send(res, 200, ch, MIME['.html']);
   }
 
+  // ─── PWA 基础（manifest / service worker / 图标，均为公开静态文件）───
+  if (p === '/manifest.json' || p === '/manifest.webmanifest') {
+    const f = path.join(HERE, '..', 'views', 'lora-menu', 'manifest.json');
+    if (fs.existsSync(f)) return send(res, 200, fs.readFileSync(f, 'utf8'), 'application/manifest+json; charset=utf-8');
+  }
+  if (p === '/sw.js') {
+    const f = path.join(HERE, '..', 'views', 'lora-menu', 'sw.js');
+    if (fs.existsSync(f)) return send(res, 200, fs.readFileSync(f, 'utf8'), 'text/javascript; charset=utf-8');
+  }
+  if (p === '/favicon.ico' || p.startsWith('/icons/')) {
+    try {
+      const f = childPath(path.join(HERE, '..', 'views', 'lora-menu'), p.slice(1));
+      if (fs.existsSync(f) && fs.statSync(f).isFile()) return send(res, 200, fs.readFileSync(f), path.extname(f).toLowerCase() === '.ico' ? 'image/x-icon' : (MIME[path.extname(f).toLowerCase()] || 'application/octet-stream'));
+    } catch (e) {}
+  }
+  if (p === '/login.html') {
+    const f = path.join(HERE, '..', 'views', 'lora-menu', 'login.html');
+    if (fs.existsSync(f)) return send(res, 200, fs.readFileSync(f, 'utf8'), MIME['.html']);
+  }
+  const serveMobileAppHtml = () => {
+    const af = path.join(HERE, '..', 'views', 'lora-menu', 'mobile-app.html');
+    if (!fs.existsSync(af)) return false;
+    let ahtml = fs.readFileSync(af, 'utf8');
+    const caps = JSON.stringify({ promptCraft: STUDIO_MODULES_ON, roulette: STUDIO_MODULES_ON, manga: false, newPacks: STUDIO_MODULES_ON });
+    if (STUDIO_MODULES_ON && !ahtml.includes('id="seraph-full-studio-flag"')) {
+      ahtml = ahtml.replace('<head>', `<head><script id="seraph-full-studio-flag">window.__SERAPH_FULL_STUDIO__=true;window.__SERAPH_CAPABILITIES__=${caps};</script>`);
+    }
+    if (!ahtml.includes('id="seraph-standalone-flag"')) {
+      ahtml = ahtml.replace('<head>', `<head><script id="seraph-standalone-flag">window.__SERAPH_STANDALONE__=true;window.__SERAPH_CAPABILITIES__=${caps};</script>`);
+    }
+    if (remoteAuth.authRequired && !localOperator && !ahtml.includes('id="seraph-remote-flag"')) {
+      ahtml = ahtml.replace('<head>', '<head><script id="seraph-remote-flag">window.__SERAPH_REMOTE_RESTRICTED__=true;</script>');
+    }
+    send(res, 200, ahtml, MIME['.html']);
+    return true;
+  };
+  const serveMobileHtml = () => {
+    const mf = path.join(HERE, '..', 'views', 'lora-menu', 'mobile.html');
+    if (!fs.existsSync(mf)) return false;
+    let mhtml = fs.readFileSync(mf, 'utf8');
+    if (!mhtml.includes('id="seraph-standalone-flag"')) mhtml = mhtml.replace('<head>', '<head><script id="seraph-standalone-flag">window.__SERAPH_STANDALONE__=true;window.__SERAPH_CAPABILITIES__={promptCraft:false,roulette:false,manga:false};</script>');
+    if (remoteAuth.authRequired && !localOperator && !mhtml.includes('id="seraph-remote-flag"')) mhtml = mhtml.replace('<head>', '<head><script id="seraph-remote-flag">window.__SERAPH_REMOTE_RESTRICTED__=true;</script>');
+    send(res, 200, mhtml, MIME['.html']);
+    return true;
+  };
+  if (p === '/mobile-skin.css') {
+    const sf = path.join(HERE, '..', 'views', 'lora-menu', 'mobile-skin.css');
+    if (fs.existsSync(sf)) return send(res, 200, fs.readFileSync(sf, 'utf8'), 'text/css; charset=utf-8');
+    return send(res, 404, '', 'text/css; charset=utf-8');
+  }
+  if (p === '/m-lite') {
+    if (serveMobileHtml()) return;
+    return send(res, 404, 'mobile.html 不在', 'text/plain; charset=utf-8');
+  }
+  const serveFullHtml = (skipMobileSkin = false) => {
+    const f = path.join(HERE, '..', 'views', 'lora-menu', 'index.html');
+    if (!fs.existsSync(f)) return false;
+    let html = fs.readFileSync(f,'utf8').replaceAll('/api/plug/astrbot_plugin_lora_menu/img/', '/');
+    if (STUDIO_MODULES_ON) {
+      html = html.replaceAll('window.__SERAPH_STANDALONE__', '(window.__SERAPH_STANDALONE__ && !window.__SERAPH_FULL_STUDIO__)');
+      html = html.replace("['tabManga', 'tabCraft', 'tabRoul', 'tabScene', 'tabComp', 'tabChar']", "['tabManga']");
+      html = html.replace("['#manga', '#craft', '#roul', '#scene', '#comp', '#char']", "['#manga']");
+      html = html.replace("['manga','craft','roul','scene','comp','char']", "['manga']");
+      if (!html.includes('id="seraph-full-studio-flag"')) html = html.replace('<head>', '<head><script id="seraph-full-studio-flag">window.__SERAPH_FULL_STUDIO__=true;window.__SERAPH_CAPABILITIES__={promptCraft:true,roulette:true,manga:false,newPacks:true};</script>');
+    }
+    if (!html.includes('id="seraph-standalone-flag"')) html = html.replace('<head>', '<head><script id="seraph-standalone-flag">window.__SERAPH_STANDALONE__=true;window.__SERAPH_CAPABILITIES__={promptCraft:false,roulette:false,manga:false};</script>');
+    if (remoteAuth.authRequired && !localOperator && !html.includes('id="seraph-remote-flag"')) html = html.replace('<head>', '<head><script id="seraph-remote-flag">window.__SERAPH_REMOTE_RESTRICTED__=true;</script>');
+    if (!skipMobileSkin && !html.includes('id="seraph-mobile-skin"')) {
+      html = html.replace('</head>', '<link id="seraph-mobile-skin" rel="stylesheet" href="/mobile-skin.css?v=1"></head>');
+    }
+    if (!skipMobileSkin && !html.includes('id="seraph-full-mobile-ctrl"')) {
+      const ctrl = `<script id="seraph-full-mobile-ctrl">(function(){
+        function rewriteExt(el){if(!el||el.tagName!=='IMG')return;var s=el.getAttribute('src')||'';if(/^https:\\/\\/ai-pose-gallery\\.anhao\\.app\\//i.test(s)){el.setAttribute('src','/api/ext-img?u='+encodeURIComponent(s));}}
+        var mo=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes'&&m.attributeName==='src')rewriteExt(m.target);else if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')rewriteExt(n);else if(n.querySelectorAll)n.querySelectorAll('img[src^="https://ai-pose-gallery.anhao.app/"]').forEach(rewriteExt);});});});
+        document.addEventListener('DOMContentLoaded',function(){
+          document.querySelectorAll('img[src^="https://ai-pose-gallery.anhao.app/"]').forEach(rewriteExt);
+          mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+          var bar=document.getElementById('mobileActionBar');
+          if(bar&&!document.getElementById('mobileChainBtn')){
+            var bd=document.createElement('div');bd.id='seraphDrawerBackdrop';
+            bd.onclick=function(){document.body.classList.remove('seraph-drawer-open');};
+            document.body.appendChild(bd);
+            var cb=document.createElement('button');cb.type='button';cb.id='mobileChainBtn';cb.textContent='已选 / 参数';
+            cb.onclick=function(){document.body.classList.toggle('seraph-drawer-open');};
+            bar.insertBefore(cb,bar.firstChild);
+          }
+          var oldBg=window.__seraphBackGuard;
+          window.__seraphBackGuard=function(){
+            if(document.body.classList.contains('seraph-drawer-open')){document.body.classList.remove('seraph-drawer-open');return true;}
+            if(typeof oldBg==='function')return oldBg();
+            return false;
+          };
+        });
+      })();</script>`;
+      html = html.replace('</body>', ctrl + '</body>');
+    }
+    send(res, 200, html, MIME['.html']);
+    return true;
+  };
+  if (p === '/m' || p === '/m.html' || p === '/m-app') {
+    if (serveMobileAppHtml()) return;
+    if (serveMobileHtml()) return;
+    return send(res, 404, 'mobile-app.html 不在', 'text/plain; charset=utf-8');
+  }
+  if (p === '/' || p === '/index.html') {
+    const forceLite = u.searchParams.get('lite') === '1';
+    const forceDesktop = u.searchParams.get('desktop') === '1';
+    const forceApp = u.searchParams.get('app') === '1';
+    if (forceLite && serveMobileHtml()) return;
+    if (forceDesktop && serveFullHtml(true)) return;
+    const ua = String(req.headers['user-agent'] || '');
+    const isMobileClient = /Android|iPhone|iPod|Mobile|SeraphMobile/i.test(ua);
+    if ((forceApp || isMobileClient) && serveMobileAppHtml()) return;
+    if (serveFullHtml(true)) return;
+    return send(res, 404, 'index.html 不在', 'text/plain; charset=utf-8');
+  }
+
+  if (p === '/api/ext-img' && req.method === 'GET') {
+    const rawUrl = String(u.searchParams.get('u') || '').trim();
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { return send(res, 400, JSON.stringify({ ok: false, error: 'bad url' })); }
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'ai-pose-gallery.anhao.app') {
+      return send(res, 403, JSON.stringify({ ok: false, error: 'disallowed host' }));
+    }
+    const cacheDir = path.join(DATA, 'ext-img-cache');
+    const key = createHash('sha1').update(parsed.href).digest('hex');
+    const cacheFile = path.join(cacheDir, key);
+    const metaFile = cacheFile + '.ct';
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    try {
+      if (fs.existsSync(cacheFile) && fs.existsSync(metaFile)) {
+        const ct = fs.readFileSync(metaFile, 'utf8').trim() || 'image/webp';
+        return send(res, 200, fs.readFileSync(cacheFile), ct);
+      }
+    } catch (e) {}
+    try {
+      const ctl = new AbortController();
+      const tm = setTimeout(() => ctl.abort(), 12000);
+      try {
+        const r = await fetch(parsed.href, { signal: ctl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (!r.ok) return send(res, 502, JSON.stringify({ ok: false, error: 'upstream ' + r.status }));
+        const ct = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (!/^image\/(png|jpe?g|webp|gif|bmp)$/.test(ct)) return send(res, 415, JSON.stringify({ ok: false, error: 'not image' }));
+        const arr = new Uint8Array(await r.arrayBuffer());
+        if (arr.byteLength > 5 * 1024 * 1024) return send(res, 413, JSON.stringify({ ok: false, error: 'too large' }));
+        const buf = Buffer.from(arr);
+        try {
+          if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+          fs.writeFileSync(cacheFile, buf);
+          fs.writeFileSync(metaFile, ct, 'utf8');
+        } catch (e) {}
+        return send(res, 200, buf, ct);
+      } finally { clearTimeout(tm); }
+    } catch (e) {
+      return send(res, 502, JSON.stringify({ ok: false, error: 'fetch failed' }));
+    }
+  }
   if (p === '/api/items') {
     reloadItems();
     return send(res, 200, JSON.stringify({ items: ITEMS, accel: ACCEL }));
@@ -1752,6 +2543,7 @@ const server = http.createServer(async (req, res) => {
 
   // 漫画工作台：拿到它的地址（顺手把子进程拉起来）
   if (p === '/api/manga/url') {
+    if (remoteAuth.authRequired && !localOperator) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持漫画工作台（回环地址不对外），请在电脑端使用'}));
     const st = await ensureManga();
     return send(res, 200, JSON.stringify(st));
   }
@@ -1761,8 +2553,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') return send(res, 200, JSON.stringify(AZ));
     if (req.method === 'POST') {
       if (AZ.running) return send(res, 200, JSON.stringify(Object.assign({ ok: true, already: true }, AZ)));
+      let rawBody = '';
+      try { rawBody = await body(req); }
+      catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: '读取请求体失败：' + String(e.message || e) })); }
       let j = {};
-      try { j = requestObject(await body(req)); } catch (e) {}
+      try { j = requestObject(rawBody); } catch (e) {}
       const extra = [];
       if (j && j.mode === 'all') extra.push('--all');
       if (j && Number(j.limit) > 0) extra.push('--limit', String(Number(j.limit)));
@@ -1847,7 +2642,7 @@ const server = http.createServer(async (req, res) => {
           .filter(c => c && typeof c.loader === 'string' && c.loader)
           .map(c => {
             const w = boundedWeight(c.weight);
-            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, w)) : 1.0 };
+            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
           });
         const out = { updated: new Date().toISOString(), note: j.note || '从上到下就是挂载顺序', chain: clean };
         writeJSON(SEL_F, out);
@@ -1865,7 +2660,7 @@ const server = http.createServer(async (req, res) => {
   //   POST /preset-thumb/<预设id>          → 追加一张（raw 二进制或 JSON {data_b64|url, filename, mime}）
   //   POST /preset-thumb/<预设id>?del=<文件名> → 删那张
   //   POST /preset-thumb/<预设id>?del=1    → 整个文件夹清空
-  // 图落在 preset_gallery_dir/<预设名>/<文件名>
+  // 图落在 D:\Lora\预览图\<预设名>\<文件名>
   if (p.startsWith('/preset-thumb/') || p.startsWith('/api/preset-thumb/')) {
     const rest = p.startsWith('/api/preset-thumb/')
       ? p.slice(18)
@@ -1974,6 +2769,23 @@ const server = http.createServer(async (req, res) => {
         const full = childPath(dir, name);
         if (!full.startsWith(dir) || !fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
         const ext = path.extname(full).toLowerCase();
+        const wantW = Number(u.searchParams.get('w') || 0);
+        if (wantW >= 120 && wantW <= 1024 && HAS_FF && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext)) {
+          try {
+            const st = fs.statSync(full);
+            const key = createHash('sha1').update(`${full}|${st.mtimeMs}|${st.size}|${wantW}`).digest('hex');
+            if (!fs.existsSync(PRESET_THUMB_CACHE)) fs.mkdirSync(PRESET_THUMB_CACHE, { recursive: true });
+            const out = path.join(PRESET_THUMB_CACHE, key + '.jpg');
+            if (!fs.existsSync(out)) {
+              await new Promise((resolve, reject) => execFile(FFMPEG, [
+                '-y', '-v', 'error', '-i', full,
+                '-vf', `scale='min(${wantW},iw)':-2`,
+                '-q:v', '5', '-frames:v', '1', out,
+              ], { timeout: 15000 }, (err) => err ? reject(err) : resolve()));
+            }
+            if (fs.existsSync(out)) return send(res, 200, fs.readFileSync(out), 'image/jpeg');
+          } catch (e) {}
+        }
         return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
       }
 
@@ -2023,7 +2835,7 @@ const server = http.createServer(async (req, res) => {
           .filter(c => c && typeof c.loader === 'string' && c.loader)
           .map(c => {
             const w = boundedWeight(c.weight);
-            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, w)) : 1.0 };
+            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
           });
 
         if (op === 'save') {
@@ -2164,7 +2976,7 @@ const server = http.createServer(async (req, res) => {
           const i = doc.presets.findIndex(x => x.id === id || x.name === id);
           if (i < 0) throw new Error('没这个预设：' + id);
           const gone = doc.presets.splice(i, 1)[0];
-          // 预设的预览图跟着删，别留下孤儿图
+          // 预设的预览图跟着走，别把孤儿图留在 D:\Lora\预览图 里
           clearPresetImages(gone);
           writeJSON(PRESETS_F, doc);
           return send(res, 200, JSON.stringify({ ok: true, name: gone.name, left: doc.presets.length }));
@@ -2220,7 +3032,7 @@ const server = http.createServer(async (req, res) => {
           catch (e) { backErr.push(path.basename(loader) + '：' + String(e.message || e)); }
         }
 
-        const ws = new Set(want);
+        const ws = new Set(want.filter(loader => probe(loader) !== 'trash'));
         const doc = readJSON(REMOVED_F, { loaders: [] });
         const old = Array.isArray(doc.loaders) ? doc.loaders : [];
         doc.loaders = old.filter(x => !ws.has(x));
@@ -2302,10 +3114,11 @@ const server = http.createServer(async (req, res) => {
         if (j.trash === true) {
           for (const it of gone) {
             let real = '';
-            try { real = fs.realpathSync(path.join(LORAS, it.loader)); }
-            catch (e) { trashErr.push(it.stem + '：找不到文件'); continue; }
+            try { real = authorizedLoraRealPath(it.loader); }
+            catch (e) { trashErr.push(it.stem + '：' + String(e.message || e)); continue; }
             const dstDir = path.join(path.dirname(real), '_trash');
             try {
+              if (fs.existsSync(dstDir) && fs.lstatSync(dstDir).isSymbolicLink()) throw new Error('_trash 不允许链接');
               fs.mkdirSync(dstDir, { recursive: true });
               fs.renameSync(real, path.join(dstDir, path.basename(real)));
               trashed++;
@@ -2329,8 +3142,8 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/scan' && req.method === 'POST') {
     try {
       const j = requestObject(await body(req));
-      let dir = String(j.dir || EXT_LORAS || '').trim().replace(/^"|"$/g, '');
-      if (!dir) throw new Error('未填写 LoRA 目录，请在插件配置里设置 comfy_root 或 loras_dir');
+      let dir = String(j.dir || '').trim().replace(/^"|"$/g, '');
+      if (!dir) throw new Error('目录是空的');
       if (!path.isAbsolute(dir) || /^[\\/]{2}|[&|<>]/.test(dir)) throw Error('需要本地绝对路径');
       dir = path.resolve(dir);
       if (!fs.existsSync(dir)) throw new Error('这个目录不存在：' + dir);
@@ -2507,9 +3320,10 @@ const server = http.createServer(async (req, res) => {
       writeJSON(ITEMS_F, oldItems);
       writeJSON(ACCEL_F, oldAccel);
 
-      // ===== 回填：老条目的 desc 还是那句模板话的，用同目录 json 换掉 =====
+      // ===== 回填：老条目的 desc 还是那句模板话的，用同目录 json 换掉；顺便独立补齐缺失预览图（含 CivitaiFreeTool 缓存） =====
       // 只换模板句，他手写过的一句简介一个字都不动
-      let infoFilled = 0;
+      let infoFilled = 0, thumbFilled = 0;
+      const cftIdx = loadCftThumbIndex();
       const isTemplateDesc = (it, d) => {
         if (!d) return true;
         const tail = '里的 ' + it.stem;
@@ -2519,10 +3333,15 @@ const server = http.createServer(async (req, res) => {
         const arr = readJSON(f, []);
         let hit = false;
         for (const it of arr) {
-          if (catName(it.cat).startsWith('加速器')) continue;
           let abs;
           try { abs = path.isAbsolute(it.loader) ? it.loader : path.join(LORAS, it.loader); } catch { continue; }
           const d = path.dirname(abs);
+          // 1. 无条件补齐缺失或已失效的缩略图（先查同目录，再查扫描目录 root，再查 CivitaiFreeTool 缓存）
+          if (!it.thumb || !fs.existsSync(it.thumb)) {
+            const t = findThumb(d, it.stem) || (d !== dir ? findThumb(dir, it.stem) : null) || findCftThumb(d, it.stem, it.id, cftIdx) || (d !== dir ? findCftThumb(dir, it.stem, it.id, cftIdx) : null);
+            if (t) { it.thumb = t; it.thumb_v = Date.now(); hit = true; thumbFilled++; }
+          }
+          if (catName(it.cat).startsWith('加速器')) continue;
           const inf = readLoraInfo(d, it.stem);
           if (!inf) continue;
           const cur = it.desc || '';
@@ -2534,16 +3353,15 @@ const server = http.createServer(async (req, res) => {
           it.desc = infoDesc(inf);
           it.desc_full = infoDescFull(inf);
           hit = true; infoFilled++;
-          if (!it.thumb) { const t = findThumb(d, it.stem); if (t) it.thumb = t; }
         }
         if (hit) writeJSON(f, arr);
       }
-      if (infoFilled) reloadItems();
+      if (infoFilled || thumbFilled) reloadItems();
 
       reloadItems();
       return send(res, 200, JSON.stringify({
         ok: true, note, dir, files: files.length,
-        added, addedAccel, skipped, dupSkipped, renamed, dropped, infoFilled, total: ITEMS.length,
+        added, addedAccel, skipped, dupSkipped, renamed, dropped, infoFilled, thumbFilled, total: ITEMS.length,
       }));
     } catch (e) {
       return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
@@ -2551,6 +3369,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 一键查重 / 一键去重：按精确文件内容（字节数 + 完整 MD5）识别重复 LoRA
+  if (p === '/api/dedup/disk' && req.method === 'POST') {
+    try { return send(res, 200, JSON.stringify(diskDedup(await body(req, 256*1024)))); }
+    catch (e) { return send(res, 400, JSON.stringify({ok:false,error:e.message})); }
+  }
   if (p === '/api/dedup') {
     if (req.method === 'GET') {
       try {
@@ -2568,8 +3390,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST') {
       try {
-        const rawB = await body(req);
-        const j = rawB ? JSON.parse(rawB) : {};
+        const j = requestObject(await body(req));
         const { items, accel, sel, presetsDoc, groups, dupCount } = analyzeDuplicates();
         if (!groups.length) {
           return send(res, 200, JSON.stringify({
@@ -2665,13 +3486,13 @@ const server = http.createServer(async (req, res) => {
         if (j.trash === true) {
           const keptRealPaths = new Set();
           for (const it of keepItems.concat(keepAccel)) {
-            try { keptRealPaths.add(fs.realpathSync.native(path.join(LORAS, it.loader)).toLowerCase()); } catch {}
+            try { keptRealPaths.add(authorizedLoraRealPath(it.loader).toLowerCase()); } catch {}
           }
           const movedReals = new Set();
           for (const d of dupRowsAll) {
             let real = '';
-            try { real = fs.realpathSync.native(path.join(LORAS, d.loader)); }
-            catch { trashErr.push(d.stem + '：找不到文件'); continue; }
+            try { real = authorizedLoraRealPath(d.loader); }
+            catch (e) { trashErr.push(d.stem + '：' + String(e.message || e)); continue; }
             const rLow = real.toLowerCase();
             if (keptRealPaths.has(rLow) || movedReals.has(rLow)) {
               skippedPhysical++;
@@ -2679,6 +3500,7 @@ const server = http.createServer(async (req, res) => {
             }
             const dstDir = path.join(path.dirname(real), '_trash');
             try {
+              if (fs.existsSync(dstDir) && fs.lstatSync(dstDir).isSymbolicLink()) throw new Error('_trash 不允许链接');
               fs.mkdirSync(dstDir, { recursive: true });
               let dst = path.join(dstDir, path.basename(real));
               if (fs.existsSync(dst)) {
@@ -2750,11 +3572,13 @@ const server = http.createServer(async (req, res) => {
         }
       } else if (op === 'delete') {
         const nm = catName(j.name);
-        if (nm === '未分类') throw new Error('「未分类」不能删');
+        if (/^未分类(?:·(?:moss|krea2|anima))?$/i.test(nm)) throw new Error('「' + nm + '」不能删');
+        const bmMatch = nm.match(/·(moss|krea2|anima)$/i);
+        const fallbackCat = bmMatch ? ('未分类·' + bmMatch[1].toLowerCase()) : '未分类';
         for (const f of [ITEMS_F, ACCEL_F]) {
           const arr = readJSON(f, []);
           let hit = false;
-          for (const x of arr) if (catName(x.cat) === nm) { x.cat = '未分类'; hit = true; moved++; }
+          for (const x of arr) if (catName(x.cat) === nm) { x.cat = fallbackCat; hit = true; moved++; }
           if (hit) writeJSON(f, arr);
         }
         extra.names = extra.names.filter(c => c !== nm);
@@ -3411,8 +4235,11 @@ const server = http.createServer(async (req, res) => {
     }
     return send(res, 200, JSON.stringify({
       dir: WF_D,
+      supportsWorkflowResolution: true,
       comfy: COMFY,
       isRemote: !isLocalComfy(COMFY),
+      ggufModels: [UNET_D, path.join(EXT_COMFY_ROOT, 'models', 'unet')].flatMap(dir =>
+        scanDir(dir, [], 0, new Set(['.gguf'])).map(f => path.relative(dir, f))),
       files: Array.from(byName.values()),
       current: (F.workflow || (F.params && F.params.workflow) || ''),
     }));
@@ -3439,7 +4266,6 @@ const server = http.createServer(async (req, res) => {
     const F = forgeLoad();
     const pos = j.pos != null ? String(j.pos) : entriesToText(F.positive);
     const neg = j.neg != null ? String(j.neg) : entriesToText(F.negative);
-    if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
     validateParams(j.params);
     const pr = Object.assign({}, F.params || {}, j.params || {});
     const target = COMFY;
@@ -3452,15 +4278,15 @@ const server = http.createServer(async (req, res) => {
     if (loras.length > 128 || loras.some(l => !l || typeof l !== 'object')) throw Error('非法 LoRA');
     for (const l of loras) l.weight = boundedWeight(l.weight);
     let graph = null, notes = [], syncedChain = 0;
-    // 显式传了 loras 就同步进挂载链（selected.json），私聊群聊一个口径：
-    // 谁挑的 lora 和权重，面板上挂着的就得是哪一套，不然下次在面板点出图会对不上。
-    if (j.syncSelection === true && !j.dry && loras.length) {
+    // 显式传了 loras 就同步进挂载链（selected.json）——仅本机操作者（第五轮 P0-1）。
+    // 普通远程会话的 LoRA 选择只作用于当前任务，绝不能改共享 selected.json。
+    if (j.syncSelection === true && !j.dry && loras.length && localOperator) {
       try {
         const cleanChain = loras
           .filter(c => c && typeof c.loader === 'string' && c.loader)
           .map(c => {
             const w = Number(c.weight);
-            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, w)) : 1.0 };
+            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
           });
         if (cleanChain.length) {
           writeJSON(SEL_F, { updated: new Date().toISOString(), note: '出图时同步（本次提交）', chain: cleanChain });
@@ -3481,11 +4307,19 @@ const server = http.createServer(async (req, res) => {
       }
       graph = await uiToApi(wfj);
       if (!Object.keys(graph).length) return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流里没有能提交的节点' }));
+      const hasK2Editorial = Object.values(graph).some(nd => nd && nd.class_type === 'K2EditorialBuilder');
+      if (!pos.trim() && !hasK2Editorial) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
       // 尺寸只认这次请求里显式给的 w/h；forge 面板里的默认值不当作「指定」
       const jw = (j.params && Number(j.params.w) > 0) ? Number(j.params.w) : 0;
       const jh = (j.params && Number(j.params.h) > 0) ? Number(j.params.h) : 0;
-      notes = injectWorkflow(graph, { pos, neg, steps: pr.steps, seed: pr.seed, base: pr.base, kind: pr.kind, loras, stepsForce: !!j.stepsForce, w: jw, h: jh });
+      notes = injectWorkflow(graph, {
+        workflowResolution: j.workflowResolution === true,
+        pos, neg, steps: j.params?.steps, stepsForce: j.stepsForce === true,
+        cfg: j.params?.cfg, sampler: j.params?.sampler, scheduler: j.params?.scheduler,
+        seed: pr.seed, base: pr.base, kind: pr.kind, modelNodeIds: j.modelNodeIds, loras, w: jw, h: jh,
+      });
     } else {
+      if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
       graph = comfyGraph({
         base: pr.base, pos, neg, loras,
         steps: pr.steps, cfg: pr.cfg, shift: pr.shift, w: pr.w, h: pr.h, seed: pr.seed,
@@ -3493,6 +4327,29 @@ const server = http.createServer(async (req, res) => {
       }).graph;
     }
     if (j.dry) return send(res, 200, JSON.stringify({ ok: true, dry: true, notes, nodes: Object.keys(graph).length, graph }));
+    // 重复提交保护：同会话同一份提交 4 秒内重复 → 直接返回上一张的 pid，不再送 ComfyUI。
+    const genSession = genSessionKey(req);
+    const genSig = createHash('sha256').update(JSON.stringify([genSession, pos, neg, loras.map(l => [l.loader, l.weight]), pr, wfName])).digest('hex');
+    const dup0 = GEN_DUP.get(genSig);
+    if (dup0 && Date.now() - dup0.at < GEN_DUP_WINDOW_MS) {
+      return send(res, 200, JSON.stringify({ ok: true, duplicate: true, pid: dup0.pid, nodes: Object.keys(graph).length, notes: ['重复提交：沿用上一次任务'] }));
+    }
+    // P1-3：在第一个 await 前同步登记 in-flight —— 同会话同 payload 的并发只允许一个真的去 comfyCall。
+    const inflight0 = GEN_INFLIGHT.get(genSig);
+    if (inflight0) {
+      try {
+        const shared = await inflight0.promise;
+        if (shared && shared.ok) return send(res, 200, JSON.stringify(shared.body));
+        return send(res, (shared && shared.status) || 409, JSON.stringify((shared && shared.body) || { ok: false, error: '同请求正在提交，请稍候' }));
+      } catch (e) {}
+      return send(res, 409, JSON.stringify({ ok: false, error: '同内容任务正在提交，请稍候', code: 'GEN_INFLIGHT' }));
+    }
+    let resolveInflight = null;
+    const inflightPromise = new Promise((r) => { resolveInflight = r; });
+    GEN_INFLIGHT.set(genSig, { promise: inflightPromise, at: Date.now() });
+    const finishInflight = (status, bodyObj) => { try { resolveInflight({ status, body: bodyObj }); } catch (e) {} GEN_INFLIGHT.delete(genSig); };
+    const slot = await acquireGenSlot(genSession);
+    if (!slot.ok) { const b = { ok: false, error: slot.error, code: slot.code }; finishInflight(slot.status, b); return send(res, slot.status, JSON.stringify(b)); }
     if (syncedChain) notes = notes.concat(['lora 已同步到挂载链 ' + syncedChain + ' 条']);
     let r;
     try {
@@ -3501,7 +4358,10 @@ const server = http.createServer(async (req, res) => {
         body: JSON.stringify({ prompt: graph, client_id: 'lora-menu-studio' }),
       }, target);
     } catch (e) {
-      return send(res, 502, JSON.stringify({ ok: false, error: '连不上 ComfyUI（' + COMFY + '）：' + String(e && e.message || e) }));
+      genRelease(slot.slotKey);
+      const b = { ok: false, error: '连不上 ComfyUI（' + COMFY + '）：' + String(e && e.message || e) };
+      finishInflight(502, b);
+      return send(res, 502, JSON.stringify(b));
     }
     if (r.status !== 200 || !r.json || !r.json.prompt_id) {
       const detail = (r.json && (r.json.error || r.json.message)) || r.text.slice(0, 600);
@@ -3512,46 +4372,75 @@ const server = http.createServer(async (req, res) => {
         errMsg = `云端工作空间已休眠/关机（${errMsg}），请先发 /y 云端1 或 /c 启动云端 唤醒后再画`;
       }
       const code = (r.status >= 400 && r.status < 500) ? r.status : 502;
-      return send(res, code, JSON.stringify({ ok: false, error: errMsg, detail, nodes: graph }));
+      genRelease(slot.slotKey);
+      const b = { ok: false, error: errMsg, detail, nodes: graph };
+      finishInflight(code, b);
+      return send(res, code, JSON.stringify(b));
     }
     const pid = r.json.prompt_id;
     const isRemote = !isLocalComfy(target);
     while (GEN.size >= 512) GEN.delete(GEN.keys().next().value);
-    GEN.set(pid, { started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400), comfy: target, remote: isRemote, cachedOut: {} });
-    return send(res, 200, JSON.stringify({ ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes }));
+    GEN.set(pid, { started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400), comfy: target, remote: isRemote, cachedOut: {}, outputFiles: new Set(), session: genSession, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS, slotKey: slot.slotKey, state: 'running' });
+    const slotRec = GEN_ACTIVE.get(slot.slotKey); if (slotRec) slotRec.pid = pid;
+    GEN_DUP.set(genSig, { at: Date.now(), pid });
+    const okBody = { ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes };
+    finishInflight(200, okBody);
+    return send(res, 200, JSON.stringify(okBody));
   }
 
   if (p === '/api/gen' && req.method === 'GET') {
     const pid = String(u.searchParams.get('pid') || '');
     if (!pid) return send(res, 400, JSON.stringify({ ok: false, error: 'no pid' }));
-    // 队列里还在？
+    const jobEarly = GEN.get(pid);
+    if (!jobEarly) return send(res, 404, JSON.stringify({ ok: false, error: '任务记录不存在（插件 Node 服务可能已重启；ComfyUI 单独重启不会丢记录）', code: 'GEN_NOT_FOUND', hint: 'node-restart' }));
+    if (!localOperator && jobEarly.session !== genSessionKey(req)) return send(res, 403, JSON.stringify({ ok: false, error: '该任务不属于当前会话', code: 'GEN_FORBIDDEN' }));
+    // 第四轮：终态快照一旦保存，绝不再去问 ComfyUI（历史被清/重启也保持 done/error，不回退 unknown）。
+    if (jobEarly.state === 'done' || jobEarly.state === 'error') {
+      return send(res, 200, JSON.stringify(jobEarly.terminal || { ok: true, pid, state: jobEarly.state, msg: '', images: [], meta: genPublicMeta(jobEarly), error: jobEarly.error || null }));
+    }
+    if (jobEarly.state !== 'done' && jobEarly.state !== 'error' && jobEarly.expiresAt && Date.now() > jobEarly.expiresAt) {
+      jobEarly.state = 'error'; jobEarly.error = 'timeout'; genSlotDone(pid);
+      jobEarly.terminal = { ok: true, pid, state: 'error', error: '出图任务超时，已释放排队名额', msg: 'timeout', images: [], meta: genPublicMeta(jobEarly) };
+      return send(res, 200, JSON.stringify(jobEarly.terminal));
+    }
+    // 队列里还在？查询失败和「查询成功但暂未出现」必须分开：接口不可达时返回 503 query_error，不能再冒充 unknown
     const target = GEN.get(pid)?.comfy || COMFY;
-    let queue = null;
-    try { queue = (await comfyCall('/queue',undefined,target)).json; } catch (e) {}
-    const running = queue && (queue.queue_running || []).some(x => (x[1] || '') === pid);
-    const pending = queue && (queue.queue_pending || []).some(x => (x[1] || '') === pid);
-    let hist = null;
-    try { hist = (await comfyCall('/history/' + encodeURIComponent(pid),undefined,target)).json; } catch (e) {}
-    const ent = hist && hist[pid];
+    let queue = null, queueOk = false;
+    try {
+      const qr = await comfyCall('/queue',undefined,target);
+      queue = qr.json;
+      queueOk = qr.status === 200 && !!queue && typeof queue === 'object' && !Array.isArray(queue)
+        && Array.isArray(queue.queue_running) && Array.isArray(queue.queue_pending);
+    } catch (e) {}
+    const running = queueOk && queue.queue_running.some(x => (x[1] || '') === pid);
+    const pending = queueOk && queue.queue_pending.some(x => (x[1] || '') === pid);
+    let hist = null, histOk = false;
+    try {
+      const hr = await comfyCall('/history/' + encodeURIComponent(pid),undefined,target);
+      hist = hr.json;
+      histOk = hr.status === 200 && !!hist && typeof hist === 'object' && !Array.isArray(hist);
+    } catch (e) {}
+    const ent = histOk ? hist[pid] : null;
     if (!ent) {
+      if (!queueOk || !histOk) return send(res, 503, JSON.stringify({ ok: false, state: 'query_error', error: '任务状态查询失败：ComfyUI 队列/历史接口不可达' }));
       const st = running ? 'running' : (pending ? 'pending' : 'unknown');
       return send(res, 200, JSON.stringify({ ok: true, pid, state: st, msg: running ? '正在出图' : (pending ? '排队中' : '还没进历史，可能在排队') }));
     }
     const status = ent.status || {};
     const job = GEN.get(pid);
-    const useRemote = job ? !!job.remote : !isLocalComfy(COMFY);
-    const images = [];
-    for (const nodeId of Object.keys(ent.outputs || {})) {
-      for (const im of (ent.outputs[nodeId].images || [])) {
-        const rel = (im.subfolder ? im.subfolder + '/' : '') + im.filename;
-        const qExtra = '&pid=' + encodeURIComponent(pid) + (useRemote ? '&remote=1':'') + (im.type === 'temp' ? '&type=temp':'');
-        images.push({ node: nodeId, filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output', url: '/api/out?f=' + encodeURIComponent(rel) + qExtra });
-      }
-    }
+    if (job) genRecordOutputs(job, ent);
+    const images = genImageItems(ent, pid, job);
     const done = status.completed === true && status.status_str === 'success';
+    if (job && (done || status.status_str === 'error')) {
+      job.state = done ? 'done' : 'error';
+      job.terminal = genTerminalPayload(job, pid, ent);
+      genSlotDone(pid);
+      return send(res, 200, JSON.stringify(job.terminal));
+    }
+    if (done || status.status_str === 'error') genSlotDone(pid);
     return send(res, 200, JSON.stringify({
       ok: true, pid, state: done ? 'done' : (status.status_str === 'error' ? 'error' : 'running'),
-      msg: status.status_str || '', images, meta: GEN.get(pid) || null,
+      msg: status.status_str || '', images, meta: genPublicMeta(job),
       error: (status.messages || []).filter(m => m[0] === 'execution_error').map(m => m[1])[0] || null,
     }));
   }
@@ -3560,17 +4449,25 @@ const server = http.createServer(async (req, res) => {
     const f = String(u.searchParams.get('f') || '').replace(/\\/g, '/');
     if (f.includes('..')) return send(res, 400, 'no', 'text/plain; charset=utf-8');
     const outType = u.searchParams.get('type') === 'temp' ? 'temp' : 'output';
+    const outKey = genOutKey(outType, f);
     if (!IMG_EXT.includes(path.extname(f).toLowerCase())) throw Error('非法图片路径');
     childPath(OUT_D,f);
     const pid = String(u.searchParams.get('pid') || '');
     const job = pid ? GEN.get(pid) : null;
+    // P0-5：结果图片必须带本会话的 pid（URL 是 /api/gen 响应里发的）；别人的 pid 一律 403。
+    if (!localOperator) {
+      if (!pid || !job) return send(res, 403, JSON.stringify({ ok: false, error: '图片不属于当前会话', code: 'GEN_FORBIDDEN' }));
+      if (job.session !== genSessionKey(req)) return send(res, 403, JSON.stringify({ ok: false, error: '图片不属于当前会话', code: 'GEN_FORBIDDEN' }));
+      // 第四轮 P0-2：还必须是这个任务实际产出的图片（服务端 genRecordOutputs 的清单），不能拿同会话别的任务/任意输出文件。
+      if (!(job.outputFiles instanceof Set) || !job.outputFiles.has(outKey)) return send(res, 403, JSON.stringify({ ok: false, error: '图片不属于该任务的实际输出', code: 'GEN_IMAGE_FORBIDDEN' }));
+    }
     const explicitRemote = u.searchParams.get('remote') === '1' || !!(job && job.remote);
     const targetComfy = String((job && job.comfy) || COMFY || '').replace(/\/+$/, '');
     const wantRemote = outType === 'temp' || explicitRemote || !isLocalComfy(targetComfy);
 
     if (wantRemote) {
-      if (job && job.cachedOut && job.cachedOut[f] && fs.existsSync(job.cachedOut[f])) {
-        const cached = job.cachedOut[f];
+      if (job && job.cachedOut && job.cachedOut[outKey] && fs.existsSync(job.cachedOut[outKey])) {
+        const cached = job.cachedOut[outKey];
         const ext = path.extname(cached).toLowerCase();
         return send(res, 200, fs.readFileSync(cached), MIME[ext] || 'application/octet-stream');
       }
@@ -3587,7 +4484,7 @@ const server = http.createServer(async (req, res) => {
           const ct = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
           try {
             const saved = saveRemoteOutputToGallery(f, buf);
-            if (saved && job && job.cachedOut) job.cachedOut[f] = saved;
+            if (saved && job && job.cachedOut) job.cachedOut[outKey] = saved;
           } catch (e) {}
           return send(res, 200, buf, ct);
         }
@@ -3599,6 +4496,23 @@ const server = http.createServer(async (req, res) => {
       const full = childPath(baseDir, f);
       if (fs.existsSync(full)) {
         const ext = path.extname(full).toLowerCase();
+        const wantW = Number(u.searchParams.get('w') || 0);
+        if (wantW >= 120 && wantW <= 1024 && HAS_FF && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext)) {
+          try {
+            const st = fs.statSync(full);
+            const key = createHash('sha1').update(`${full}|${st.mtimeMs}|${st.size}|${wantW}`).digest('hex');
+            if (!fs.existsSync(PRESET_THUMB_CACHE)) fs.mkdirSync(PRESET_THUMB_CACHE, { recursive: true });
+            const out = path.join(PRESET_THUMB_CACHE, key + '.jpg');
+            if (!fs.existsSync(out)) {
+              await new Promise((resolve, reject) => execFile(FFMPEG, [
+                '-y', '-v', 'error', '-i', full,
+                '-vf', `scale='min(${wantW},iw)':-2`,
+                '-q:v', '5', '-frames:v', '1', out,
+              ], { timeout: 15000 }, (err) => err ? reject(err) : resolve()));
+            }
+            if (fs.existsSync(out)) return send(res, 200, fs.readFileSync(out), 'image/jpeg');
+          } catch (e) {}
+        }
         return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
       }
     }
@@ -3628,15 +4542,37 @@ const server = http.createServer(async (req, res) => {
 });
 
 // loader 字符串 → 稳定短 id（和 _build.py 的 md5 一致）
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createGallery } from './gallery.mjs';
 function require_md5(s) {
   return createHash('md5').update(s, 'utf8').digest('hex').slice(0, 12);
 }
 
 process.once('exit', () => { MANGA_PROC?.kill(); });
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`lora 菜单起在 http://127.0.0.1:${PORT}/`);
+// 顶层兜底：遗留 promise / 异步回调的异常只记日志，不能让整个 5179 服务静默退出
+process.on('unhandledRejection', (err) => { try { console.error('[unhandledRejection]', err); } catch {} });
+process.on('uncaughtException', (err) => { try { console.error('[uncaughtException]', err); } catch {} });
+server.on('error', (err) => {
+  const code = err && err.code || '';
+  if (code === 'EADDRINUSE') {
+    console.error(`[启动失败] 端口 ${PORT} 已被占用（EADDRINUSE）。可能已有桌面端/AstrBot 的 5179 服务在跑。`);
+    console.error('  直接用它即可（不要重复起）；或设置 LORA_MENU_PORT 换一个端口再启动。本次新进程已退出。');
+  } else if (code === 'EACCES') {
+    console.error(`[启动失败] 没有权限监听 ${BIND_HOST}:${PORT}（EACCES），请换端口或检查权限。`);
+  } else {
+    console.error('[启动失败] server.listen 出错：' + (err && err.message || err));
+  }
+  process.exit(1);
+});
+server.listen(PORT, BIND_HOST, () => {
+  console.log(`数据目录: ${DATA}`);
+  if (remoteAuth.authRequired) {
+    console.log(`[安全远程接入] lora 菜单监听 ${BIND_HOST}:${PORT}（口令登录已启用，会话 ${Math.round(remoteAuth.sessionTtlMs / 3600000)} 小时）`);
+    console.log(`  允许的 Host: ${remoteAuth.allowedHosts.join(', ')}`);
+    console.log(`  手机访问: http://${BIND_HOST === '0.0.0.0' ? '<本机 Tailscale IP>' : BIND_HOST}:${PORT}/`);
+  } else {
+    console.log(`lora 菜单起在 http://127.0.0.1:${PORT}/`);
+  }
   // 漫画工作台先在后台拉起来，点菜单时就不用等
   ensureManga().then((st) => {
     console.log(st.ok ? `  漫画工作台 ${st.url}${st.spawned ? '（刚拉起）' : '（已在线）'}` : `  漫画工作台没起来：${st.error}`);

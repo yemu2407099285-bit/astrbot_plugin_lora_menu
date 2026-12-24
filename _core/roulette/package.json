@@ -1,0 +1,9 @@
+{
+  "name": "lora-roulette",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LoRA 随机抽卡 + 评分排行 + ComfyUI 直连",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

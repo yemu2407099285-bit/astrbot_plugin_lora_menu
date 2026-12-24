@@ -1,0 +1,11 @@
+{
+  "list": [
+    {
+      "id": "local",
+      "name": "本地",
+      "url": "http://127.0.0.1:8188",
+      "workflow": ""
+    }
+  ],
+  "active": "local"
+}

@@ -587,6 +587,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
   function findNsfwPython() {
     const cands = [
       process.env.LORA_MENU_PYTHON,
+      'C:\\ComfyUI\\python\\python.exe',
       'python',
     ].filter(Boolean);
     for (const c of cands) {
@@ -958,6 +959,19 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
     if (!p.startsWith('/api/gallery/')) return false;
     const q = u.searchParams;
 
+    // 写接口先校验 HTTP 方法（不再允许 GET/任意方法触发写操作）。
+    const GALLERY_POST_ONLY = new Set(['/api/gallery/delete', '/api/gallery/trash-restore', '/api/gallery/trash-purge', '/api/gallery/trash-empty', '/api/gallery/fav', '/api/gallery/reveal', '/api/gallery/nsfw/config', '/api/gallery/nsfw/scan', '/api/gallery/nsfw/override', '/api/gallery/tag', '/api/gallery/cliptext', '/api/gallery/downloadclean', '/api/gallery/clip', '/api/gallery/open', '/api/gallery/saveas', '/api/gallery/obf', '/api/gallery/deobf']);
+    const GALLERY_GET_ONLY = new Set(['/api/gallery/list', '/api/gallery/meta', '/api/gallery/trash', '/api/gallery/cats', '/api/gallery/nsfw/status']);
+    if (GALLERY_POST_ONLY.has(p) && req.method !== 'POST') return send(res, 405, JSON.stringify({ ok: false, error: 'method not allowed' })), true;
+    if (GALLERY_GET_ONLY.has(p) && req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, JSON.stringify({ ok: false, error: 'method not allowed' })), true;
+
+    // 远程会话只有读权限：所有会改文件/写数据的 gallery 接口都仅限本机。
+    if (req.seraphRemoteReadOnly) {
+      const remoteAllowed = req.method === 'GET' || req.method === 'HEAD';
+      const remoteSafeRead = p === '/api/gallery/list' || p === '/api/gallery/meta' || p === '/api/gallery/trash' || p === '/api/gallery/cats' || p === '/api/gallery/nsfw/status' || p === '/api/gallery/view-state' || p === '/api/gallery/file' || p === '/api/gallery/thumb' || p.startsWith('/api/gallery/file/') || p.startsWith('/api/gallery/thumb/');
+      if (!remoteAllowed || !remoteSafeRead) return send(res, 403, JSON.stringify({ ok: false, error: '该操作仅限电脑本机使用', code: 'LOCAL_ONLY' })), true;
+    }
+
     if (p === '/api/gallery/list') {
       const d = list(q);
       return send(res, 200, JSON.stringify(d)), true;
@@ -1034,7 +1048,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       if (!abs || !fs.existsSync(abs)) return send(res, 404, 'no file', 'text/plain'), true;
       res.writeHead(200, {
         'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=86400',
+        'Cache-Control': 'private, no-store',
 
       });
       fs.createReadStream(abs).on('error',err=>res.destroy(err)).pipe(res);
@@ -1048,11 +1062,11 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       return new Promise((resolve) => {
         thumb(abs, rel, st, width, (err, out) => {
           if (err) {
-            res.writeHead(200, { 'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'image/png', 'Cache-Control': 'public, max-age=3600' });
+            res.writeHead(200, { 'Content-Type': MIME[path.extname(abs).toLowerCase()] || 'image/png', 'Cache-Control': 'private, no-store' });
             fs.createReadStream(abs).on('error',err=>res.destroy(err)).pipe(res);
             return resolve(true);
           }
-          res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800' });
+          res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': res.getHeader('Cache-Control') || 'private, no-store' });
           fs.createReadStream(out).on('error',err=>res.destroy(err)).pipe(res);
           resolve(true);
         });
@@ -1086,11 +1100,11 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
 
     const trashRoot = path.join(root, '_回收站');
     const trashIdxFile = path.join(trashRoot, '_index.json');
-    const readTrashIdx = () => {
-      try { const o = JSON.parse(fs.readFileSync(trashIdxFile, 'utf8')); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+    const readTrashIdx = (strict = false) => {
+      try { const o = JSON.parse(fs.readFileSync(trashIdxFile, 'utf8')); return o && typeof o === 'object' ? o : {}; } catch (e) { if (strict && fs.existsSync(trashIdxFile)) throw e; return {}; }
     };
     const saveTrashIdx = (o) => {
-      try { fs.mkdirSync(trashRoot, { recursive: true }); atomic(trashIdxFile, JSON.stringify(o, null, 2)); } catch (e) {}
+      try { fs.mkdirSync(trashRoot, { recursive: true }); atomic(trashIdxFile, JSON.stringify(o, null, 2)); return true; } catch (e) { return false; }
     };
 
     if (p === '/api/gallery/delete') {
@@ -1104,6 +1118,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       try {
         childPath(root,'_回收站/'+day);
         fs.mkdirSync(trash, { recursive: true });
+        const idx = readTrashIdx(true);
         let dest = path.join(trash, path.basename(abs));
         let i = 1;
         while (fs.existsSync(dest)) dest = path.join(trash, `${i++}_${path.basename(abs)}`);
@@ -1113,9 +1128,11 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
         const tags = tagAll(); delete tags[rel]; tagSave(tags);
         delete nsfwState.scores[rel]; delete nsfwState.overrides[rel]; saveNsfwState();
         const toRel = path.relative(root, dest).split(path.sep).join('/');
-        const idx = readTrashIdx();
         idx[toRel] = { orig: rel, day, at: Date.now() };
-        saveTrashIdx(idx);
+        if (!saveTrashIdx(idx)) {
+          try { fs.renameSync(dest, abs); } catch (e2) {}
+          return send(res, 500, JSON.stringify({ ok: false, error: '回收站索引写入失败，已回滚' })), true;
+        }
         return send(res, 200, JSON.stringify({ ok: true, to: toRel })), true;
       } catch (e) {
         return send(res, 500, JSON.stringify({ ok: false, error: String(e.message || e) })), true;
@@ -1166,7 +1183,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       const abs = safeJoin(root, rel);
       if (!abs || !fs.existsSync(abs)) return send(res, 404, JSON.stringify({ ok: false, error: '文件不在回收站里' })), true;
       try {
-        const idx = readTrashIdx();
+        const idx = readTrashIdx(true);
         const rec = idx[rel] || {};
         const origRel = (rec.orig && !String(rec.orig).startsWith('_回收站/')) ? String(rec.orig) : path.basename(abs);
         let dest = safeJoin(root, origRel);
@@ -1179,7 +1196,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
         }
         fs.renameSync(abs, dest);
         delete idx[rel];
-        saveTrashIdx(idx);
+        if (!saveTrashIdx(idx)) { try { fs.renameSync(dest, abs); } catch (e2) {} return send(res, 500, JSON.stringify({ ok: false, error: '回收站索引写入失败，已回滚' })), true; }
         const outRel = path.relative(root, dest).split(path.sep).join('/');
         return send(res, 200, JSON.stringify({ ok: true, rel: outRel })), true;
       } catch (e) {
@@ -1195,10 +1212,10 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       const abs = safeJoin(root, rel);
       if (!abs || !fs.existsSync(abs)) return send(res, 404, JSON.stringify({ ok: false, error: '文件不存在' })), true;
       try {
+        const idx = readTrashIdx(true);
         fs.unlinkSync(abs);
-        const idx = readTrashIdx();
         delete idx[rel];
-        saveTrashIdx(idx);
+        if (!saveTrashIdx(idx)) return send(res, 500, JSON.stringify({ ok: false, error: '回收站索引写入失败' })), true;
         return send(res, 200, JSON.stringify({ ok: true })), true;
       } catch (e) {
         return send(res, 500, JSON.stringify({ ok: false, error: String(e.message || e) })), true;
@@ -1206,6 +1223,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
     }
 
     if (p === '/api/gallery/trash-empty') {
+      if (req.method !== 'POST') return send(res, 405, JSON.stringify({ ok: false, error: 'method' })), true;
       try {
         if (fs.existsSync(trashRoot)) fs.rmSync(trashRoot, { recursive: true, force: true });
         return send(res, 200, JSON.stringify({ ok: true })), true;

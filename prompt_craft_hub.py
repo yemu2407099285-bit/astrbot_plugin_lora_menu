@@ -73,6 +73,8 @@ def _decode_image(raw):
     return data
 
 def _public_image(u):
+    if u.scheme not in ("http","https") or not u.hostname:
+        raise ValueError("非法地址")
     if u.username or u.password or u.port not in (None,80,443):
         raise ValueError("非法地址")
     cls = http.client.HTTPSConnection if u.scheme=="https" else http.client.HTTPConnection
@@ -119,7 +121,6 @@ def _model_json(text, kind=dict):
 PLUGIN_DIR = Path(__file__).resolve().parent
 BOT_SKILL_DIR = PLUGIN_DIR.parent.parent / "skills" / "prompt-craft"
 MIRROR_SKILL_DIR = Path.home() / ".gemini" / "config" / "skills" / "prompt-craft"
-BUNDLED_SKILL_DIR = PLUGIN_DIR / "prompt_craft_skill"
 VIEW_HTML = PLUGIN_DIR / "views" / "prompt-craft" / "index.html"
 
 COVER_LAYOUT_META = {
@@ -602,25 +603,9 @@ BRAINSTORM_MATRIX = {
 }
 
 
-def _seed_skill_dir() -> None:
-    """首次加载时若 core/data/skills/prompt-craft 不存在，自动从插件内置 prompt_craft_skill 初始化。"""
-    if BOT_SKILL_DIR.is_dir() or not BUNDLED_SKILL_DIR.is_dir():
-        return
-    try:
-        BOT_SKILL_DIR.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(BUNDLED_SKILL_DIR, BOT_SKILL_DIR, dirs_exist_ok=True)
-    except Exception:
-        pass
-
-
 def _skill_dir() -> Path:
     if BOT_SKILL_DIR.is_dir():
         return BOT_SKILL_DIR
-    _seed_skill_dir()
-    if BOT_SKILL_DIR.is_dir():
-        return BOT_SKILL_DIR
-    if BUNDLED_SKILL_DIR.is_dir():
-        return BUNDLED_SKILL_DIR
     return MIRROR_SKILL_DIR
 
 
@@ -1092,15 +1077,185 @@ def _parse_probe_output(raw: str) -> dict[str, Any]:
     return res
 
 
+def _workflow_models(nodes, links):
+    """Find active base loaders upstream of the samplers.
+
+    Args:
+        nodes: ComfyUI editor nodes, including bypassed nodes.
+        links: Editor links, indexed by the link ID in each input.
+
+    Returns:
+        Model descriptors for the active branches, without LoRA or CLIP weights.
+    """
+    sources = {x[0]: x[1] for x in links if isinstance(x, list) and len(x) >= 2}
+    by_id = {n["id"]: n for n in nodes if "id" in n}
+    fields = {"ckpt_name": "ckpt", "unet_name": "unet", "gguf_name": "unet"}
+    found = {}
+    pending = []
+    for n in nodes:
+        if n.get("mode") in (2, 4):
+            continue
+        t = str(n.get("type", "")).lower()
+        inputs = n.get("inputs") or []
+        if "sampler" in t:
+            pending.extend(
+                sources[i["link"]]
+                for i in inputs
+                if i.get("name") in ("model", "guider") and i.get("link") in sources
+            )
+        if (
+            "load" not in t
+            or "lora" in t
+            or t.startswith(("clip", "vae", "controlnet"))
+        ):
+            continue
+        outputs = n.get("outputs") or []
+        if outputs and not any(out.get("type") == "MODEL" for out in outputs):
+            continue
+        field = next((i["name"] for i in inputs if i.get("name") in fields), None)
+        if not field:
+            if t.startswith("checkpointloader"):
+                field = "ckpt_name"
+            elif (
+                t.startswith(("unetloader", "diffusionmodelloader"))
+                or t == "loadergguf"
+            ):
+                field = "unet_name"
+            else:
+                continue
+        values = n.get("widgets_values") or []
+        widgets = [i for i in inputs if i.get("widget")]
+        index = next(
+            (k for k, i in enumerate(widgets) if i.get("name") == field),
+            1 if t == "checkpointloader" else 0,
+        )
+        linked = next((i.get("link") for i in inputs if i.get("name") == field), None)
+        if linked is not None:
+            src = by_id.get(sources.get(linked), {})
+            if src.get("type") != "PrimitiveNode":
+                continue
+            values, index = src.get("widgets_values") or [], 0
+        if isinstance(values, dict):
+            name = values.get(field)
+        else:
+            name = (
+                values[index]
+                if isinstance(values, list) and index < len(values)
+                else None
+            )
+        if isinstance(name, str) and name.strip():
+            found[n.get("id")] = {
+                "name": name.strip(),
+                "kind": fields[field],
+                "id": str(n.get("id")),
+            }
+
+    # Follow model and guider inputs through LoRAs, patches and reroutes.
+    seen = set()
+    while pending:
+        key = pending.pop()
+        if key in seen:
+            continue
+        seen.add(key)
+        n = by_id.get(key, {})
+        if n.get("mode") == 2 or key in found:
+            continue
+        for i in n.get("inputs") or []:
+            if i.get("link") in sources and (
+                i.get("type") in ("MODEL", "GUIDER", "*")
+                or i.get("name") in ("model", "guider")
+                or n.get("type") == "Reroute"
+            ):
+                pending.append(sources[i["link"]])
+    active = [model for key, model in found.items() if key in seen]
+    return active or list(found.values())
+
+
+def _workflow_resolution(nodes, links):
+    """Preview only unambiguous latent sizes. Leave image-dependent sizes to ComfyUI."""
+    latents = [n for n in nodes if n.get("mode") not in (2, 4) and n.get("type") in
+               ("EmptyLatentImage", "EmptyFlux2LatentImage", "EmptySD3LatentImage")]
+    by_id = {n.get("id"): n for n in nodes}
+    edges = {x[0]: (x[1], x[2]) for x in links if isinstance(x, list) and len(x) >= 3}
+    # Older panel servers already pass GetImageSize links through unchanged.
+    image_links = {lid for lid, (src, _) in edges.items() if by_id.get(src, {}).get("type") == "GetImageSize"}
+    if latents and all(
+        any(i.get("name") == "height" and i.get("link") in image_links for i in n.get("inputs") or [])
+        for n in latents
+    ):
+        return {"imageResolution": True}
+    if len(latents) != 1:
+        return {}
+
+    def dimension(axis, index):
+        latent = latents[0]
+        link = next((i.get("link") for i in latent.get("inputs") or [] if i.get("name") == axis), None)
+        if link is None:
+            vals = latent.get("widgets_values") or []
+            return vals.get(axis) if isinstance(vals, dict) else vals[index]
+        origin, slot = edges[link]
+        src = by_id[origin]
+        if src.get("mode") in (2, 4) or any(i.get("link") is not None for i in src.get("inputs") or []):
+            return None
+        values = src.get("widgets_values") or []
+        if src.get("type") == "PrimitiveNode":
+            return values[0]
+        if src.get("type") != "ResolutionSelector" or slot not in (0, 1):
+            return None
+        # Same MP convention and rounding as ComfyUI's nodes_resolution.py.
+        ratio, mp, multiple = values[:3]
+        a, b = map(int, ratio.split()[0].split(":"))
+        scale = math.sqrt(float(mp) * 1024**2 / (a * b))
+        return round((a, b)[slot] * scale / int(multiple)) * int(multiple)
+
+    try:
+        w, h = dimension("width", 0), dimension("height", 1)
+        if all(type(v) is int and v > 0 for v in (w, h)):
+            return {"resolution": {"w": w, "h": h}}
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, ArithmeticError):
+        pass
+    return {}
+
+
+def _krea_dual_zero_negative(nodes, links):
+    """Only fold text for a shared Krea2 prompt with a zeroed negative branch."""
+    active = {n["id"]: n for n in nodes if "id" in n and n.get("mode") not in (2, 4)}
+    samplers = [n for n in active.values() if n.get("type") == "KSamplerAdvanced"]
+    if len(samplers) != 2:
+        return False
+    sources = {x[0]: x[1] for x in links if isinstance(x, list) and len(x) >= 2}
+
+    def upstream(node, field):
+        link = next((i.get("link") for i in node.get("inputs") or [] if i.get("name") == field), None)
+        return active.get(sources.get(link), {})
+
+    pos = upstream(samplers[0], "positive")
+    neg = upstream(samplers[0], "negative")
+    clip = upstream(pos, "clip")
+    stack = upstream(samplers[0], "model")
+    return (
+        stack.get("type") == "WWYLoraStack"
+        and upstream(samplers[1], "model") is stack
+        and pos.get("type") == "CLIPTextEncode"
+        and neg.get("type") == "ConditioningZeroOut"
+        and upstream(neg, "conditioning") is pos
+        and upstream(samplers[1], "positive") is pos
+        and upstream(samplers[1], "negative") is neg
+        and clip.get("type") == "CLIPLoader"
+        and "krea2" in (clip.get("widgets_values") or [])
+    )
+
+
 def _extract_wf_meta(wf_obj: dict[str, Any]) -> dict[str, Any]:
     nodes = wf_obj.get("nodes") if isinstance(wf_obj, dict) else None
     if not isinstance(nodes, list):
         return {}
-    # 优先找未静音 (mode != 2) 的 KSampler / KSamplerAdvanced
-    ordered = sorted(nodes, key=lambda n: 1 if (isinstance(n, dict) and n.get("mode") == 2) else 0)
+    nodes = [n for n in nodes if isinstance(n, dict)]
+    meta = {"models": _workflow_models(nodes, wf_obj.get("links") or [])}
+    meta["kreaDualZeroNegative"] = _krea_dual_zero_negative(nodes, wf_obj.get("links") or [])
+    meta.update(_workflow_resolution(nodes, wf_obj.get("links") or []))
+    ordered = sorted(nodes, key=lambda n: n.get("mode") in (2, 4))
     for n in ordered:
-        if not isinstance(n, dict):
-            continue
         t = str(n.get("type") or "")
         wv = n.get("widgets_values")
         if not isinstance(wv, list):
@@ -1114,17 +1269,29 @@ def _extract_wf_meta(wf_obj: dict[str, Any]) -> dict[str, Any]:
                     sampler = str(wv[idx + 2] or "")
                     scheduler = str(wv[idx + 3] or "")
                     if 0 < steps <= 200 and math.isfinite(cfg):
-                        return {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
+                        return {
+                            **meta,
+                            "steps": steps,
+                            "cfg": cfg,
+                            "sampler": sampler,
+                            "scheduler": scheduler,
+                        }
                 except (TypeError, ValueError, OverflowError):
                     pass
         elif t == "KSamplerAdvanced" and len(wv) >= 7:
             try:
-                index = 3 if isinstance(wv[2],str) else 2
+                index = 3 if isinstance(wv[2], str) else 2
                 steps = int(float(wv[index]))
-                cfg = float(wv[index+1])
-                sampler, scheduler = map(str,wv[index+2:index+4])
+                cfg = float(wv[index + 1])
+                sampler, scheduler = map(str, wv[index + 2 : index + 4])
                 if 0 < steps <= 200 and math.isfinite(cfg):
-                    return {"steps": steps, "cfg": cfg, "sampler": sampler, "scheduler": scheduler}
+                    return {
+                        **meta,
+                        "steps": steps,
+                        "cfg": cfg,
+                        "sampler": sampler,
+                        "scheduler": scheduler,
+                    }
             except (TypeError, ValueError, OverflowError):
                 pass
         elif "Sampler" in t and "Config" not in t and len(wv) >= 4:
@@ -1134,40 +1301,74 @@ def _extract_wf_meta(wf_obj: dict[str, Any]) -> dict[str, Any]:
                     steps = int(float(wv[idx]))
                     cfg = float(wv[idx + 1])
                     if 0 < steps <= 200 and math.isfinite(cfg):
-                        return {"steps": steps, "cfg": cfg}
+                        return {**meta, "steps": steps, "cfg": cfg}
                 except (TypeError, ValueError, OverflowError):
                     pass
-    return {}
+    return meta
 
 
 def _load_wf_meta(name: str) -> dict[str, Any]:
     safe = re.sub(r"[\\/]+", "", (name or "").strip())
-    if not safe or not safe.lower().endswith(".json") or ".." in name or safe != name or ":" in name:
+    if (
+        not safe
+        or not safe.lower().endswith(".json")
+        or ".." in name
+        or safe != name
+        or ":" in name
+    ):
         return {}
-    wf_dir_raw = os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
-    if not wf_dir_raw:
-        comfy_root_raw = os.getenv("LORA_MENU_COMFY_ROOT", "").strip()
-        if comfy_root_raw:
-            wf_dir_raw = str(Path(comfy_root_raw) / "user" / "default" / "workflows")
-    if wf_dir_raw:
-        wf_dir = Path(wf_dir_raw)
-        local_p = _safe_file(wf_dir, safe)
-        if local_p.is_file() and local_p.stat().st_size <= 16*1024**2:
-            try:
-                return _extract_wf_meta(json.loads(local_p.read_text(encoding="utf-8")))
-            except Exception:
-                pass
-    # 尝试从 5179 拿当前 comfy 目标读取工作流
+    # Match the generation service's remote-first lookup for same-name files.
+    remote = False
     try:
         with _open_local(_lora_menu_base() + "/api/comfy-target", timeout=2.5) as r:
-            tgt = json.loads(r.read(16*1024**2+1).decode("utf-8", "replace"))
+            tgt = json.loads(r.read(16 * 1024**2 + 1).decode("utf-8", "replace"))
             comfy = str(tgt.get("comfy") or "").rstrip("/")
-            if _trusted_comfy(comfy):
-                u = comfy + "/userdata/" + urllib.parse.quote("workflows/" + safe, safe="")
+            if (
+                _trusted_comfy(comfy)
+                and "127.0.0.1:8188" not in comfy
+                and "localhost:8188" not in comfy
+            ):
+                remote = True
+                u = (
+                    comfy
+                    + "/userdata/"
+                    + urllib.parse.quote("workflows/" + safe, safe="")
+                )
                 with _open_local(u, timeout=4.0) as wr:
-                    return _extract_wf_meta(json.loads(wr.read(16*1024**2+1).decode("utf-8", "replace")))
+                    meta = _extract_wf_meta(
+                        json.loads(wr.read(16 * 1024**2 + 1).decode("utf-8-sig"))
+                    )
+                    return {**meta, "remote": True}
+    except (OSError, ValueError, http.client.HTTPException):
+        _log.debug("Remote workflow lookup failed, using local file", exc_info=True)
+    try:
+        wf_dir_5179 = str(_fetch_5179_json("/api/workflows", timeout=2.5).get("dir") or "").strip()
     except Exception:
-        pass
+        wf_dir_5179 = ""
+    root_raw = os.getenv("LORA_MENU_COMFY_ROOT", "").strip()
+    wf_env = os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
+    wf_dir = Path(wf_dir_5179) if wf_dir_5179 else (Path(wf_env) if wf_env else (Path(root_raw) / "user" / "default" / "workflows" if root_raw else Path(tempfile.gettempdir()) / "lora_menu_workflows"))
+    local_p = _safe_file(wf_dir, safe)
+    if local_p.is_file() and local_p.stat().st_size <= 16 * 1024**2:
+        meta = _extract_wf_meta(json.loads(local_p.read_text(encoding="utf-8-sig")))
+        for model in meta.get("models", []):
+            # The studio catalog may omit GGUF files and the legacy unet directory.
+            name = model["name"].replace("\\", "/")
+            folders = (
+                ("checkpoints",)
+                if model["kind"] == "ckpt"
+                else ("diffusion_models", "unet")
+            )
+            if (
+                not remote
+                and not name.startswith("/")
+                and ":" not in name
+                and ".." not in name.split("/")
+            ):
+                model["installed"] = any(
+                    (root / "models" / folder / name).is_file() for folder in folders
+                )
+        return {**meta, "remote": remote}
     return {}
 
 
@@ -1176,15 +1377,8 @@ def _lora_menu_base() -> str:
 
 
 def _danbooru_db_path() -> Path | None:
-    for cand in (
-        Path(os.environ["LORA_MENU_DANBOORU_DB"]) if os.environ.get("LORA_MENU_DANBOORU_DB") else None,
-        PLUGIN_DIR / "danbooru.db",
-        PLUGIN_DIR / "_core" / "data" / "danbooru.db",
-        PLUGIN_DIR.parent / "astrbot_plugin_danbooru_search" / "danbooru.db",
-    ):
-        if cand and cand.is_file():
-            return cand
-    return None
+    p = PLUGIN_DIR.parent / "astrbot_plugin_danbooru_search" / "danbooru.db"
+    return p if p.is_file() else None
 
 
 _UNDERAGE_BLOCK_RE = re.compile(
@@ -1214,6 +1408,282 @@ _OUTFIT_CLASH_RE = re.compile(
 )
 
 _LOCAL_CACHE: dict[str, Any] = {"ts": 0.0}
+_MATERIAL_PACK_DIR = PLUGIN_DIR / "assets" / "material-pack"
+_MAT_LOCK = threading.RLock()
+_MAT_CACHE: dict[str, Any] = {"ready": False}
+_LEGACY_SCENE_CATS = {"有男性", "室内", "户外", "其他", "自慰玩具", "束缚", "公共场合", "传统服饰", "玩具"}
+_CHAR_SERIES_CACHE: dict[str, Any] = {"db": "", "series": [], "total": 0}
+
+
+def _norm_tags_list(raw: Any) -> list[str]:
+    if isinstance(raw, list):
+        return [str(x).strip() for x in raw if str(x).strip()]
+    if isinstance(raw, str):
+        return [x.strip() for x in raw.replace("，", ",").split(",") if x.strip()]
+    return []
+
+
+def _is_legacy_scene_prompt(item: dict[str, Any]) -> bool:
+    return str(item.get("c") or "").strip() in _LEGACY_SCENE_CATS
+
+
+def _load_material_pack(force: bool = False) -> dict[str, Any]:
+    with _MAT_LOCK:
+        if not force and _MAT_CACHE.get("ready"):
+            return _MAT_CACHE
+        data_dir = _MATERIAL_PACK_DIR / "data"
+        out: dict[str, Any] = {
+            "ready": True,
+            "outfits": [],
+            "scenes": [],
+            "poses": [],
+            "compositions": [],
+            "cats": {},
+            "stats": {},
+        }
+        for kind, fname in (
+            ("outfits", "outfits.json"),
+            ("scenes", "scenes.json"),
+            ("poses", "poses.json"),
+            ("compositions", "compositions.json"),
+        ):
+            p = data_dir / fname
+            items: list[dict[str, Any]] = []
+            if p.is_file():
+                try:
+                    raw = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(raw, list):
+                        for it in raw:
+                            if not isinstance(it, dict):
+                                continue
+                            tags = _norm_tags_list(it.get("tags"))
+                            cat_label = str(
+                                it.get("group_zh") or it.get("cat_zh") or it.get("cat") or it.get("group") or "其他"
+                            ).strip()
+                            img_rel = str(it.get("image") or "").replace("\\", "/").strip()
+                            if img_rel and not img_rel.startswith("images/"):
+                                img_rel = ""
+                            items.append({
+                                "id": str(it.get("id") or ""),
+                                "kind": kind,
+                                "title": str(it.get("title") or it.get("name_en") or it.get("subtitle") or "").strip(),
+                                "subtitle": str(it.get("subtitle") or it.get("name_en") or "").strip(),
+                                "cat": cat_label,
+                                "theme": str(it.get("theme") or "").strip(),
+                                "group": str(it.get("group") or "").strip(),
+                                "level": int(it.get("level") or 0) if str(it.get("level") or "").isdigit() else 0,
+                                "source": str(it.get("source") or "").strip(),
+                                "lib": str(it.get("lib") or "").strip(),
+                                "desc": str(it.get("desc") or it.get("note") or "").strip(),
+                                "tags": tags,
+                                "prompt": str(it.get("prompt") or it.get("tags_raw") or ", ".join(tags)).strip(),
+                                "image": img_rel,
+                            })
+                except Exception:
+                    _log.exception("读取素材包失败：%s", p)
+            cat_counts: dict[str, int] = {}
+            img_count = 0
+            for it in items:
+                c = it["cat"] or "其他"
+                cat_counts[c] = cat_counts.get(c, 0) + 1
+                if it["image"]:
+                    img_count += 1
+            out[kind] = items
+            out["cats"][kind] = [
+                {"name": k, "count": v}
+                for k, v in sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            ]
+            out["stats"][f"mp_{kind}"] = len(items)
+            out["stats"][f"mp_{kind}_img"] = img_count
+        _MAT_CACHE.clear()
+        _MAT_CACHE.update(out)
+        return _MAT_CACHE
+
+
+def _get_char_series_meta(db_path: Path) -> tuple[int, list[dict[str, Any]]]:
+    db_s = str(db_path)
+    if _CHAR_SERIES_CACHE.get("db") == db_s and _CHAR_SERIES_CACHE.get("series"):
+        return int(_CHAR_SERIES_CACHE.get("total") or 0), _CHAR_SERIES_CACHE["series"]
+    with contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
+        cur = conn.cursor()
+        tot = int(cur.execute("SELECT COUNT(*) FROM characters WHERE core_tags IS NOT NULL AND core_tags != ''").fetchone()[0])
+        rows = cur.execute(
+            "SELECT COALESCE(NULLIF(TRIM(series),''),'其他'), COUNT(*) c "
+            "FROM characters WHERE core_tags IS NOT NULL AND core_tags != '' "
+            "GROUP BY COALESCE(NULLIF(TRIM(series),''),'其他') ORDER BY c DESC LIMIT 80"
+        ).fetchall()
+    slist = [{"name": str(r[0]), "count": int(r[1])} for r in rows]
+    _CHAR_SERIES_CACHE.update({"db": db_s, "series": slist, "total": tot})
+    return tot, slist
+
+
+def _infer_char_gender(core_tags: str) -> str:
+    ct = (core_tags or "").lower()
+    has_g = "1girl" in ct or "2girls" in ct or "multiple girls" in ct
+    has_b = "1boy" in ct or "2boys" in ct or "multiple boys" in ct
+    if has_g and not has_b:
+        return "female"
+    if has_b and not has_g:
+        return "male"
+    return "other"
+
+
+def _draw_mp_outfit(mp: dict[str, Any], tier: str, sub: str, gender: str = "female") -> dict[str, Any] | None:
+    items = mp.get("outfits") or []
+    if not items:
+        return None
+    if (gender or "").lower() == "male":
+        pool = [
+            x for x in items
+            if x["level"] <= 1 and not re.search(
+                r"bikini|swimsuit|lingerie|bra|panties|skirt|dress|stocking|sailor|maid|bunny|camisole|halter|corset|choker|lace|heels|blouse|pantyhose|thighhighs|比基尼|泳衣|裙|女仆|兔女郎|内衣|蕾丝|高跟|丝袜|千藤|NSFW",
+                f"{x['cat']} {x['title']} {' '.join(x['tags'])}",
+                re.I,
+            )
+        ]
+    elif tier == "sfw":
+        pool = [x for x in items if x["level"] <= 1 and x["cat"] != "NSFW服装"]
+    elif tier == "ecchi":
+        pool = [x for x in items if x["level"] <= 2]
+    elif tier == "nsfw":
+        pref = [x for x in items if x["level"] >= 2 or x["cat"] == "NSFW服装"]
+        pool = pref or items
+    else:
+        pool = items
+    if not pool:
+        return None
+    for _ in range(25):
+        item = random.choice(pool)
+        blob = f"{item['title']} {item['cat']} {' '.join(item['tags'])}"
+        if not item["tags"] or _UNDERAGE_BLOCK_RE.search(blob):
+            continue
+        kw = ", ".join(item["tags"][:14])
+        if not kw:
+            continue
+        en = f"wearing {kw}"
+        cn = f"[新包·{item['cat']}] {item['title']}"
+        if tier == "nsfw" and sub not in ("fetish", "bondage") and (gender or "").lower() != "male":
+            if random.random() < 0.28:
+                return {
+                    "id": "nude",
+                    "cat": "全裸",
+                    "style": "",
+                    "adult": True,
+                    "name": "无衣装",
+                    "tags": [],
+                    "en": "completely nude, bare breasts with exposed nipples, bare pussy",
+                    "cn": "[全裸] 无衣装",
+                }
+            en = f"wearing only {kw}, partially undressed, bare breasts with exposed nipples"
+            cn = f"[半裸·{item['cat']}] {item['title']}"
+        return {
+            "id": item["id"],
+            "cat": item["cat"],
+            "style": item["source"],
+            "adult": item["level"] >= 2 or item["cat"] == "NSFW服装",
+            "name": item["title"],
+            "tags": item["tags"][:14],
+            "image": item["image"],
+            "en": en,
+            "cn": cn,
+        }
+    return None
+
+
+def _draw_mp_pose(mp: dict[str, Any], tier: str, sub: str, poster_mode: bool = False, subject_count: int = 1) -> dict[str, Any] | None:
+    items = mp.get("poses") or []
+    if not items:
+        return None
+    if subject_count >= 2 or sub == "couple":
+        pool = [x for x in items if "双人" in x["cat"] or "互动" in x["cat"]] or items
+    else:
+        pool = [x for x in items if "双人" not in x["cat"]] or items
+    if tier == "sfw":
+        safe = [x for x in pool if not re.search(r"sex|nsfw|pussy|penis|kissing neck|lick|fondl|grope|spread legs|orgasm|ahegao|亲吻脖子|爱抚|舔|跨坐|张开腿|裸", f"{x['title']} {' '.join(x['tags'])}", re.I)]
+        if safe:
+            pool = safe
+    if poster_mode:
+        upright = [x for x in pool if not re.search(r"卧|趴|躺|蹲|双人|后入|骑乘", f"{x['cat']} {x['title']}", re.I)]
+        if upright:
+            pool = upright
+    for _ in range(20):
+        item = random.choice(pool)
+        blob = f"{item['title']} {item['cat']} {' '.join(item['tags'])}"
+        if not item["tags"] or _UNDERAGE_BLOCK_RE.search(blob):
+            continue
+        return {
+            "id": item["id"],
+            "code": "",
+            "cat": item["cat"],
+            "system": "新包姿势",
+            "name": item["title"],
+            "angle": "自然",
+            "angleId": "diag",
+            "image": item["image"],
+            "en": ", ".join(item["tags"][:6]),
+            "cn": f"[新包·{item['cat']}] {item['title']}",
+        }
+    return None
+
+
+def _draw_mp_scene(mp: dict[str, Any], tier: str, sub: str) -> dict[str, Any] | None:
+    items = mp.get("scenes") or []
+    if not items:
+        return None
+    if tier == "sfw":
+        pool = [x for x in items if x["level"] == 0 and x["group"] != "nsfw" and "NSFW" not in x["cat"]]
+    elif tier == "ecchi":
+        pool = [x for x in items if x["level"] <= 2 and "BDSM" not in x["theme"]]
+    elif tier == "nsfw":
+        pref = [x for x in items if x["level"] >= 2 or x["group"] == "nsfw" or "NSFW" in x["cat"]]
+        pool = pref or items
+    else:
+        pool = items
+    if not pool:
+        return None
+    for _ in range(25):
+        item = random.choice(pool)
+        blob = f"{item['title']} {item['desc']} {' '.join(item['tags'])}"
+        if not item["tags"] or _UNDERAGE_BLOCK_RE.search(blob):
+            continue
+        en = ", ".join(item["tags"][:14])
+        if not en:
+            continue
+        return {
+            "en": en,
+            "cn": f"[新包场景·{item['cat']}] {item['title']}",
+            "id": item["id"],
+            "image": item["image"],
+            "source": item["source"],
+        }
+    return None
+
+
+def _draw_mp_composition(mp: dict[str, Any], tier: str) -> dict[str, Any] | None:
+    items = mp.get("compositions") or []
+    if not items:
+        return None
+    # 优先用简洁的「视角构图」（渡鸦的构图鉴），偶尔搭配「构图风格」
+    angles = [x for x in items if x["cat"] == "视角构图"]
+    styles = [x for x in items if x["cat"] == "构图风格"]
+    pool = angles if (angles and (not styles or random.random() < 0.72)) else (styles or items)
+    for _ in range(20):
+        item = random.choice(pool)
+        en = str(item.get("prompt") or ", ".join(item["tags"][:10])).strip()
+        if not en or _UNDERAGE_BLOCK_RE.search(f"{item['title']} {en}"):
+            continue
+        # 避免「构图风格」超长整段覆盖其他槽位
+        if len(en) > 220:
+            en = ", ".join(item["tags"][:8])
+        lib_tag = item["lib"] or item["cat"]
+        return {
+            "en": en,
+            "cn": f"[新包构图·{lib_tag}] {item['title']}",
+            "id": item["id"],
+            "image": item["image"],
+            "source": item["source"],
+        }
+    return None
 
 
 def _fetch_5179_json(rel_url: str, timeout: float = 4.5) -> dict[str, Any]:
@@ -1279,6 +1749,9 @@ def _load_locked(force: bool = False) -> dict[str, Any]:
     prompts_data = _fetch_5179_json("/api/prompts", timeout=6.0)
     prompt_items = prompts_data.get("items") or []
     prompt_total = int(prompts_data.get("total") or len(prompt_items))
+    legacy_scenes_count = sum(1 for x in prompt_items if _is_legacy_scene_prompt(x))
+    mp = _load_material_pack()
+    mp_stats = dict(mp.get("stats") or {})
 
     result = {
         "ready": True,
@@ -1293,6 +1766,8 @@ def _load_locked(force: bool = False) -> dict[str, Any]:
             "pose_views": pose_views_count,
             "pg_tags": pg_tags_count,
             "prompts": prompt_total,
+            "legacy_scenes": legacy_scenes_count,
+            **mp_stats,
         },
         "costumes_adult": costumes_adult,
         "costumes_sfw": costumes_sfw,
@@ -2023,6 +2498,11 @@ _VIEW_ANGLE_MAP = {
 
 
 def _draw_costume(lib: dict[str, Any], tier: str, sub: str, gender: str = "female") -> dict[str, Any] | None:
+    mp = _load_material_pack()
+    if mp.get("outfits") and random.random() < 0.45:
+        mp_hit = _draw_mp_outfit(mp, tier, sub, gender)
+        if mp_hit:
+            return mp_hit
     if (gender or "").lower() == "male":
         all_sfw = lib.get("costumes_sfw") or []
         neutral_pool = [
@@ -2097,6 +2577,11 @@ def _draw_costume(lib: dict[str, Any], tier: str, sub: str, gender: str = "femal
 
 
 def _draw_pose(lib: dict[str, Any], tier: str, sub: str, poster_mode: bool = False, subject_count: int = 1, gender_mode: str = "female") -> dict[str, Any] | None:
+    mp = _load_material_pack()
+    if mp.get("poses") and random.random() < 0.50:
+        mp_hit = _draw_mp_pose(mp, tier, sub, poster_mode=poster_mode, subject_count=subject_count)
+        if mp_hit:
+            return mp_hit
     poses = lib.get("poses") or []
     if not poses:
         return None
@@ -2400,6 +2885,11 @@ def _draw_local_prompt(lib: dict[str, Any], tier: str, sub: str, subject_count: 
 
 
 def _draw_world(lib: dict[str, Any], tier: str, sub: str) -> dict[str, Any] | None:
+    mp = _load_material_pack()
+    if mp.get("scenes") and random.random() < 0.65:
+        mp_hit = _draw_mp_scene(mp, tier, sub)
+        if mp_hit:
+            return mp_hit
     pgcats = lib.get("pgcats") or []
     by_id = {c.get("id"): c for c in pgcats if c.get("id")}
     envs = (by_id.get("environment") or {}).get("tags") or []
@@ -2443,6 +2933,11 @@ def _draw_world(lib: dict[str, Any], tier: str, sub: str) -> dict[str, Any] | No
 
 
 def _draw_lighting(lib: dict[str, Any], tier: str) -> dict[str, Any] | None:
+    mp = _load_material_pack()
+    if mp.get("compositions") and random.random() < 0.55:
+        mp_hit = _draw_mp_composition(mp, tier)
+        if mp_hit:
+            return mp_hit
     pgcats = lib.get("pgcats") or []
     by_id = {c.get("id"): c for c in pgcats if c.get("id")}
     lights = [
@@ -2656,7 +3151,7 @@ def _save_ui_state(patch: dict[str, Any]) -> dict[str, Any]:
     cur = _read_ui_state(strict=True)
     if "page" in patch:
         pg = str(patch.get("page") or "").strip()
-        if pg in ("lora", "cat", "preset", "prompt", "tag", "cost", "pose", "gen", "manga", "craft", "lib"):
+        if pg in ("lora", "cat", "preset", "char", "prompt", "tag", "cost", "pose", "scene", "comp", "gen", "manga", "craft", "lib", "roul"):
             cur["page"] = pg
     if "craft_tab" in patch:
         ct = str(patch.get("craft_tab") or "").strip()
@@ -2687,10 +3182,249 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         except Exception:
             return {}
 
+    if method == "GET" and path == "/api/prompt-craft/mat-img":
+        rel = (qs.get("p") or [""])[0].replace("\\", "/").strip().lstrip("/")
+        if not re.fullmatch(r"images/(outfits|scenes|poses|compositions)/[A-Za-z0-9._-]+\.(webp|png|jpg|jpeg)", rel, re.I):
+            return _json({"ok": False, "error": "非法图片路径"}, 400)
+        img_root = (_MATERIAL_PACK_DIR / "images").resolve()
+        fp = (_MATERIAL_PACK_DIR / rel).resolve()
+        try:
+            fp.relative_to(img_root)
+        except ValueError:
+            return _json({"ok": False, "error": "禁止越界访问"}, 403)
+        if not fp.is_file():
+            return _json({"ok": False, "error": "图片不存在"}, 404)
+        ext = fp.suffix.lower()
+        mime = "image/webp" if ext == ".webp" else ("image/png" if ext == ".png" else "image/jpeg")
+        limit = 64 * 1024**2
+        with fp.open("rb") as stream:
+            image = stream.read(limit + 1)
+        if len(image) > limit:
+            return _json({"ok": False, "error": "响应过大"}, 413)
+        return 200, mime, image
+
+    if method == "GET" and path == "/api/prompt-craft/mat-list":
+        kind = (qs.get("kind") or ["outfits"])[0].strip().lower()
+        if kind not in ("outfits", "scenes", "poses", "compositions"):
+            return _json({"ok": False, "error": "无效素材类型"}, 400)
+        cat = (qs.get("cat") or [""])[0].strip()
+        q = (qs.get("q") or [""])[0].strip().lower()
+        has_img = (qs.get("has_img") or ["0"])[0] in ("1", "true")
+        try:
+            offset = max(0, int((qs.get("offset") or ["0"])[0]))
+        except ValueError:
+            offset = 0
+        try:
+            limit = max(1, min(300, int((qs.get("limit") or ["120"])[0])))
+        except ValueError:
+            limit = 120
+        mp = _load_material_pack()
+        items = mp.get(kind) or []
+        if cat and cat != "全部":
+            items = [x for x in items if x["cat"] == cat or x.get("theme") == cat or x.get("lib") == cat]
+        if has_img:
+            items = [x for x in items if x["image"]]
+        if q:
+            items = [
+                x for x in items
+                if q in x["title"].lower()
+                or q in x["subtitle"].lower()
+                or q in x["cat"].lower()
+                or q in x["theme"].lower()
+                or q in x["desc"].lower()
+                or q in x["prompt"].lower()
+                or any(q in t.lower() for t in x["tags"])
+            ]
+        total = len(items)
+        page_items = items[offset : offset + limit]
+        return _json({
+            "ok": True,
+            "kind": kind,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "cats": mp.get("cats", {}).get(kind, []),
+            "stats": mp.get("stats", {}),
+            "items": page_items,
+        })
+
+    if method == "GET" and path == "/api/prompt-craft/mat-chars":
+        db_path = _danbooru_db_path()
+        if not db_path:
+            return _json({"ok": False, "error": "未找到 Danbooru 角色数据库（danbooru.db）"}, 404)
+        series = (qs.get("series") or [""])[0].strip()
+        gender = (qs.get("gender") or ["all"])[0].strip().lower()
+        q = (qs.get("q") or [""])[0].strip().lower()
+        try:
+            offset = max(0, int((qs.get("offset") or ["0"])[0]))
+        except ValueError:
+            offset = 0
+        try:
+            limit = max(1, min(200, int((qs.get("limit") or ["90"])[0])))
+        except ValueError:
+            limit = 90
+        try:
+            all_total, series_list = _get_char_series_meta(db_path)
+            wheres = ["core_tags IS NOT NULL AND core_tags != ''"]
+            params: list[Any] = []
+            if series and series != "全部":
+                if series == "其他":
+                    wheres.append("(series IS NULL OR TRIM(series) = '')")
+                else:
+                    wheres.append("TRIM(series) = ?")
+                    params.append(series)
+            if gender == "female":
+                wheres.append("LOWER(core_tags) LIKE '%1girl%' AND LOWER(core_tags) NOT LIKE '%1boy%'")
+            elif gender == "male":
+                wheres.append("LOWER(core_tags) LIKE '%1boy%' AND LOWER(core_tags) NOT LIKE '%1girl%'")
+            if q:
+                pat = f"%{_escape_like(q.replace('_', ' '))}%"
+                pat_raw = f"%{_escape_like(q)}%"
+                wheres.append(
+                    "(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(tag) LIKE ? ESCAPE '\\' "
+                    "OR LOWER(COALESCE(name_cn,'')) LIKE ? ESCAPE '\\' "
+                    "OR LOWER(COALESCE(series,'')) LIKE ? ESCAPE '\\' "
+                    "OR LOWER(COALESCE(aliases,'')) LIKE ? ESCAPE '\\' "
+                    "OR LOWER(COALESCE(core_tags,'')) LIKE ? ESCAPE '\\')"
+                )
+                params.extend([pat, pat_raw, pat_raw, pat, pat_raw, pat])
+            where_sql = " AND ".join(wheres)
+            with contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
+                cur = conn.cursor()
+                total = int(cur.execute(f"SELECT COUNT(*) FROM characters WHERE {where_sql}", params).fetchone()[0])
+                rows = cur.execute(
+                    f"SELECT id, name, COALESCE(name_cn,''), tag, COALESCE(series,''), COALESCE(series_tag,''), "
+                    f"COALESCE(core_tags,''), COALESCE(extra_tags,''), COALESCE(aliases,''), COALESCE(post_count,0) "
+                    f"FROM characters WHERE {where_sql} ORDER BY post_count DESC LIMIT ? OFFSET ?",
+                    [*params, limit, offset],
+                ).fetchall()
+            out_items = [
+                {
+                    "id": int(r[0]),
+                    "name": str(r[1]),
+                    "name_cn": str(r[2]),
+                    "tag": str(r[3]),
+                    "series": str(r[4]) or "其他",
+                    "series_tag": str(r[5]),
+                    "core_tags": str(r[6]),
+                    "extra_tags": str(r[7]),
+                    "aliases": str(r[8]),
+                    "post_count": int(r[9] or 0),
+                    "gender": _infer_char_gender(str(r[6])),
+                }
+                for r in rows
+            ]
+            return _json({
+                "ok": True,
+                "total": total,
+                "all_total": all_total,
+                "offset": offset,
+                "limit": limit,
+                "series_list": series_list,
+                "items": out_items,
+            })
+        except Exception as exc:
+            _log.exception("查询角色库失败")
+            return _json({"ok": False, "error": f"角色库查询失败：{exc}"}, 500)
+
+    if method == "GET" and path == "/api/prompt-craft/mat-scenes-legacy":
+        cat = (qs.get("cat") or [""])[0].strip()
+        q = (qs.get("q") or [""])[0].strip().lower()
+        try:
+            offset = max(0, int((qs.get("offset") or ["0"])[0]))
+        except ValueError:
+            offset = 0
+        try:
+            limit = max(1, min(200, int((qs.get("limit") or ["120"])[0])))
+        except ValueError:
+            limit = 120
+        lib = _load_local_libs()
+        all_items = [x for x in (lib.get("prompt_items") or []) if _is_legacy_scene_prompt(x)]
+        cat_counts: dict[str, int] = {}
+        for x in all_items:
+            c = str(x.get("c") or "其他").strip()
+            cat_counts[c] = cat_counts.get(c, 0) + 1
+        cats = [{"name": k, "count": v} for k, v in sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+        items = all_items
+        if cat and cat != "全部":
+            items = [x for x in items if str(x.get("c") or "").strip() == cat]
+        if q:
+            items = [x for x in items if q in str(x.get("n") or "").lower() or q in str(x.get("c") or "").lower()]
+        total = len(items)
+        return _json({
+            "ok": True,
+            "total": total,
+            "all_total": len(all_items),
+            "offset": offset,
+            "limit": limit,
+            "cats": cats,
+            "items": items[offset : offset + limit],
+        })
+
     if method == "GET" and path == "/api/prompt-craft/wf-meta":
         wf_name = (qs.get("name") or [""])[0]
         meta = _load_wf_meta(wf_name)
         return _json({"ok": True, "name": wf_name, **meta})
+
+    if method == "POST" and path == "/api/prompt-craft/wf-import":
+        b = _body()
+        raw_name = str(b.get("name") or "").strip()
+        raw_content = b.get("content")
+        overwrite = bool(b.get("overwrite"))
+        if not raw_name:
+            return _json({"ok": False, "error": "缺少工作流文件名"}, 400)
+        safe_name = raw_name.replace("\\", "/").split("/")[-1].strip()
+        if (
+            not safe_name
+            or safe_name in (".", "..")
+            or any(ch in safe_name for ch in (":", "\x00", "\r", "\n", "\t"))
+            or any(ord(ch) < 32 for ch in safe_name)
+        ):
+            return _json({"ok": False, "error": "文件名不合法"}, 400)
+        if not safe_name.lower().endswith(".json"):
+            safe_name += ".json"
+        if len(safe_name) > 180 or safe_name.startswith("."):
+            return _json({"ok": False, "error": "文件名长度或前缀不合法"}, 400)
+        if not isinstance(raw_content, str) or not raw_content.strip():
+            return _json({"ok": False, "error": "工作流 JSON 内容为空"}, 400)
+        if len(raw_content.encode("utf-8")) > 16 * 1024**2:
+            return _json({"ok": False, "error": "工作流文件超过 16MB 限制"}, 413)
+        try:
+            wf_obj = json.loads(raw_content.lstrip("\ufeff"))
+        except Exception as e:
+            return _json({"ok": False, "error": f"不是有效的 JSON 文件：{e}"}, 400)
+        is_ui_wf = isinstance(wf_obj, dict) and isinstance(wf_obj.get("nodes"), list)
+        is_api_wf = (
+            isinstance(wf_obj, dict)
+            and bool(wf_obj)
+            and all(isinstance(v, dict) and isinstance(v.get("class_type"), str) for v in wf_obj.values())
+        )
+        if not is_ui_wf:
+            if is_api_wf:
+                return _json({"ok": False, "error": "仅支持 ComfyUI 编辑器格式（含 nodes 的 UI 导出）；API 节点图无法由当前提交流程执行，请先在 ComfyUI 中保存为 UI 工作流再导入"}, 400)
+            return _json({"ok": False, "error": "该 JSON 不是有效的 ComfyUI 工作流（缺少 nodes 或 class_type 节点）"}, 400)
+        wf_dir = None
+        try:
+            w_info = _fetch_5179_json("/api/workflows", timeout=2.5)
+            d_str = str(w_info.get("dir") or "").strip()
+            if d_str:
+                wf_dir = Path(d_str)
+        except Exception:
+            wf_dir = None
+        if wf_dir is None:
+            root_raw = os.getenv("LORA_MENU_COMFY_ROOT", "").strip()
+            wf_env = os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
+            wf_dir = Path(wf_env) if wf_env else (Path(root_raw) / "user" / "default" / "workflows" if root_raw else Path(tempfile.gettempdir()) / "lora_menu_workflows")
+        wf_dir.mkdir(parents=True, exist_ok=True)
+        dest = _safe_file(wf_dir, safe_name)
+        if dest.exists() and not overwrite:
+            return _json({"ok": False, "exists": True, "name": safe_name, "error": f"工作流已存在：{safe_name}"}, 409)
+        pretty = json.dumps(wf_obj, ensure_ascii=False, indent=2)
+        if len(pretty.encode("utf-8")) > 16 * 1024**2:
+            return _json({"ok": False, "error": "工作流规范化后超过 16MB 限制"}, 413)
+        _atomic(dest, pretty, encoding="utf-8")
+        meta = _extract_wf_meta(wf_obj) if is_ui_wf else {}
+        return _json({"ok": True, "name": safe_name, "path": str(dest), "format": "ui" if is_ui_wf else "api", "meta": meta})
 
     if method == "POST" and path == "/api/prompt-craft/comfy-free":
         comfy_url = "http://127.0.0.1:8188"
@@ -2704,6 +3438,18 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         if not _trusted_comfy(comfy_url) or not tgt.get("comfy"):
             return _json({"ok":False,"error":"目标不可用"},502)
         try:
+            with _open_local(comfy_url + "/queue", timeout=3.0) as qr:
+                queue = json.loads(qr.read(16 * 1024**2 + 1))
+            if not isinstance(queue, dict) or not isinstance(
+                queue.get("queue_running"), list
+            ):
+                return _json(
+                    {"ok": False, "error": "无法确认队列状态，未清理显存"}, 502
+                )
+            if queue["queue_running"]:
+                return _json(
+                    {"ok": False, "error": "有任务正在运行，请稍后清理显存"}, 409
+                )
             req = urllib.request.Request(
                 comfy_url + "/free",
                 data=json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8"),
@@ -3111,6 +3857,8 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
                     continue
                 if "|" in s:
                     cols = [c.strip() for c in s.strip("|").split("|")]
+                    if len(cols) > 3:
+                        cols = [cols[0], " ； ".join(cols[1:-1]), cols[-1]]
                     while len(cols) < 3:
                         cols.append("—")
                     layer_rows.append(f"| {cols[0]} | {cols[1]} | {cols[2]} |")
@@ -3152,7 +3900,7 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
                 pit_rows.append(f"| {a.strip()} | {r.strip()} |")
             pit_md = "| 写错了会怎样 | 原因 |\n|---|---|\n" + "\n".join(pit_rows)
 
-        en_style = str(b.get("english_style") or "").strip()
+        en_style = _clean_genre_en(str(b.get("english_style") or "").strip())
         en_block = f"\n\n### 英文出图骨架\n\n{en_style}" if en_style else ""
 
         card_md = f"""## {gid} {title}
@@ -3218,6 +3966,32 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
     return _json({"ok": False, "error": f"未知接口：{method} {path}"}, 404)
 
 
+def _clean_genre_en(s: str) -> str:
+    """清理题材英文骨架中的水印/签名残留及脱离服饰的角落饰品误写，保留原有句间标点。"""
+    raw = str(s or "")
+    wm_clause_re = re.compile(r"\b(?:watermark|signature|artist\s*mark|artist\s*name|handwritten\s+mark|corner\s+mark)\b", re.I)
+    orn_clause_re = re.compile(r"\b(?:pale|detached|floating|loose)\s+ring\s+ornaments?\s+(?:at|in|on)\s+(?:lower|upper|bottom|top)[^.;,]*", re.I)
+    tokens = re.findall(r"[^.,;]+[.,;]?", raw)
+    kept = []
+    for tok in tokens:
+        t = tok.strip()
+        if not t:
+            continue
+        sep = t[-1] if t[-1] in ".,;" else ""
+        body = t[:-1].strip() if sep else t
+        if wm_clause_re.search(body):
+            continue
+        body = orn_clause_re.sub("", body).strip(" ,;")
+        if body:
+            kept.append(body + sep)
+    joined = " ".join(kept)
+    joined = re.sub(r"(\d)\.\s+(\d)", r"\1.\2", joined)
+    joined = re.sub(r"\s+([.,;])", r"\1", joined)
+    joined = re.sub(r"([,;])\s*([.;])", r"\2", joined)
+    joined = re.sub(r"\.{2,}", ".", joined)
+    return re.sub(r"\s{2,}", " ", joined).strip(" ,;")
+
+
 async def _analyze_genre_vision(raw_body: bytes | None, context: Any) -> tuple[int, str, bytes]:
     import asyncio
 
@@ -3265,33 +4039,39 @@ async def _analyze_genre_vision(raw_body: bytes | None, context: Any) -> tuple[i
 【核心纪律】：
 1. 必须先真实清点当前图片的版式骨架（单幅满版 / 左右非对称多格封面 / 上下分栏 / 九宫格 / 对称海报等），严禁套用固定模板或脑补不存在的“右主左条/手账拼贴”。
 2. 若是多格封面或分镜拼贴，必须按「顶部→中部（左栏占宽%与上下几格、右栏占宽%与上下几格）→底部尾标栏→四角徽章/斜角丝带/爆炸贴」逐区精确坐标化描述，区分主大格与小分镜格的真实左右上下方位！
+3. 【前景主角 vs 背景路人严禁混算】：`subject_count` **只统计前景需要用户抽卡替换的核心主角人数**！背景里小比例、背对/侧背对镜头、穿统一制服干活的工作人员/技师/观众/路人**绝不能计入 `subject_count`**，必须单独写进 `background_npcs`（注明数量、制服/性别与位置）并保留在背景英文描述中（否则下游抽卡会把背景男员工误替换成多个大号随机女角）。
+4. 【地平线判别俯仰机位】：先看地平线与物体顶面——如果能看到大片地板斜纹、轮胎顶面、桌面或车顶，地平线偏上，**必为 high-angle 俯拍**！严禁仅因前景人物伸手/拿道具凑近镜头就误判为 low-angle 仰拍。
 
 严格按下面 JSON 字段返回（全部精炼具体、物理可验证、拒绝模板套话）：
 {{
   "title": "精准概括当前图片真实版式与画风的名称（含英文副名，例如：非对称左主右三格漫画封面（asymmetric multi-panel magazine cover）或单幅夜景街景等，严禁千篇一律写手账拼贴）",
   "feature": [
     "识别特征1（版面骨架与分栏几何）：明确说明整图分几个大区、主图与小格分别在左还是右/上还是下、各栏大约占宽%、小分镜一共几格及排列方向",
-    "识别特征2（装帧与装饰锚点）：标题栏、副标题条、斜角丝带、锯齿爆炸贴/角标徽章、底部黑/白留白条各自的精确四角位置与造型",
-    "识别特征3（色彩分工与色数）：结合实测 hex 值说明哪几个颜色只用于边框/角标/字体/背景底色，哪块承担暗部与高光",
-    "识别特征4（镜头、材质与平涂质感）：结合 flat/sat 数值说明线稿硬度、框线描边样式、赛璐璐还是厚涂、是否有景深虚化"
+    "识别特征2（人物动作姿态、四肢摆位与机位骨架）：逐区逐格精确写清每个人物的身体朝向（正视/三分之二侧身/正侧身/背身回眸）、躯干倾斜或弯腰拱背幅度、头部转角与视线方向、双手手肘与手掌扶按/举放落点、腿部站/坐/跪/跨步形态，以及与桌椅/地面/门框等物体的物理交互与仰俯机位（严禁只写“站姿/坐姿”四个字）",
+    "识别特征3（装帧与装饰锚点）：标题栏、副标题条、斜角丝带、锯齿爆炸贴/角标徽章、底部黑/白留白条各自的精确四角位置与造型",
+    "识别特征4（色彩分工与色数）：结合实测 hex 值说明哪几个颜色只用于边框/角标/字体/背景底色，哪块承担暗部与高光",
+    "识别特征5（镜头、材质与平涂质感）：结合 flat/sat 数值说明线稿硬度、框线描边样式、赛璐璐还是厚涂、是否有景深虚化"
   ],
   "layers": [
     {{"layer": "版面分区 / 宫格排布", "content": "逐一写清上栏、左栏(占宽%及格数)、右栏(占宽%及格数)、下栏的精确方位与每格景别", "pct": "100%全图结构"}},
     {{"layer": "底 / 背景框线", "content": "外框底色、分格白边/黑底、明度档位及留白带位置", "pct": "大致占比%"}},
-    {{"layer": "主体 / 镜头群", "content": "人数、主画格景别/机位与各小分镜格的视角变化规律（不写死具体发色服饰）", "pct": "大致占比%"}},
+    {{"layer": "主体 / 动作与机位骨架", "content": "人数、各画格中人物的精确身体朝向、脊柱弯曲/前倾或弯腰角度、头脸朝向与视线、左右手臂手掌落点、腿膝脚姿态及仰俯视机位（不写死发色/瞳色/服饰名）", "pct": "大致占比%"}},
     {{"layer": "标题 / 徽章涂鸦层", "content": "主标题、副标题横条、锯齿爆炸贴、斜角丝带、底部台词区的精确坐标", "pct": "大致占比%"}},
     {{"layer": "暗部 / 高光锚点", "content": "最暗 p1 落在哪块区域、最亮 p99 高光落在哪（如边框描边/高光点）", "pct": "大致占比%"}}
   ],
   "palette_notes": ["#XXXXXX（用途说明）", "#XXXXXX（用途说明）", "#XXXXXX（用途说明）"],
   "subject_count": 1,
+  "background_npcs": "仅写背景里不作为抽卡主角的小比例人员/工作人员/观众（如 4 small distant male pit-crew mechanics in dark navy uniforms working near monitors, inside open hood and car door）；没有则留空字符串",
+  "camera_pitch_check": "按地平线高度与可见顶面判别：elevated high-angle downward view（看到大片地面/轮胎顶面/车顶/桌面） | eye-level | low-angle upward view（地平线压底且见天花板）；写明地平线大致在画面 y=?%",
+  "lighting_pattern_check": "必须盯着脸颊、额头、锁骨/肩膀与衣袖上的明暗交界线判别，严禁因下雪/阴天/室内就顺口套写 soft diffused light：①若脸/肩/衣上有明显斑驳光斑、树枝/花影硬投影或强明暗切割带，必写 dramatic dappled sunlight (komorebi) with crisp cast shadows across face, shoulder and hair；②若有锐利逆光边缘亮带写 strong rim backlighting with deep shadow pools；③只有全脸全衣完全无硬影、过渡均匀柔和时才写 soft diffused overcast light",
   "is_poster_layout": true,
-  "english_style": "80-135词纯结构英文题材骨架（必须精准复刻当前图片的真实几何版式并可迁移给任意新角色）：①首先写清画幅比例与版式类型；②按 TOP / LEFT COLUMN (~XX% width) / RIGHT COLUMN (~XX% width) / BOTTOM FOOTER 顺序精准写出每个画格的位置、数量与大小关系（例如左上主大图+左下横向宽图、右侧三格竖排小分镜、右下角锯齿爆炸贴、顶部标题横栏、顶部斜角丝带、底部黑色尾标区），严禁左右颠倒或编造左条右主；③五条防串红线：严禁写死原图角色的具体发色/瞳色/外貌/服装与特定物品；所有hex色板只用于背景/边框/徽章/文字装饰（never altering character hair or outfit colors）；若是多格单人图，只写位置中立的 every panel depicts the exact same single character with identical hairstyle, hair color, eyes and outfit, zero alternate characters；不抄写具体日英文标题文本，只写 decorative header typography / starburst badge / bottom tagline marks as graphic texture (no gibberish text)；④若你是纯文本模型根本看不到图片，请只返回 {{\"vision_unavailable\": true}}，严禁仅凭数值猜图！",
+  "english_style": "75-125词纯版式+背景+渲染英文骨架（【分工纪律】：若画面含前景主角 subject_count>0，这里只写画幅比例、按地平线判定的真实俯仰视角 camera pitch、镜头远近与留白余量、主角所在水平三分位（如 viewer-left third 而不是笼统写 foreground）、大件主体/车辆朝向（如 front bumper angled down-right toward viewer）、背景小比例工作人员 background_npcs、分栏几何、背景材质、**严格匹配 lighting_pattern_check 的真实光影反差（禁止把斑驳光影/硬投影写成 soft diffused light）**与色板/渲染风格，**不要细写主角手臂/手/腿/膝/脚动作**，全部主角动作将由下一步 Pass 2 专门提取，避免前后重复冲突！）：①写清画幅比例、单幅或分栏结构与真实俯仰视角（看到地面/车顶/轮胎顶面必写 high-angle shot looking down，切勿误写 slightly low）；②多格图按 TOP / LEFT COLUMN / RIGHT COLUMN / BOTTOM FOOTER 写清各格位置与占比；③单幅图若含背景路人/技师，用 small distant background staff 简要写明性别/制服/位置（绝不写成主角色）；④禁止把裙摆/衣服上的吊坠/系带/流苏误写成脚或地面散落独立环饰；⑤严禁写死原图主角发色/瞳色/IP名；严禁出现 watermark / signature / artist mark；色板只用于背景/边框/装饰（never altering character hair or outfit colors）；⑥纯文本模型看不到图只返回 {{\"vision_unavailable\": true}}。",
   "key_points": [
-    "1. 写法顺序（先锚定整张画的哪几个分区与主次格位置，再写背景与人物，防止版式崩回普通单图）",
-    "2. 颜色与明度控制（结合实测 mean/p1/nw/lit，防止过曝或暗部死黑）",
-    "3. 各格占比与坐标纪律（左右栏宽比例、主格与各小格的大小/间距/白边框写法）",
-    "4. 标题、角标、爆炸贴与底部留白区的位置隔离（确保文字与贴纸不遮挡人物面部）",
-    "5. 材质与统一性约束（边框清晰度、统一光照/色调与跨格角色一致性）"
+    "1. 写法顺序与版式锚定（先锚定整张画的分区几何与主次格位置，再写具体动作与背景，防止版式崩回普通单图）",
+    "2. 动作与机位精准复刻（写明每格的身体朝向、脊柱弯曲/前倾角度、手脚扶按支撑点、视线方向与仰俯视角，避免退化成僵硬站姿）",
+    "3. 颜色与明度控制（结合实测 mean/p1/nw/lit，防止过曝或暗部死黑）",
+    "4. 各格占比与坐标纪律（左右栏宽比例、主格与各小格的大小/间距/白边框写法）",
+    "5. 防串色与跨格一致性约束（标题/角标安全隔离、边框清晰度、人物发色瞳色服饰与背景色板解耦）"
   ],
   "pitfalls": [
     {{"symptom": "版式错位或退化成普通单图/左右颠倒的错格（症状1）", "reason": "具体根因与如何按本图左右上下坐标写清占位"}},
@@ -3345,10 +4125,229 @@ async def _analyze_genre_vision(raw_body: bytes | None, context: Any) -> tuple[i
                     doc[field] = [row for row in rows if isinstance(row,str)] if isinstance(rows,list) else []
                 if not isinstance(doc.get("is_poster_layout"),bool):
                     doc.pop("is_poster_layout",None)
+
+                # 清理 Pass 1 中残留的水印/签名要求与脱离服饰的角落饰品误写
+                base_en = _clean_genre_en(str(doc.get("english_style") or ""))
+                doc["english_style"] = base_en
+
+                # Pass 2：有人物时单独跑一次「纯动作与关节坐标拆解」，消除多任务长文本导致的左右镜像幻觉与重复冲突
+                sc_val = doc.get("subject_count")
+                try:
+                    has_person = (sc_val is None) or (int(sc_val) > 0)
+                except Exception:
+                    has_person = True
+                if has_person:
+                    pose_prompt = """你是专业的二次元人体姿态、重力轴向与关节定位工程师。**忽略画风、色板、HEX、水印、排版理论以及背景里的小比例工作人员/路人/观众**，只盯着图中**前景核心主角**的真实肢体坐标（x=0最左~1000最右，y=0最顶~1000最底）、真实地平线俯仰视角与身体倒置/重力朝向做精确拆解，只返回一个合法 JSON 对象：
+
+{
+  "asymmetric": true,
+  "horizon_and_camera_pitch": "先标地平线大致 y 值(0顶~1000底)再判俯仰：若能看到大片地面/车顶/轮胎顶面/桌面且地平线偏上，必写 elevated high-angle downward view (approx XX° above)；平视写 eye-level；只有地平线压底且见天花板才写 low-angle！严禁因前景伸手/举道具误判 low-angle",
+  "hero_horizontal_zone": "明确前景主角实际占据的水平区间：viewer-left third | center-left | center | center-right | viewer-right third（必须看头部与腰部中心 x 坐标，不要把左三分人物写成居中）",
+  "camera": "精确机位视角、景别与真实俯仰角度（与 horizon_and_camera_pitch 严格一致）",
+  "framing_margin": "tight close-up cropped at edges | balanced normal | slightly zoomed out with generous margins（并务必写明下边缘精确裁切解剖位置，例如 bottom edge cuts at upper chest/mid-chest with waist and obi NOT visible，或 cuts at mid-thigh，或 full body feet visible，严禁把胸上近景拉远成半身腰景）",
+  "body_orientation_and_gravity": "必须先判别整体轴向与重力：upright standing | seated | supine face-up | prone | arched horizontally / inverted suspended upside-down；写明头是否低于臀或与躯干呈横向倒悬弓背、胸腹朝向（面朝下/朝上/侧向），以及长发/垂落衣摆受重力垂直向哪个边缘垂坠",
+  "anchor_side_orientation": "明确写清画面左右两侧分别对应身体的哪一端及大件参照物方位（例如：主角在画面左三分、头朝上略倾、扳手伸向左上；赛车占右半并车头朝右下斜停）",
+  "head": {"xy": ["x", "y"], "tilt": "正/倒/微歪角度与朝向", "gaze": "必须写明视线具体落点目标（looking directly down at flower/prop in hand | direct eye contact at viewer | off-frame viewer-left/right），禁止笼统写 cast downward", "expression": "眼眉嘴角神态"},
+  "torso": {"posture": "倒悬弓背/仰卧/俯卧/侧坐/前倾弯腰/站立等", "angle": "躯干脊柱弧线角度与扭转方向"},
+  "viewer_left_arm": {"visibility": "visible | occluded | cropped_off_frame", "elbow_xy": ["x", "y"], "hand_xy": ["x", "y"], "action": "画面左侧手臂状态（注明手肘起源位置如 lower-center vs far-left edge；若反绑在身后/被遮挡必须写 pulled/bound behind back 或 occluded，切勿脑补伸到前景），若有握物兼伸指比划要写清具体手势；不可见时坐标填 null"},
+  "viewer_right_arm": {"visibility": "visible | occluded | cropped_off_frame", "elbow_xy": ["x", "y"], "hand_xy": ["x", "y"], "action": "画面右侧手臂真实位置（注明手肘起源是胸前中下还是右外缘，避免手部向外漂移）与遮挡/反绑/叉腰/扶撑状态", "holding_shape": "手里真实所握物体几何造型或 empty / hidden"},
+  "knee_thigh_gap": "tightly pressed together touching (zero gap) | slightly apart | bent knees tucked upward toward upper edge | spread wide",
+  "legs": {"front_leg": "哪条大腿/膝盖更靠镜头前景、哪条在后侧叠压", "asymmetry": "两条腿各自弯折角度与延伸方向（区分向右上抬起 vs 向左下垂，并明确区分下垂的白色布条/飘带/流苏不是腿或脚）"},
+  "viewer_left_foot": {"visibility": "visible | occluded | cropped_off_frame", "xy": ["x", "y"], "relative_height": "top-right/upper/middle/lower/cropped_or_occluded", "angle": "若可见写出靴尖/脚尖朝向与弯曲状态；若贴边被裁切或藏在身后必须写 cropped/occluded 且 xy 填 null，严禁脑补垂到底部"},
+  "viewer_right_foot": {"visibility": "visible | occluded | cropped_off_frame", "xy": ["x", "y"], "relative_height": "top-right/upper/middle/lower/cropped_or_occluded", "angle": "同上，如实标注可见性，切勿把垂落裙摆/布带流苏当成脚"},
+  "multi_panel_note": "若为多格图，简述各小格动作差异；单图留空",
+  "pose_prompt_en": "90-140词唯一权威主角动作复刻英文段（严禁任何发色/瞳色/IP/水印/签名/鞋袜衣物名！）：①先写 framing_margin（含下缘精确裁切解剖部位，如 bottom edge cuts at mid-chest, waist NOT visible）、真实 camera 俯仰角度（与 horizon_and_camera_pitch 一致）以及主角精确水平位置；②首句按 body_orientation_and_gravity 与 anchor_side_orientation 写明整体姿态与重力方向；③若 asymmetric=true 必写 strongly asymmetrical pose, not mirrored；④严格按 visibility 写 viewer-left / viewer-right 手臂起源位置（例如手从胸前中下向上抬而非从右边缘伸入）、持物与手指比划姿态；⑤严格按 knee_thigh_gap 与双脚 visibility 写膝盖与腿靴朝向（只写腿脚姿势不写死鞋袜款式；若裁切/遮挡则明确写 cropped/tucked behind）；⑥写明头部倾斜角度与视线**精确落点目标**（如 gazing directly down at the blossom touching her fingertips），以及口型神态。"
+}"""
+                    try:
+                        p_resp = await asyncio.wait_for(
+                            prov.text_chat(
+                                prompt=pose_prompt,
+                                session_id=uuid.uuid4().hex,
+                                image_urls=[str(ip)],
+                                system_prompt="你是精准的人体姿态、地平线俯仰与空间坐标拆解工程师。忽略背景小比例工作人员/路人，只拆解前景核心主角；先依据地平线高度和可见顶面判定真实俯仰角度，再严格以观看者视角（viewer-left / viewer-right）标注位置、身体倒悬/卧立朝向及肢体可见性，严禁镜像对称脑补或误判低机位。",
+                            ),
+                            timeout=40.0,
+                        )
+                        p_txt = (getattr(p_resp, "completion_text", None) or "").strip()
+                        p_doc = _extract_json_obj(p_txt)
+                        if isinstance(p_doc, dict) and p_doc.get("pose_prompt_en"):
+                            pose_en = _clean_genre_en(str(p_doc.get("pose_prompt_en") or ""))
+                            if pose_en:
+                                doc["pose_audit"] = p_doc
+                                _no_pipe = lambda v: str(v or "").replace("|", "／").strip()
+                                l_arm = p_doc.get("viewer_left_arm") or {}
+                                r_arm = p_doc.get("viewer_right_arm") or {}
+                                l_ft = p_doc.get("viewer_left_foot") or {}
+                                r_ft = p_doc.get("viewer_right_foot") or {}
+                                lh = l_arm.get("hand_xy") or []
+                                rh = r_arm.get("hand_xy") or []
+                                lf = l_ft.get("xy") or []
+                                rf = r_ft.get("xy") or []
+                                h_pitch = _no_pipe(p_doc.get("horizon_and_camera_pitch") or doc.get("camera_pitch_check") or "")
+                                h_zone = _no_pipe(p_doc.get("hero_horizontal_zone") or "")
+                                orient = _no_pipe(p_doc.get("body_orientation_and_gravity") or (p_doc.get("torso") or {}).get("posture") or "")
+                                anchor_lr = _no_pipe(p_doc.get("anchor_side_orientation") or "")
+                                l_act = _no_pipe(l_arm.get("action") or "")
+                                r_act = _no_pipe(r_arm.get("action") or "")
+                                l_vis = _no_pipe(l_arm.get("visibility") or "visible")
+                                r_vis = _no_pipe(r_arm.get("visibility") or "visible")
+                                lf_vis = _no_pipe(l_ft.get("visibility") or l_ft.get("relative_height") or "")
+                                rf_vis = _no_pipe(r_ft.get("visibility") or r_ft.get("relative_height") or "")
+                                leg_as = _no_pipe((p_doc.get("legs") or {}).get("asymmetry") or "")
+                                k_gap = _no_pipe(p_doc.get("knee_thigh_gap") or "")
+                                fm = _no_pipe(p_doc.get("framing_margin") or "")
+                                bg_npcs = _no_pipe(doc.get("background_npcs") or "")
+                                audit_txt = (
+                                    f"视角/地平线={h_pitch}；主角水平位={h_zone}；轴向与重力={orient}；左右端={anchor_lr}；"
+                                    f"不对称={bool(p_doc.get('asymmetric'))}；留白={fm}；双膝={k_gap}；"
+                                    f"左臂手[{l_vis}]{lh}({l_act}) vs 右臂手[{r_vis}]{rh}({r_act})；"
+                                    f"双腿:{leg_as}；左脚[{lf_vis}]{lf} vs 右脚[{rf_vis}]{rf}"
+                                    + (f"；背景小人={bg_npcs}" if bg_npcs else "")
+                                )
+                                doc["layers"].append({"layer": "动作关节坐标复核", "content": audit_txt, "pct": "动作锚点"})
+                                bg_tail = ""
+                                if bg_npcs and bg_npcs.lower() not in base_en.lower():
+                                    bg_tail = f" BACKGROUND STAFF (do not replace with hero characters): {bg_npcs}."
+                                doc["english_style"] = _clean_genre_en(
+                                    f"{base_en}.{bg_tail} EXACT POSE & CAMERA: {pose_en}."
+                                    if base_en else f"{pose_en}.{bg_tail}"
+                                )
+                    except Exception:
+                        pass
+
                 return _json({"ok": True, "analysis": doc, "provider": pid})
             except Exception as e:
                 errors.append(f"{pid}: {e}")
         return _json({"ok": False, "error": "视觉模型调用失败（请确认 AstrBot 已启用支持识图的多模态模型）：" + " | ".join(errors[:3])}, 502)
+
+
+async def _diff_fix_genre_vision(raw_body: bytes | None, context: Any) -> tuple[int, str, bytes]:
+    """对比原图（图1）与生成图（图2），自动诊断差异并输出修正后的英文出图骨架与失败模式。"""
+    import asyncio
+
+    def _json(data: Any, status: int = 200) -> tuple[int, str, bytes]:
+        return status, "application/json; charset=utf-8", json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+    try:
+        b = _request_data.get() if _request_data.get() is not None else _validated_payload(raw_body)
+    except Exception:
+        b = {}
+    if not isinstance(b, dict):
+        b = {}
+
+    def _strip_b64(val: Any) -> str:
+        s = str(val or "").strip()
+        return s.split(",", 1)[1] if "," in s else s
+
+    orig_raw = _strip_b64(b.get("orig_b64"))
+    gen_raw = _strip_b64(b.get("gen_b64"))
+    if not orig_raw or not gen_raw:
+        return _json({"ok": False, "error": "请同时提供「原图」与「生成图」两张图片"}, 400)
+    try:
+        orig_bytes = await asyncio.to_thread(_decode_image, orig_raw)
+        gen_bytes = await asyncio.to_thread(_decode_image, gen_raw)
+    except Exception as e:
+        return _json({"ok": False, "error": f"图片解码失败：{e}"}, 400)
+
+    if context is None:
+        return _json({"ok": False, "error": "未拿到 AstrBot context，无法调用视觉模型"}, 500)
+
+    cur_title = str(b.get("current_title") or "").strip()
+    cur_en = str(b.get("current_en") or "").strip()
+    cur_pit = str(b.get("current_pitfalls") or "").strip()[:1200]
+    user_hint = str(b.get("user_hint") or "").strip()[:400]
+
+    prompt = f"""你是资深的 AI 绘画构图复盘与提示词工程师。我将提供 **2 张图**：
+- **图 1 = 原图参考（目标构图、机位、光影、裁切、动作与背景基准）**
+- **图 2 = 按当前题材卡生成的图**
+
+当前题材卡名称：{cur_title or '（未填写）'}
+当前英文出图骨架：{cur_en or '（空，请根据图1重写完整英文骨架）'}
+当前已记录失败模式：{cur_pit or '（无）'}
+用户补充吐槽/关注点：{user_hint or '（无，请自行全面对比找差距）'}
+
+请逐项严格对比图 1 与图 2，找出**最核心的复刻差距**，重点核查以下 7 项：
+1. **主角人数 vs 背景小人**：图 1 是否只有少数前景主角（如 1 人）+ 背景小比例工作人员/路人？图 2 是否错把路人当成多个大号主角？
+2. **地平线与俯仰机位**：看地面/桌面/车顶/轮胎顶面可见度，图 2 是否把俯拍画成了平视/仰拍（或反之）？
+3. **景别与下边缘裁切**：图 2 是否把胸上近景拉远成了腰景/半身像，或把贴边裁切强行补全？
+4. **主角水平占位与大件朝向**：主角在画面左/中/右三分位是否偏移？车辆/花枝/刀柄等大件的方位与朝向是否一致？
+5. **身体重力轴向、肢体起源与视线落点**：倒悬/弯腰/仰卧朝向是否正确？左右臂是从胸前中下抬起还是外缘伸入？裁切或遮挡的手脚是否被乱画？眼神是否盯着原图同一个目标？
+6. **光影反差与明暗切割**：图 1 是否有斑驳树影/硬日光（komorebi）/强逆光边缘与深阴影？图 2 是否被洗成了平平的柔光或棚拍光？
+7. **多余文字/错色/氛围跑偏**：图 2 是否出现原图没有的文字、错误色调或丢失背景层次（景深虚化/冷暖对比）？
+
+只返回一个合法 JSON 对象（不要输出代码块外的多余解释）：
+{{
+  "vision_unavailable": false,
+  "subject_count": 1,
+  "summary_cn": "一句话精炼概括这次修正了哪 2-3 个关键差距",
+  "diff_points": [
+    "差距1（维度名）：图1是什么 vs 图2错成了什么",
+    "差距2（维度名）：图1是什么 vs 图2错成了什么",
+    "差距3（维度名）：图1是什么 vs 图2错成了什么"
+  ],
+  "pitfalls_add": [
+    {{"symptom": "简短失败症状", "reason": "导致该差距的根因及提示词具体改法"}}
+  ],
+  "fixed_english_style": "修正后的完整英文出图骨架（保留原骨架中准确的空间与色板约束；直接改写或删除导致图2跑偏的错句，强化缺失的俯仰机位、下缘裁切解剖位置、光影反差、手臂起源、视线精确落点、主角水平三分位及 BACKGROUND STAFF 描述；严格使用 viewer-left/viewer-right；严禁写死原图角色发色/瞳色/IP名；严禁出现 watermark/signature/artist mark；若无文字标题则明确 no text, no title bar；若含人物动作请保留 EXACT POSE & CAMERA: 段落）"
+}}"""
+
+    prefer_id = str(b.get("provider_id") or "").strip()
+    sorted_providers, err = _sorted_vision_providers(context, prefer_id)
+    if err:
+        return _json({"ok": False, "error": err}, 400)
+
+    with tempfile.TemporaryDirectory() as td:
+        p_orig = Path(td) / "orig.png"
+        p_gen = Path(td) / "gen.png"
+        await asyncio.to_thread(p_orig.write_bytes, orig_bytes)
+        await asyncio.to_thread(p_gen.write_bytes, gen_bytes)
+        errors = []
+        for prov in sorted_providers:
+            pid = _provider_id(prov) or "provider"
+            try:
+                resp = await asyncio.wait_for(
+                    prov.text_chat(
+                        prompt=prompt,
+                        session_id=uuid.uuid4().hex,
+                        image_urls=[str(p_orig), str(p_gen)],
+                        system_prompt="你是严谨的双图对比复盘与提示词修正专家。图1为原图基准，图2为生成图；必须亲自看到两张图才能对比，若未收到图像或不支持识图，直接输出 {\"vision_unavailable\": true}，严禁编造。",
+                    ),
+                    timeout=65.0,
+                )
+                txt = (getattr(resp, "completion_text", None) or "").strip()
+                if not txt:
+                    errors.append(f"{pid}: 返回空")
+                    continue
+                doc = _extract_json_obj(txt)
+                if not doc:
+                    errors.append(f"{pid}: 未返回有效 JSON")
+                    continue
+                if doc.get("vision_unavailable"):
+                    errors.append(f"{pid}: 模型不支持识图")
+                    continue
+                fixed_en = _clean_genre_en(str(doc.get("fixed_english_style") or "").strip())
+                if not fixed_en:
+                    errors.append(f"{pid}: 未返回修正后的英文骨架")
+                    continue
+                doc["fixed_english_style"] = fixed_en
+                doc["diff_points"] = [str(x).strip() for x in (doc.get("diff_points") or []) if str(x).strip()][:8]
+                pits = []
+                for row in (doc.get("pitfalls_add") or []):
+                    if isinstance(row, dict) and (row.get("symptom") or row.get("reason")):
+                        pits.append({
+                            "symptom": str(row.get("symptom") or "").replace("|", "／").strip(),
+                            "reason": str(row.get("reason") or "").replace("|", "／").strip(),
+                        })
+                doc["pitfalls_add"] = pits[:5]
+                if doc.get("subject_count") is not None:
+                    try:
+                        doc["subject_count"] = max(0, min(5, int(doc["subject_count"])))
+                    except Exception:
+                        doc.pop("subject_count", None)
+                return _json({"ok": True, "result": doc, "provider": pid})
+            except Exception as e:
+                errors.append(f"{pid}: {e}")
+        return _json({"ok": False, "error": "双图对比修卡失败（请确认所选模型支持同时看两张图）：" + " | ".join(errors[:3])}, 502)
 
 
 _COVER_BAN_RE = re.compile(
@@ -4006,7 +5005,7 @@ async def _translate_cover_items(raw_body: bytes | None, context: Any) -> tuple[
                     session_id=uuid.uuid4().hex,
                     system_prompt="你是精准的双语漫画分镜与 AI 绘画提示词翻译助手。严格按输入条目 id 返回 JSON 对象。",
                 ),
-                timeout=35.0,
+                timeout=50.0,
             )
             txt = (getattr(resp, "completion_text", None) or "").strip()
             doc = _extract_json_obj(txt)
@@ -4569,6 +5568,8 @@ async def _dispatch(method: str, target: str, raw_body: bytes | None, context: A
         return await _handle_char_search(parsed.query, context)
     if method == "POST" and parsed.path == "/api/prompt-craft/genre-analyze":
         return await _analyze_genre_vision(raw_body, context)
+    if method == "POST" and parsed.path == "/api/prompt-craft/genre-diff-fix":
+        return await _diff_fix_genre_vision(raw_body, context)
     if method == "POST" and parsed.path == "/api/prompt-craft/cover-analyze":
         return await _analyze_cover_layout_vision(raw_body, context)
     if method == "POST" and parsed.path == "/api/prompt-craft/translate":
@@ -4580,6 +5581,6 @@ async def _dispatch(method: str, target: str, raw_body: bytes | None, context: A
     if method == "POST" and parsed.path == "/api/prompt-craft/brain-resolve":
         return await _resolve_brain_dim(raw_body, context)
     def handle():
-        with _write_lock if method == "POST" and parsed.path.endswith(("-save","-delete","/state","-update","/delete","/ui-state","/character","/update")) else contextlib.nullcontext():
+        with _write_lock if method == "POST" and parsed.path.endswith(("-save","-delete","-import","/state","-update","/delete","/ui-state","/character","/update")) else contextlib.nullcontext():
             return _handle_sync(method,target,raw_body)
     return await asyncio.to_thread(handle)

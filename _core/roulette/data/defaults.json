@@ -1,0 +1,15 @@
+{
+  "countMin": 2,
+  "countMax": 4,
+  "weightMin": 0.3,
+  "weightMax": 1.0,
+  "batch": 1,
+  "steps": 12,
+  "cfg": 1.0,
+  "width": 832,
+  "height": 1216,
+  "model": "moss_image_sft_int8_convrot.safetensors",
+  "loraPrefix": "moss",
+  "prompt": "杰作，最佳质量，一位少女站在洒进阳光的窗边，柔和光线，细腻笔触。",
+  "negative": ""
+}

@@ -13,6 +13,7 @@
       /* 隐私模式读不了就按默认来 */
     }
     window.addEventListener('message', (ev) => {
+      if (ev.source !== window.parent) return;
       const d = ev.data || {};
       if (d.type === 'amane-theme') {
         const mode = d.night ? 'dark' : 'light';
