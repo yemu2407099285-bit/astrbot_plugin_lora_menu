@@ -1544,8 +1544,16 @@ def _lora_menu_base() -> str:
 
 
 def _danbooru_db_path() -> Path | None:
-    p = PLUGIN_DIR.parent / "astrbot_plugin_danbooru_search" / "danbooru.db"
-    return p if p.is_file() else None
+    env_p = os.getenv("LORA_MENU_DANBOORU_DB", "").strip()
+    cands = [
+        Path(env_p) if env_p else None,
+        PLUGIN_DIR / "danbooru.db",
+        PLUGIN_DIR.parent / "astrbot_plugin_danbooru_search" / "danbooru.db",
+    ]
+    for p in cands:
+        if p is not None and p.is_file():
+            return p
+    return None
 
 
 _UNDERAGE_BLOCK_RE = re.compile(

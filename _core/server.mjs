@@ -35,6 +35,7 @@ const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
 const FFMPEG_BIN = (() => {
   const cands = [
     process.env.LORA_MENU_FFMPEG,
+    path.join(HERE, 'bin', 'ffmpeg.exe'),
     path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
     'ffmpeg',
   ].filter(Boolean);
@@ -131,10 +132,14 @@ acquireDataLock();
 
 // 缩略图要缩一下再用（81 张原图合起来两百多兆，直接当缩略图滚动会卡）
 // 系统里本来就有这个 ffmpeg，不额外装东西
-const FFMPEG = process.env.LORA_MENU_FFMPEG || process.env.FFMPEG_PATH
-  || path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
+const FFMPEG = [
+  process.env.LORA_MENU_FFMPEG,
+  process.env.FFMPEG_PATH,
+  path.join(HERE, 'bin', 'ffmpeg.exe'),
+  path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
+].find(p0 => { try { return !!p0 && fs.existsSync(p0); } catch { return false; } }) || '';
 let HAS_FF = false;
-try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
+try { HAS_FF = !!FFMPEG && fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
 // 预设的预览图放在 preset-gallery 目录（可用 LORA_MENU_GALLERY 覆盖）
@@ -881,6 +886,7 @@ const BS = String.fromCharCode(92);
 const WB_DATA = EXT_WB_DATA;
 const DAN_DIR = path.join(WB_DATA, 'danbooru');
 const DANBOORU_DB = process.env.LORA_MENU_DANBOORU_DB || [
+  path.resolve(HERE, '..', 'danbooru.db'),
   path.resolve(DATA, '..', 'astrbot_plugin_danbooru_search', 'danbooru.db'),
   path.resolve(HERE, '..', '..', 'astrbot_plugin_danbooru_search', 'danbooru.db'),
 ].find(p0 => { try { return fs.existsSync(p0); } catch { return false; } }) || '';

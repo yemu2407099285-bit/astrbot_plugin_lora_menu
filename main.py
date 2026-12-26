@@ -1501,6 +1501,18 @@ class LoraMenuPlugin(Star):
             env["LORA_MENU_GALLERY_DIR"] = gallery_dir
         if preset_gal:
             env["LORA_MENU_GALLERY"] = preset_gal
+        if not ffmpeg_path:
+            bundled_ff = PLUGIN_DIR / "_core" / "bin" / "ffmpeg.exe"
+            if os.name == "nt" and bundled_ff.is_file():
+                ffmpeg_path = str(bundled_ff)
+            else:
+                try:
+                    import imageio_ffmpeg  # type: ignore
+                    auto_ff = imageio_ffmpeg.get_ffmpeg_exe()
+                    if auto_ff and Path(auto_ff).is_file():
+                        ffmpeg_path = str(auto_ff)
+                except Exception:
+                    pass
         if ffmpeg_path:
             env["LORA_MENU_FFMPEG"] = ffmpeg_path
         if self._closing:

@@ -34,8 +34,8 @@ ca_tmp.json
 cs_tmp.json
 _ui_state.json
 *.lnk
-_core/bin/
-assets/material-pack/
+_core/bin/*
+!_core/bin/ffmpeg.exe
 _core/roulette/data/loras.json
 _core/roulette/data/previews.json
 _core/roulette/data/records.json
