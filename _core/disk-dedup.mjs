@@ -144,7 +144,7 @@ export function createDiskDedup({loras,paths,reload}) {
   function commit(plan) {
     const {docs,original}=snapshot();
     const {sel,presets,removed}=docs;
-    const moves=[], replacement=new Map(), converted=new Set();
+    const moves=[], replacement=new Map(), converted=new Set(), renamed=[];
     const changes=[];
     for (const {keep,copies} of plan) {
       for(const f of [keep,...copies]) {
@@ -169,6 +169,7 @@ export function createDiskDedup({loras,paths,reload}) {
         moves.push({f,dst});
         replacement.set(key(f.abs),target);
         const loader=old.find(l=>resolveLoader(l)===key(f.abs))||f.loader;
+        renamed.push({from:loader,to:target});
         if (!removed.loaders.some(l=>resolveLoader(l)===key(f.abs))) removed.loaders.push(loader);
       }
       removed.loaders=removed.loaders.filter(l=>resolveLoader(l)!==key(keep.abs));
@@ -216,7 +217,7 @@ export function createDiskDedup({loras,paths,reload}) {
       reload();
       throw Error(e.message+(errors.length?'；部分回滚失败，请检查 _trash：'+errors.join('，'):''));
     }
-    return {moved:moved.length,remapped};
+    return {moved:moved.length,remapped,changes:renamed};
   }
   async function apply(j,selected) {
     const plan=[], seen=new Set();

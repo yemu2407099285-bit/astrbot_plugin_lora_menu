@@ -50,7 +50,7 @@
   .body{flex:1;min-height:0;display:flex}
   .pane{display:none;width:100%;height:100%;overflow:hidden}
   .pane.on{display:grid;grid-template-columns:1fr 440px}
-  .pane.chars.on{grid-template-columns:280px 1fr}
+  .pane.chars.on{grid-template-columns:270px 1fr}
   .pane.probe.on{grid-template-columns:420px 1fr}
   .col{overflow-y:auto;padding:16px 20px 60px;min-width:0}
   .col.side{border-left:1px solid var(--line);background:var(--panel);backdrop-filter:blur(16px);padding:16px 18px 60px;min-width:0;overflow-x:hidden}
@@ -111,12 +111,36 @@
   .scheme .kv{font-size:12.5px;color:var(--txt);margin:4px 0}
   .scheme .kv span{color:var(--dim)}
 
-  .char-item{padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--card);
-    cursor:pointer;margin-bottom:7px;transition:.12s}
-  .char-item:hover{border-color:var(--acc);background:var(--hover)}
-  .char-item.on{border-color:var(--acc);background:var(--hover);box-shadow:0 0 0 2px rgba(47,107,255,.15)}
-  .char-item b{display:block;font-size:13px;color:var(--navy)}
-  .char-item small{color:var(--dim);font-size:11.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #chList{display:grid;grid-template-columns:1fr;gap:12px}
+  .char-item{display:flex;flex-direction:column;gap:0;padding:0;border-radius:13px;border:1px solid var(--line);background:var(--card);
+    cursor:pointer;overflow:hidden;transition:.16s;box-shadow:0 2px 10px rgba(29,60,140,.06)}
+  .char-item:hover{border-color:var(--acc);transform:translateY(-2px);box-shadow:0 8px 20px rgba(47,107,255,.15)}
+  .char-item.on{border-color:var(--acc);background:var(--hover);box-shadow:0 0 0 2px rgba(47,107,255,.24)}
+  .char-thumb{width:100%;aspect-ratio:3/4;overflow:hidden;background:linear-gradient(180deg,rgba(243,248,255,.95),rgba(230,240,255,.65));border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:34px;font-weight:700}
+  .char-thumb img{width:100%;height:100%;object-fit:contain;display:block;transition:transform .2s}
+  .char-item:hover .char-thumb img{transform:scale(1.03)}
+  .char-item-body{min-width:0;padding:9px 11px 10px}
+  .char-item b{display:block;font-size:13.5px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .char-item small{color:var(--dim);font-size:11.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+  .ch-editor-col{display:flex;flex-direction:column;padding-bottom:18px!important}
+  .ch-editor-split{display:grid;grid-template-columns:clamp(360px,28vw,470px) minmax(0,1fr);gap:18px;align-items:stretch;flex:1;min-height:calc(100vh - 142px)}
+  .ch-showcase{position:sticky;top:0;display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--card);box-shadow:0 4px 18px rgba(29,60,140,.08);transition:.15s;height:calc(100vh - 142px);min-height:540px}
+  .ch-showcase.drop-hover{border:2px dashed var(--acc);background:rgba(47,107,255,.08)}
+  .ch-img-preview{width:100%;flex:1;min-height:0;border-radius:11px;overflow:hidden;background:linear-gradient(180deg,#F7FAFF 0%,#EEF4FF 100%);border:1px dashed var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dim);font-size:13.5px;text-align:center;padding:8px;cursor:pointer;position:relative}
+  .ch-img-preview.has-img{border-style:solid;padding:4px;cursor:zoom-in}
+  .ch-img-preview img{width:100%;height:100%;object-fit:contain;border-radius:8px;display:block}
+  .ch-showcase-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:0 0 auto}
+  .ch-showcase-hint{font-size:11px;color:var(--dim);line-height:1.45;flex:0 0 auto}
+  .ch-form-pane{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .ch-form-pane #chIdentity{min-height:132px;flex:1}
+  .ch-form-pane #chOutDef{min-height:126px;flex:1}
+  .ch-form-pane #chOutCas,.ch-form-pane #chOutCov{min-height:92px}
+  .ch-form-pane .ch-grow-field{display:flex;flex-direction:column;flex:1}
+  .ch-form-pane .ch-note-ta{min-height:64px;line-height:1.45;resize:vertical}
+  @media (max-width:1180px){.ch-editor-split{grid-template-columns:1fr;min-height:auto}.ch-showcase{position:static;height:auto;min-height:0;max-width:440px}.ch-img-preview{aspect-ratio:3/4;max-height:520px}}
+  .ch-img-lightbox{position:fixed;inset:0;z-index:9999;background:rgba(8,14,32,.78);display:none;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+  .ch-img-lightbox.on{display:flex}
+  .ch-img-lightbox img{max-width:92vw;max-height:90vh;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.55);background:#fff}
 
   .metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:7px;margin:10px 0}
   .mbox{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
@@ -204,6 +228,10 @@
   .cv-texts-grid .cv-tr-in{min-height:58px!important;flex:none}
   .cv-tr-bar{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
   .cv-tr-act{padding:2px 7px;font-size:11px;border-radius:6px}
+  .cv-ai-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 8px;padding:8px 11px;border-radius:10px;background:linear-gradient(90deg,rgba(47,107,255,.08),rgba(139,92,246,.08));border:1px solid rgba(99,102,241,.32)}
+  .cv-ai-bar input{flex:1;min-width:240px;padding:6px 10px;font-size:12.5px;border-radius:7px}
+  .cv-ai-status{width:100%;font-size:11.5px;color:#4338CA;line-height:1.4;display:none}
+  .cv-ai-status.on{display:block}
   .pc-dropzone{transition:border-color .15s,box-shadow .15s,background .15s}
   .pc-dropzone.drop-hover{border:2px dashed #2F6BFF!important;background:rgba(47,107,255,.12)!important;box-shadow:0 0 0 4px rgba(47,107,255,.22)!important}
   @media (max-width:1120px){.cv-work-split,.cv-core-grid{grid-template-columns:1fr}}
@@ -577,6 +605,13 @@
 
         <div class="cv-work-split">
           <div class="cv-left-big">
+            <div class="cv-ai-bar" id="cvAiEditBar">
+              <span style="font-size:12px;font-weight:700;color:#4338CA;white-space:nowrap">✨ AI 整体一键修改</span>
+              <input id="cvAiGlobalInput" placeholder="输入修改建议，AI 自动识别并同步改对应栏位（如：人物换银发双马尾、背景改雨夜霓虹、台词换温柔点…，🔒锁定栏位不动）" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();submitCoverAiEdit('all');}">
+              <button type="button" class="primary" id="cvAiGlobalBtn" onclick="submitCoverAiEdit('all')" style="padding:5px 12px;font-size:12px;white-space:nowrap">✨ 一键 AI 修改</button>
+              <button type="button" id="cvAiUndoBtn" onclick="undoCoverAiEdit()" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap" title="撤销上一次 AI 修改">↶ 撤销</button>
+              <div class="cv-ai-status" id="cvAiStatus"></div>
+            </div>
             <div class="cv-core-grid">
               <div class="field">
                 <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
@@ -871,35 +906,58 @@
         <p style="color:var(--dim);font-size:11.5px;margin:4px 0 10px">点名才加载，不点名隐身，不干扰画别的角色。</p>
         <div id="chList"></div>
       </div>
-      <div class="col">
-        <h2>编辑角色卡</h2>
-        <div class="row">
-          <div class="field"><label>角色名</label><input id="chName" placeholder="例如：星野小A"></div>
-          <div class="field"><label>文件标识 (slug)</label><input id="chSlug" placeholder="留空自动生成，如 hoshino_a"></div>
-          <div class="field"><label>年龄与骨相档位</label><input id="chAge" placeholder="20s adult woman, slender build"></div>
+      <div class="col ch-editor-col">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+          <h2 style="margin:0">编辑角色卡</h2>
+          <div style="display:flex;gap:7px;flex-wrap:wrap">
+            <button class="primary" id="chSaveBtn">保存角色卡</button>
+            <button id="chCopyAnchorBtn">复制「外貌+常服」</button>
+            <button class="warn" id="chSendGenBtn">带入本页出图 →</button>
+            <button class="danger" id="chDelBtn">删除</button>
+          </div>
         </div>
-        <div class="row">
-          <div class="field"><label>参考立绘路径（可选）</label><input id="chRef" placeholder="例如 /path/to/oc_stand.png"></div>
-          <div class="field"><label>专属 LoRA（可选）</label><input id="chLora" placeholder="无 / 文件名 + 权重 + 触发词"></div>
+        <div class="ch-editor-split">
+          <aside class="ch-showcase pc-dropzone" id="chImgDrop">
+            <div class="ch-img-preview" id="chImgPreview" title="点击导入图片；已有图片时点击查看大图">
+              <span style="font-size:28px;opacity:.55">🖼️</span>
+              <span>暂无角色立绘<br>点击导入 / 拖拽 / Ctrl+V</span>
+            </div>
+            <div class="ch-showcase-actions">
+              <input type="file" id="chImgFile" accept="image/*" style="display:none">
+              <button type="button" class="primary" id="chImgPickBtn" style="flex:1;padding:6px 10px;font-size:12px">📷 导入立绘</button>
+              <button type="button" id="chImgZoomBtn" style="display:none;padding:6px 10px;font-size:12px">🔍 大图</button>
+              <button type="button" class="danger" id="chImgDelBtn" style="display:none;padding:6px 10px;font-size:12px">清除</button>
+            </div>
+            <div class="ch-showcase-hint">
+              <div id="chImgStatus" style="color:var(--acc);font-weight:500"></div>
+              <div>支持直接拖拽图片到此框，或在本页按 Ctrl+V 粘贴；导入后自动同步到左侧角色卡画廊。</div>
+            </div>
+          </aside>
+          <div class="ch-form-pane">
+            <div class="row">
+              <div class="field"><label>角色名</label><input id="chName" placeholder="例如：星野小A"></div>
+              <div class="field"><label>文件标识 (slug)</label><input id="chSlug" placeholder="留空自动生成，如 hoshino_a"></div>
+              <div class="field"><label>年龄与骨相档位</label><input id="chAge" placeholder="20s adult woman, slender build"></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>参考立绘路径（可选）</label><input id="chRef" placeholder="例如 F:\refs\oc_stand.png"></div>
+              <div class="field"><label>专属 LoRA（可选）</label><input id="chLora" placeholder="无 / 文件名 + 权重 + 触发词"></div>
+            </div>
+            <div class="field ch-grow-field"><label>1. 核心外貌锚点（Canonical Identity Block，英文，跨图一字不改）</label>
+              <textarea id="chIdentity" class="tall" placeholder="original character, 20s adult woman, ..."></textarea></div>
+            <div class="field ch-grow-field"><label>2A. Default 立绘常服</label><textarea id="chOutDef"></textarea></div>
+            <div class="row">
+              <div class="field"><label>2B. Casual 日常便服</label><textarea id="chOutCas"></textarea></div>
+              <div class="field"><label>2C. Cover / Alt 封面造型</label><textarea id="chOutCov"></textarea></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>不可改变的硬特征</label><textarea id="chHard" class="ch-note-ta" rows="2" placeholder="右侧蓝色发卡、左眼角泪痣…"></textarea></div>
+              <div class="field"><label>防先验污染</label><textarea id="chAnti" class="ch-note-ta" rows="2" placeholder="无光环、无兽耳（正文不提这些词）"></textarea></div>
+              <div class="field"><label>易错提醒</label><textarea id="chPit" class="ch-note-ta" rows="2" placeholder="双色发写 black hair with silver tips"></textarea></div>
+            </div>
+          </div>
         </div>
-        <div class="field"><label>1. 核心外貌锚点（Canonical Identity Block，英文，跨图一字不改）</label>
-          <textarea id="chIdentity" class="tall" placeholder="original character, 20s adult woman, ..."></textarea></div>
-        <div class="field"><label>2A. Default 立绘常服</label><textarea id="chOutDef"></textarea></div>
-        <div class="row">
-          <div class="field"><label>2B. Casual 日常便服</label><textarea id="chOutCas"></textarea></div>
-          <div class="field"><label>2C. Cover / Alt 封面造型</label><textarea id="chOutCov"></textarea></div>
-        </div>
-        <div class="row">
-          <div class="field"><label>不可改变的硬特征</label><input id="chHard" placeholder="右侧蓝色发卡、左眼角泪痣…"></div>
-          <div class="field"><label>防先验污染</label><input id="chAnti" placeholder="无光环、无兽耳（正文不提这些词）"></div>
-          <div class="field"><label>易错提醒</label><input id="chPit" placeholder="双色发写 black hair with silver tips"></div>
-        </div>
-        <div class="row">
-          <button class="primary" id="chSaveBtn">保存角色卡</button>
-          <button id="chCopyAnchorBtn">复制「外貌+常服」</button>
-          <button class="warn" id="chSendGenBtn">带入本页出图 →</button>
-          <button class="danger" id="chDelBtn" style="margin-left:auto">删除</button>
-        </div>
+        <div class="ch-img-lightbox" id="chImgLightbox" onclick="this.classList.remove('on')"><img id="chImgLightboxImg" alt="角色立绘大图"></div>
       </div>
     </section>
 
@@ -1289,6 +1347,7 @@ const PC_AI_ENDPOINTS = new Set([
   '/api/prompt-craft/genre-diff-fix',
   '/api/prompt-craft/cover-analyze',
   '/api/prompt-craft/translate',
+  '/api/prompt-craft/cover-ai-edit',
   '/api/prompt-craft/cover-texts-ai',
   '/api/prompt-craft/refine-prompt',
   '/api/prompt-craft/brain-resolve',
@@ -2179,6 +2238,9 @@ async function analyzeCoverRefImage() {
     document.querySelectorAll('#cvLayouts .lbtn').forEach(b => b.classList.remove('on'));
     resetCoverOutBox();
     document.querySelectorAll('#pane-cover .cv-tr-box').forEach(b => { b.classList.remove('on'); b.innerHTML = ''; });
+    if ($('cvAiStatus')) { $('cvAiStatus').classList.remove('on'); $('cvAiStatus').textContent = ''; }
+    CV_AI_UNDO_STACK.length = 0;
+    updateCoverUndoBtn();
     bindDraftToForm();
     if ($('cvNewName')) $('cvNewName').value = j.name_cn || '';
     if ($('cvNewDesc')) $('cvNewDesc').value = j.desc_cn || '';
@@ -2265,6 +2327,9 @@ async function loadCoverLayout(lid) {
     CV_ACTIVE_ITEM_IDX = null;
     resetCoverOutBox();
     document.querySelectorAll('#pane-cover .cv-tr-box').forEach(b => { b.classList.remove('on'); b.innerHTML = ''; });
+    if ($('cvAiStatus')) { $('cvAiStatus').classList.remove('on'); $('cvAiStatus').textContent = ''; }
+    CV_AI_UNDO_STACK.length = 0;
+    updateCoverUndoBtn();
     bindDraftToForm();
     $('cvLintBadge').className = 'pill';
     $('cvLintBadge').textContent = '待自检';
@@ -3601,16 +3666,17 @@ window.rollCoverTexts = rollCoverTexts;
 window.unlockAllCoverLocks = unlockAllCoverLocks;
 
 function resolveCoverTrMeta(key) {
-  if (key === 'summary') return { key, el: $('cvSummary'), box: $('cvTr_summary'), kind: 'summary', hint: '', canJa: false };
-  if (key === 'hero') return { key, el: $('cvHero'), box: $('cvTr_hero'), kind: 'hero', hint: '', canJa: false };
-  if (key === 'props') return { key, el: $('cvProps'), box: $('cvTr_props'), kind: 'props', hint: '', canJa: false };
+  if (key === 'summary') return { key, el: $('cvSummary'), box: $('cvTr_summary'), aiBox: $('cvAi_summary'), label: '整图背景与定调', kind: 'summary', hint: '', canJa: false };
+  if (key === 'hero') return { key, el: $('cvHero'), box: $('cvTr_hero'), aiBox: $('cvAi_hero'), label: '主图人物', kind: 'hero', hint: '', canJa: false };
+  if (key === 'props') return { key, el: $('cvProps'), box: $('cvTr_props'), aiBox: $('cvAi_props'), label: '题材叠压道具', kind: 'props', hint: '', canJa: false };
   if (key.startsWith('panel:')) {
     const idx = key.slice(6);
     return {
       key,
       el: document.querySelector(`#cvPanels textarea[data-item-idx="${idx}"]`),
       box: document.querySelector(`#cvPanels .cv-tr-box[data-trbox="panel:${idx}"]`),
-      kind: 'panel', hint: '', canJa: false,
+      aiBox: document.querySelector(`#cvPanels .cv-ai-box[data-aibox="panel:${idx}"]`),
+      label: `分镜面板`, kind: 'panel', hint: '', canJa: false,
     };
   }
   if (key.startsWith('text:')) {
@@ -3620,11 +3686,208 @@ function resolveCoverTrMeta(key) {
       key,
       el: document.querySelector(`#cvTexts [data-text-idx="${idx}"]`),
       box: document.querySelector(`#cvTexts .cv-tr-box[data-trbox="text:${idx}"]`),
-      kind: 'text', hint: it.caption || '', canJa: true, idx: Number(idx),
+      aiBox: document.querySelector(`#cvTexts .cv-ai-box[data-aibox="text:${idx}"]`),
+      label: `文字/贴纸`, kind: 'text', hint: it.caption || '', canJa: true, idx: Number(idx),
     };
   }
   return null;
 }
+
+const CV_AI_UNDO_STACK = [];
+function updateCoverUndoBtn() {
+  const b = $('cvAiUndoBtn');
+  if (!b) return;
+  if (CV_AI_UNDO_STACK.length) {
+    b.style.display = 'inline-block';
+    b.textContent = `↶ 撤销 (${CV_AI_UNDO_STACK.length})`;
+  } else {
+    b.style.display = 'none';
+  }
+}
+
+function collectCoverFieldsSnapshot() {
+  const keys = ['summary', 'hero', 'props'];
+  document.querySelectorAll('#cvPanels textarea[data-item-idx]').forEach(el => keys.push('panel:' + el.dataset.itemIdx));
+  document.querySelectorAll('#cvTexts [data-text-idx]').forEach(el => keys.push('text:' + el.dataset.textIdx));
+  const fields = {};
+  const hints = {};
+  const locked = [];
+  for (const k of keys) {
+    const m = resolveCoverTrMeta(k);
+    if (!m || !m.el) continue;
+    fields[k] = m.el.value || '';
+    if (m.hint) hints[k] = m.hint;
+    if (isCvLocked(k)) locked.push(k);
+  }
+  return { fields, hints, locked };
+}
+
+function toggleCoverAiBox(key) {
+  const m = resolveCoverTrMeta(key);
+  if (!m || !m.aiBox) return;
+  if (m.aiBox.classList.contains('on')) {
+    m.aiBox.classList.remove('on');
+    return;
+  }
+  m.aiBox.classList.add('on');
+  if (!m.aiBox.querySelector('.cv-ai-in')) {
+    const ph = m.kind === 'text'
+      ? '输入修改建议（如：改成更俏皮的日文标题 / 换成英文副标题…）'
+      : `输入修改建议，让 AI 在当前「${m.label}」基础上修改（回车提交）…`;
+    m.aiBox.innerHTML = `<textarea class="cv-ai-in" rows="2" placeholder="${esc(ph)}"></textarea>
+      <div class="cv-ai-box-bar">
+        <span>✨ AI 增量修改此栏（保留未提及部分）</span>
+        <span style="display:inline-flex;gap:4px">
+          <button type="button" class="primary cv-ai-act" data-aisub="${esc(key)}" onclick="submitCoverAiEdit('${esc(key)}')">✨ 让 AI 修改</button>
+          <button type="button" class="cv-ai-act" onclick="closeCoverAiBox('${esc(key)}')">×</button>
+        </span>
+      </div>`;
+    const inEl = m.aiBox.querySelector('.cv-ai-in');
+    if (inEl) {
+      inEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          submitCoverAiEdit(key);
+        }
+      });
+    }
+  }
+  const inEl = m.aiBox.querySelector('.cv-ai-in');
+  if (inEl) inEl.focus();
+}
+window.toggleCoverAiBox = toggleCoverAiBox;
+
+function closeCoverAiBox(key) {
+  const m = resolveCoverTrMeta(key);
+  if (m && m.aiBox) m.aiBox.classList.remove('on');
+}
+window.closeCoverAiBox = closeCoverAiBox;
+
+async function submitCoverAiEdit(targetKey) {
+  const isAll = !targetKey || targetKey === 'all';
+  const snap = collectCoverFieldsSnapshot();
+  if (!Object.keys(snap.fields).length) return toast('当前没有可修改的封面栏位', true);
+
+  let instruction = '';
+  let triggerBtn = null;
+  let inputEl = null;
+  if (isAll) {
+    inputEl = $('cvAiGlobalInput');
+    triggerBtn = $('cvAiGlobalBtn');
+    instruction = (inputEl ? inputEl.value : '').trim();
+  } else {
+    const m = resolveCoverTrMeta(targetKey);
+    if (!m || !m.aiBox) return;
+    inputEl = m.aiBox.querySelector('.cv-ai-in');
+    triggerBtn = m.aiBox.querySelector(`[data-aisub="${targetKey}"]`);
+    instruction = (inputEl ? inputEl.value : '').trim();
+  }
+  if (!instruction) {
+    if (inputEl) inputEl.focus();
+    return toast('请先输入想让 AI 修改的建议', true);
+  }
+
+  if (triggerBtn?.disabled) return;
+  const oldBtnTxt = triggerBtn ? triggerBtn.textContent : '';
+  const headBtn = !isAll ? document.querySelector(`button.cv-ai-btn[data-aibtn="${targetKey}"]`) : null;
+  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = '✨ AI 修改中…'; }
+  if (headBtn) headBtn.disabled = true;
+
+  const layoutSeq = CV_LOAD_SEQ;
+  const beforeMap = { ...snap.fields };
+  try {
+    const j = await api('POST', '/api/prompt-craft/cover-ai-edit', {
+      instruction,
+      target: isAll ? 'all' : targetKey,
+      fields: snap.fields,
+      hints: snap.hints,
+      locked: isAll ? snap.locked : [],
+    }, 80000);
+    if (layoutSeq !== CV_LOAD_SEQ) return toast('布局已切换，已放弃覆盖旧结果', true);
+    if (!j || !j.ok || !j.updates || !Object.keys(j.updates).length) {
+      throw new Error((j && j.error) || 'AI 未返回修改结果');
+    }
+    const undoSnap = {};
+    const changedLabels = [];
+    const openTrToRefresh = [];
+    let textChanged = false;
+    for (const [k, newVal] of Object.entries(j.updates)) {
+      if (isAll && isCvLocked(k)) continue;
+      if (!isAll && k !== targetKey) continue;
+      const m = resolveCoverTrMeta(k);
+      if (!m || !m.el || !m.el.isConnected) continue;
+      if (typeof newVal !== 'string' || m.el.value !== beforeMap[k] || m.el.value === newVal) continue;
+      const before = m.el.value;
+      m.el.value = newVal;
+      undoSnap[k] = { before, after: m.el.value };
+      changedLabels.push(m.label || k);
+      if (m.kind === 'text') textChanged = true;
+      if (m.box && m.box.classList.contains('on')) openTrToRefresh.push(k);
+    }
+    const changedCount = changedLabels.length;
+    if (!changedCount) return toast('未应用改动（栏位已编辑、锁定或内容相同）', true);
+    CV_AI_UNDO_STACK.push(undoSnap);
+    if (CV_AI_UNDO_STACK.length > 15) CV_AI_UNDO_STACK.shift();
+    updateCoverUndoBtn();
+    markCoverOutDirty();
+    if (textChanged) renderCoverVisualMap();
+    if (inputEl && inputEl.value.trim() === instruction) inputEl.value = '';
+    const noteTxt = j.note ? ` · ${j.note}` : '';
+    const stEl = $('cvAiStatus');
+    if (stEl) {
+      stEl.textContent = `✓ 已自动识别并修改：${changedLabels.join('、')}${noteTxt}`;
+      stEl.classList.add('on');
+    }
+    toast(`✨ 已一键修改 ${changedCount} 处（${j.provider || 'AI'}）${noteTxt}`);
+    // 若被改动的栏位已展开中文对照框，自动同步刷新中文对照
+    if (openTrToRefresh.length) {
+      const trItems = [];
+      for (const k of openTrToRefresh) {
+        const m = resolveCoverTrMeta(k);
+        if (m && m.el && m.el.value.trim()) {
+          trItems.push({ id: k, text: m.el.value.trim(), hint: m.hint || '', kind: m.kind, direction: 'to_zh' });
+        }
+      }
+      if (trItems.length) {
+        api('POST', '/api/prompt-craft/translate', { items: trItems }).then((tj) => {
+          if (layoutSeq !== CV_LOAD_SEQ || !tj || !tj.ok || !tj.results) return;
+          for (const [k, zh] of Object.entries(tj.results)) {
+            const m = resolveCoverTrMeta(k);
+            if (m?.el?.value === undoSnap[k]?.after && m?.box?.classList.contains('on')) renderCoverTrBox(m, zh);
+          }
+        }).catch(() => {});
+      }
+    }
+  } catch (e) {
+    toast('AI 修改失败：' + e.message, true);
+  } finally {
+    if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = oldBtnTxt || '✨ AI 修改'; }
+    if (headBtn) headBtn.disabled = false;
+  }
+}
+window.submitCoverAiEdit = submitCoverAiEdit;
+
+function undoCoverAiEdit() {
+  const snap = CV_AI_UNDO_STACK.pop();
+  updateCoverUndoBtn();
+  if (!snap) return toast('没有可撤销的 AI 修改', true);
+  let restored = 0;
+  let textChanged = false;
+  for (const [k, oldVal] of Object.entries(snap)) {
+    const m = resolveCoverTrMeta(k);
+    if (!m || !m.el || !m.el.isConnected) continue;
+    if (m.el.value !== oldVal.after) continue;
+    m.el.value = oldVal.before;
+    restored++;
+    if (m.kind === 'text') textChanged = true;
+  }
+  if (restored) {
+    markCoverOutDirty();
+    if (textChanged) renderCoverVisualMap();
+    toast(`↶ 已撤销上次 AI 修改（恢复 ${restored} 处）`);
+  } else toast('栏位已手动编辑，保留当前内容', true);
+}
+window.undoCoverAiEdit = undoCoverAiEdit;
 
 function renderCoverTrBox(meta, zhVal) {
   if (!meta || !meta.box) return;
@@ -6434,16 +6697,173 @@ if ($('brSendRoulBtn')) {
 }
 
 // ---------- 3. 私人角色卡库 ----------
+let PENDING_CHAR_IMG_B64 = '';
+let CURRENT_CHAR_IMG_URL = '';
+
+function renderCharImgPreview(url, noteText) {
+  CURRENT_CHAR_IMG_URL = validImageData(url) ? url : '';
+  const box = $('chImgPreview');
+  const zoomBtn = $('chImgZoomBtn');
+  const delBtn = $('chImgDelBtn');
+  const st = $('chImgStatus');
+  if (box) {
+    if (CURRENT_CHAR_IMG_URL) {
+      box.classList.add('has-img');
+      box.innerHTML = `<img src="${CURRENT_CHAR_IMG_URL}" alt="角色立绘">`;
+      box.title = '点击查看大图';
+    } else {
+      box.classList.remove('has-img');
+      box.innerHTML = '<span style="font-size:28px;opacity:.55">🖼️</span><span>暂无角色立绘<br>点击导入 / 拖拽 / Ctrl+V</span>';
+      box.title = '点击导入角色立绘图片';
+    }
+  }
+  const pickBtn = $('chImgPickBtn');
+  if (pickBtn) pickBtn.textContent = CURRENT_CHAR_IMG_URL ? '📷 更换立绘' : '📷 导入立绘';
+  if (zoomBtn) zoomBtn.style.display = CURRENT_CHAR_IMG_URL ? 'inline-block' : 'none';
+  if (delBtn) delBtn.style.display = CURRENT_CHAR_IMG_URL ? 'inline-block' : 'none';
+  if (st) st.textContent = noteText || '';
+}
+
+function openCharImgLightbox() {
+  if (!CURRENT_CHAR_IMG_URL) return;
+  const lb = $('chImgLightbox');
+  const im = $('chImgLightboxImg');
+  if (im) im.src = CURRENT_CHAR_IMG_URL;
+  if (lb) lb.classList.add('on');
+}
+
+function readImageFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      return reject(new Error('请选择图片文件（PNG / JPG / WEBP）'));
+    }
+    if (file.size > 30 * 1024 * 1024) return reject(new Error('图片超过 30 MB'));
+    const r = new FileReader();
+    r.onload = () => validImageData(r.result) ? resolve(r.result) : reject(new Error('图片格式不支持'));
+    r.onerror = () => reject(new Error('读取图片失败'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function handleCharImgFile(file) {
+  if (!file) return;
+  const slug = $('chSlug').value.trim();
+  const revision = ++charRevision;
+  const current = () => revision === charRevision && slug === $('chSlug').value.trim();
+  let dataUrl = '';
+  try {
+    dataUrl = await readImageFileAsDataUrl(file);
+  } catch (e) {
+    return toast(e.message, true);
+  }
+  if (!current()) return;
+  const existsInList = slug && ((STATE && STATE.characters) || []).some(c => c.slug === slug);
+  if (!existsInList) {
+    PENDING_CHAR_IMG_B64 = dataUrl;
+    renderCharImgPreview(dataUrl, '已选择图片（点击「保存角色卡」后自动保存）');
+    toast('已载入预览图，点「保存角色卡」即可保存并显示在左侧列表');
+    return;
+  }
+  const pickBtn = $('chImgPickBtn');
+  const prevUrl = CURRENT_CHAR_IMG_URL;
+  if (pickBtn) pickBtn.disabled = true;
+  renderCharImgPreview(dataUrl, '正在上传保存…');
+  try {
+    const j = await api('POST', '/api/prompt-craft/character-image', { slug, image_b64: dataUrl });
+    if (!j || !j.ok) throw new Error((j && j.error) || '上传失败');
+    if (!current()) return;
+    PENDING_CHAR_IMG_B64 = '';
+    STATE.characters = j.characters || STATE.characters;
+    if (j.ref_image != null && (!$('chRef').value.trim() || $('chRef').value.trim() === '无' || $('chRef').value.trim().startsWith('references/characters/_images/'))) {
+      $('chRef').value = j.ref_image;
+    }
+    renderCharImgPreview(j.avatar_url || dataUrl, '已保存');
+    renderCharList(slug);
+    toast('角色立绘已导入并更新');
+  } catch (e) {
+    if (!current()) return;
+    toast('导入图片失败：' + e.message, true);
+    renderCharImgPreview(prevUrl, '上传失败：' + e.message);
+  } finally {
+    if (pickBtn) pickBtn.disabled = false;
+  }
+}
+
+if ($('chImgPickBtn')) $('chImgPickBtn').onclick = () => $('chImgFile') && $('chImgFile').click();
+if ($('chImgPreview')) $('chImgPreview').onclick = () => CURRENT_CHAR_IMG_URL ? openCharImgLightbox() : ($('chImgFile') && $('chImgFile').click());
+if ($('chImgZoomBtn')) $('chImgZoomBtn').onclick = openCharImgLightbox;
+if ($('chImgFile')) {
+  $('chImgFile').onchange = (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (f) handleCharImgFile(f);
+  };
+}
+if ($('chImgDelBtn')) {
+  $('chImgDelBtn').onclick = async () => {
+    const revision = ++charRevision;
+    const slug = $('chSlug').value.trim();
+    const existsInList = slug && ((STATE && STATE.characters) || []).some(c => c.slug === slug);
+    if (!existsInList) {
+      PENDING_CHAR_IMG_B64 = '';
+      renderCharImgPreview('', '');
+      return;
+    }
+    try {
+      const j = await api('POST', '/api/prompt-craft/character-image', { slug, action: 'delete' });
+      if (!j || !j.ok) throw new Error((j && j.error) || '清除失败');
+      if (revision !== charRevision || slug !== $('chSlug').value.trim()) return;
+      PENDING_CHAR_IMG_B64 = '';
+      STATE.characters = j.characters || STATE.characters;
+      if ($('chRef').value.trim().startsWith('references/characters/_images/')) $('chRef').value = '';
+      renderCharImgPreview('', '已清除');
+      renderCharList(slug);
+      toast('已清除角色立绘');
+    } catch (e) {
+      toast('清除图片失败：' + e.message, true);
+    }
+  };
+}
+if ($('chImgDrop')) {
+  const dz = $('chImgDrop');
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drop-hover'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drop-hover'));
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dz.classList.remove('drop-hover');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleCharImgFile(f);
+  });
+}
+if ($('pane-chars')) {
+  $('pane-chars').addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (const it of items) {
+      if (it.type && it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) { e.preventDefault(); handleCharImgFile(f); break; }
+      }
+    }
+  });
+}
+
 function renderCharList(activeSlug) {
   const list = (STATE && STATE.characters) || [];
   if (!list.length) {
     $('chList').innerHTML = '<div style="color:var(--dim);font-size:12px">暂无角色卡，点右上「+ 新建」添加你的 bot 立绘特征。</div>';
     return;
   }
-  $('chList').innerHTML = list.map(c =>
-    `<div class="char-item ${activeSlug === c.slug ? 'on' : ''}" data-slug="${esc(c.slug)}">
-      <b>${esc(c.name)}</b><small>${esc(c.hard_rules || c.age_tier || c.slug)}</small></div>`
-  ).join('');
+  $('chList').innerHTML = list.map(c => {
+    const initial = esc((c.name || c.slug || '?').trim().slice(0, 1));
+    const thumb = validImageData(c.avatar_url)
+      ? `<div class="char-thumb"><img src="${c.avatar_url}" alt="${esc(c.name)}"></div>`
+      : `<div class="char-thumb" title="暂无立绘">${initial}</div>`;
+    return `<div class="char-item ${activeSlug === c.slug ? 'on' : ''}" data-slug="${esc(c.slug)}">
+      ${thumb}
+      <div class="char-item-body"><b>${esc(c.name)}</b><small>${esc(c.hard_rules || c.age_tier || c.slug)}</small></div>
+    </div>`;
+  }).join('');
   document.querySelectorAll('#chList .char-item').forEach(el => {
     el.onclick = () => loadChar(el.dataset.slug);
   });
@@ -6451,12 +6871,14 @@ function renderCharList(activeSlug) {
 
 let charRevision=0;
 async function loadChar(slug) {
+  resetCharDelete();
   const revision=++charRevision;
   try {
     const j = await api('GET', '/api/prompt-craft/character?slug=' + encodeURIComponent(slug));
     if (revision!==charRevision) return;
     if (!j.ok) throw new Error(j.error);
     const c = j.character;
+    PENDING_CHAR_IMG_B64 = '';
     $('chName').value = c.name || '';
     $('chSlug').value = c.slug || '';
     $('chAge').value = c.age_tier || '';
@@ -6469,15 +6891,19 @@ async function loadChar(slug) {
     $('chHard').value = c.hard_rules || '';
     $('chAnti').value = c.anti_leak || '';
     $('chPit').value = c.pitfalls || '';
+    renderCharImgPreview(c.avatar_url || '', c.avatar_url ? '' : '');
     renderCharList(c.slug);
   } catch (e) { toast(e.message, true); }
 }
 
 $('chNewBtn').onclick = () => {
+  resetCharDelete();
   ++charRevision;
+  PENDING_CHAR_IMG_B64 = '';
   ['chName','chSlug','chAge','chRef','chLora','chIdentity','chOutDef','chOutCas','chOutCov','chHard','chAnti','chPit'].forEach(id => $(id).value = '');
   $('chAge').value = '20s adult woman, slender build';
   $('chAnti').value = '无光环、无多余兽耳（正文不提这些词）';
+  renderCharImgPreview('', '');
   renderCharList('');
 };
 
@@ -6495,6 +6921,7 @@ $('chSaveBtn').onclick = async () => {
     hard_rules: $('chHard').value.trim(),
     anti_leak: $('chAnti').value.trim(),
     pitfalls: $('chPit').value.trim(),
+    ...(PENDING_CHAR_IMG_B64 ? { image_b64: PENDING_CHAR_IMG_B64 } : {}),
   };
   if (!payload.name) return toast('请填写角色名', true);
   try {
@@ -6503,7 +6930,10 @@ $('chSaveBtn').onclick = async () => {
     if (!j.ok) throw new Error(j.error);
     STATE.characters = j.characters;
     if (revision!==charRevision) {renderCharSelects();return;}
+    PENDING_CHAR_IMG_B64 = '';
     $('chSlug').value = j.slug;
+    if (j.ref_image != null) $('chRef').value = j.ref_image;
+    if (j.avatar_url !== undefined) renderCharImgPreview(j.avatar_url || '', j.avatar_url ? '已保存' : '');
     renderCharSelects();
     renderCharList(j.slug);
     renderLocalSlots();
@@ -6512,19 +6942,24 @@ $('chSaveBtn').onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 
-let DEL_ARM = false;
+let DEL_ARM = '';
+function resetCharDelete() {
+  DEL_ARM = '';
+  clearTimeout($('chDelBtn')._t);
+  $('chDelBtn').textContent = '删除';
+}
 $('chDelBtn').onclick = async () => {
   const slug = $('chSlug').value.trim();
   if (!slug) return toast('未选中可删除的角色卡', true);
-  if (!DEL_ARM) {
-    DEL_ARM = true;
+  if (DEL_ARM !== slug) {
+    DEL_ARM = slug;
     $('chDelBtn').textContent = '再点确认删除';
     clearTimeout($('chDelBtn')._t);
-    $('chDelBtn')._t = setTimeout(() => { DEL_ARM = false; $('chDelBtn').textContent = '删除'; }, 3500);
+    $('chDelBtn')._t = setTimeout(resetCharDelete, 3500);
     return;
   }
-  DEL_ARM = false;
-  $('chDelBtn').textContent = '删除';
+  resetCharDelete();
+  const revision = ++charRevision;
   try {
     const j = await api('POST', '/api/prompt-craft/character/delete', { slug });
     if (!j.ok) throw new Error(j.error);
@@ -6532,7 +6967,8 @@ $('chDelBtn').onclick = async () => {
     renderCharSelects();
     renderLocalSlots();
     buildBrainSchemes(false);
-    $('chNewBtn').click();
+    if (revision === charRevision && slug === $('chSlug').value.trim()) $('chNewBtn').click();
+    else renderCharList($('chSlug').value.trim());
     toast('已删除');
   } catch (e) { toast(e.message, true); }
 };
@@ -7603,6 +8039,8 @@ async function loadPgInfo(force) {
     if (cloudInfo && cloudInfo.ok) {
       PG_CLOUD_CURRENT = cloudInfo.current || 'local';
       const cSel = $('pgCloud');
+      $('pgCloudBtn').hidden = cloudInfo.canSwitch === false;
+      if (cSel) cSel.hidden = cloudInfo.canSwitch === false;
       if (cSel) {
         if (Array.isArray(cloudInfo.options) && cloudInfo.options.length) {
           cSel.innerHTML = cloudInfo.options.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
@@ -8143,7 +8581,7 @@ $('pgRunBtn').onclick = async () => {
   try {
     await api('POST', '/api/gen/settings', { params: gparams, workflow: gwf }).catch(() => {});
     if (task.cancelRequested) {forgetPgTask(task);return;}
-    const j = await api('POST', '/api/gen', { pos, neg, loras, params: gparams, modelNodeIds, ...(follow ? {workflowResolution: true} : {}), ...(forceSteps && gparams.steps > 0 ? { stepsForce: true } : {}) }, 120000);
+    const j = await api('POST', '/api/gen', { asyncQueue:true, pos, neg, loras, params: gparams, modelNodeIds, ...(follow ? {workflowResolution: true} : {}), ...(forceSteps && gparams.steps > 0 ? { stepsForce: true } : {}) }, 120000);
     if (!j || !j.ok || !j.pid) throw new Error((j && j.error) || '提交失败');
     PG_PID = j.pid;
     task.pid = j.pid;
@@ -8198,7 +8636,13 @@ async function pgPoll() {
       }
       if(!j?.ok || !['done','error','running','pending','unknown'].includes(j.state)){
         task.failures=(task.failures||0)+1;
-        task.msg = (j && j.error) ? String(j.error) : ('查询任务状态失败，自动重试（第 ' + task.failures + ' 次）');
+        if (task.failures >= 10) {
+          task.state = 'error'; task.endedAt = Date.now();
+          task.msg = '连续 10 次查询失败，已停止自动刷新。任务 '+task.pid+' 可能仍在运行。';
+          $('pgTaskTitle').textContent = task.msg;
+        } else {
+          task.msg = j?.error || ('查询任务状态失败，自动重试（第 ' + task.failures + ' 次）');
+        }
         continue;
       }else task.failures=0;
       if (j.state === 'done') {
@@ -8265,6 +8709,9 @@ async function pgPoll() {
         task.msg = j.msg || (task.state === 'pending' ? '排队中…' : '正在出图…');
         $('pgTaskTitle').textContent = `▼ 后台任务 · #${task.seq} ${task.msg}`;
       }
+    }
+    if (!PG_TASKS.some(t => t.pid && ['running','pending','unknown'].includes(t.state))) {
+      clearInterval(PG_TIMER); PG_TIMER = null; PG_PID = '';
     }
     renderPgTaskDock();
   } finally {

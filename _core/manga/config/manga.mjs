@@ -148,6 +148,112 @@ export const STYLES = [
 ];
 
 /**
+ * 角色参考人设图（半身 + 三视图）的版式与提示词模板。
+ * 按项目默认画风（STYLES）生成；黑白 / 线稿会把颜色词换成明度词，避免出彩色。
+ */
+export const REFERENCE_SHEET = {
+    size: [1248, 832],
+    intro:
+        'Character reference sheet on a plain white background. Four separate drawings of the same character arranged side by side with clear space between them: one large front-facing upper-body portrait on the left, and three full-body turnaround views (front view, side view, back view) on the right. No panel borders, no frames, no text, no labels, no watermark. Neutral standing pose, arms slightly away from the body, calm neutral expression, consistent hair, face and body proportions across all four drawings.',
+    identityLead: 'The character is {identity}.',
+    views: [
+        {
+            key: 'half',
+            bbox: [32, 48, 504, 800],
+            caption:
+                'Large front-facing upper-body portrait from the head to the hips of the same character, {subject}, calm neutral expression, shoulders and collarbone visible.',
+        },
+        {
+            key: 'front',
+            bbox: [520, 80, 748, 780],
+            caption:
+                'Full-body front view of the same character standing straight, facing the viewer, arms slightly away from the sides, legs together, full figure from head to feet, {subject}.',
+        },
+        {
+            key: 'side',
+            bbox: [764, 80, 992, 780],
+            caption:
+                'Full-body side profile view of the same character standing straight, facing left, arms at the sides, full figure from head to feet, {subject}.',
+        },
+        {
+            key: 'back',
+            bbox: [1008, 80, 1216, 780],
+            caption:
+                'Full-body back view of the same character standing straight, arms at the sides, full figure from head to feet, {subject}.',
+        },
+    ],
+    styleCaptions: {
+        mono: 'STRICTLY MONOCHROME MANGA CHARACTER REFERENCE SHEET, black ink lineart on bare white paper, grey screentone dot patterns only, ZERO COLOUR: no colour wash, no colour glow, no skin colour, no coloured highlights.',
+        color: 'FULL COLOUR ANIME CHARACTER REFERENCE SHEET, clean ink lineart with soft digital colouring, plain white background.',
+        sketch: 'MONOCHROME MANGA CHARACTER REFERENCE SHEET, black ink lineart only on bare white paper, no tone, no colour.',
+        real: 'PHOTOREALISTIC LIVE-ACTION CHARACTER REFERENCE SHEET, a real person photographed on a plain white studio background with natural skin and real fabric, soft even studio lighting, sharp focus, consistent appearance across all four photos.',
+        '3d': 'STYLIZED 3D CHARACTER REFERENCE SHEET, rendered in a modern 3D engine with physically based materials and soft studio lighting, plain white background.',
+    },
+    styleMeta: {
+        mono: 'monochrome manga',
+        color: 'full color anime illustration',
+        sketch: 'monochrome lineart',
+        real: 'photorealistic',
+        '3d': 'stylized 3d render',
+    },
+    /** 黑白 / 线稿把颜色词换成明度词（最长的短语优先匹配） */
+    monoColorWords: {
+        'dark green': 'dark',
+        'light green': 'light',
+        'dark brown': 'dark',
+        'light brown': 'medium-dark',
+        'dark blue': 'dark',
+        'light blue': 'light',
+        'dark grey': 'dark',
+        'light grey': 'light',
+        'dark gray': 'dark',
+        'light gray': 'light',
+        amber: 'light',
+        golden: 'light',
+        gold: 'light',
+        silver: 'pale',
+        blonde: 'pale',
+        blond: 'pale',
+        cream: 'pale',
+        ivory: 'pale',
+        beige: 'pale',
+        peach: 'pale',
+        pink: 'pale',
+        lavender: 'pale',
+        lilac: 'pale',
+        tan: 'medium-dark',
+        brown: 'dark',
+        green: 'dark',
+        blue: 'dark',
+        navy: 'dark',
+        purple: 'dark',
+        violet: 'dark',
+        indigo: 'dark',
+        red: 'dark',
+        crimson: 'dark',
+        scarlet: 'dark',
+        maroon: 'dark',
+        burgundy: 'dark',
+        orange: 'medium-dark',
+        yellow: 'light',
+        teal: 'dark',
+        turquoise: 'medium-dark',
+        cyan: 'light',
+        emerald: 'dark',
+        olive: 'dark',
+        aqua: 'light',
+        azure: 'light',
+        magenta: 'dark',
+        fuchsia: 'dark',
+        copper: 'dark',
+        bronze: 'dark',
+        brass: 'dark',
+        charcoal: 'dark',
+        rose: 'dark',
+    },
+};
+
+/**
  * 文字载体。尾巴方向不再由字段指定：气泡形态只由 kind 决定，
  * 位置和说话人写进 desc（例：in the TOP LEFT of PANEL ONE, SPOKEN BY CHARACTER ONE - SHION）。
  */
@@ -155,55 +261,66 @@ export const BUBBLES = [
     {
         value: 'speech',
         label: '对话',
-        phrase: 'white oval speech bubble, thin black outline',
+        phrase: 'white oval speech bubble, thin black outline, single pointed tail',
     },
     {
         value: 'speech-notail',
         label: '对话·无指向',
         // 说话人不在画面里、或不想让尾巴指人时用：无尾巴、无指向
-        phrase: 'white oval speech bubble, thin black outline, no tail, no point, round bubbles',
+        phrase: 'white oval speech bubble, thin black outline, no tail, no point',
     },
     {
         value: 'shout',
         label: '喊叫',
-        phrase: 'jagged spiky speech bubble',
+        phrase: 'jagged explosion speech bubble, sharp triangular spikes, loud shout bubble, single tail, white fill, black outline',
     },
     {
-        value: 'whisper',
-        label: '小声',
-        phrase: 'small round white speech bubble, tail of tiny circles',
+        value: 'burst',
+        label: '毛刺爆裂',
+        // 整圈密密的放射状毛刺（参考「トゲトゲ吹き出し / 爆発吹き出し」）
+        phrase: 'radial spiky speech bubble, dense short black spikes around the edge, sharp emphasis, white fill, black outline',
     },
     {
         value: 'tremble',
         label: '颤抖',
-        phrase: 'white speech bubble with a shaky wavy outline',
+        phrase: 'wavy irregular speech bubble, shaky trembling outline, uneven edges, white fill, black outline',
     },
     {
         value: 'thought',
         label: '内心',
-        phrase: 'white cloud-shaped thought bubble, scalloped edge',
+        phrase: 'cloud-shaped thought bubble, scalloped edges, small circle chain, no pointed tail, white fill, black outline',
     },
     {
-        value: 'heart',
-        label: '心之声',
-        phrase: 'speech bubble with a dashed outline',
+        value: 'cracked',
+        label: '破碎气泡',
+        phrase: 'cracked broken speech bubble, fractured outline, broken pieces, weak voice, white fill, black outline',
+    },
+    {
+        value: 'robot',
+        label: '机械多边形',
+        phrase: 'angular polygonal speech bubble, geometric edges, robot voice bubble, sharp corners, no rounded curves, white fill, black outline',
+    },
+    {
+        value: 'electronic',
+        label: '电子音',
+        phrase: 'rectangular speech bubble with small spikes, electronic voice bubble, noisy electric effect, square corners, white fill, black outline',
     },
     {
         value: 'narration',
         label: '旁白·白框',
         // 压在细节多的画面上也能读清，日漫常见的白底小方框
-        phrase: 'narration in a plain white rectangular box with a thin black border',
+        phrase: 'plain white rectangular narration box, thin black border, no tail',
     },
     {
         value: 'narration-bare',
         label: '旁白·裸字',
         // 无框：字直接压在画面上，靠白色描边浮起来
-        phrase: 'narration printed directly on the artwork, no box, thin white outline',
+        phrase: 'narration printed directly on artwork, no box, thin white outline',
     },
     {
         value: 'sfx',
         label: '拟声词',
-        phrase: 'hand-lettered sound effect, bold brush strokes, no bubble',
+        phrase: 'manga sound effect, hand-lettered',
     },
 ];
 
@@ -215,18 +332,21 @@ export const MOSS_LABELS = [
 ];
 
 // ---------------------------------------------------------------- 角色
-// 角色格只认「这是谁」（ref）、可选「哪个变种」（variant）和「这一格画什么」（desc，作者写全）。
-// 外貌存在项目的角色表里，只用来拼 summary 末尾的角色表；
+// 角色格只认「这是谁」（ref）、可选「哪个变种」（variant）、「这一格画什么」（desc，作者写全），
+// 以及外貌提示词放哪（castAt：当前格 / 页面级 summary，默认页面级）。
+// 外貌存在项目的角色表里，用来拼 summary 末尾的角色表；
+// 本页角色由 page.cast 单独配置（不受角色框绑定）；summary 的角色表来自两个独立来源：
+//   page.cast（右栏「本页角色」）+ castAt 是页面级的 character 框，按 ref|variant 去重。
 // 「基础外貌 + 变种外貌」的合并在 core 里做完再送进来，这里只读合并后的 look。
 // 这个文件不知道项目/存档长什么样，通过 resolveCharacter 回调取。
 
 /** summary 角色表里的一行：名字 + 外貌（基础 + 变种，由 core 合并好再给过来） */
-function castLine(item, resolveCharacter) {
+function castLine(entry, resolveCharacter) {
     const char = resolveCharacter
-        ? resolveCharacter(item.ref, item.variant)
+        ? resolveCharacter(entry.ref, entry.variant)
         : null;
     return {
-        name: char?.name || item.ref || 'character',
+        name: char?.name || entry.ref || 'character',
         text: String(char?.look || '').trim(),
     };
 }
@@ -240,7 +360,7 @@ export const SNIPPETS = {
     textLock:
         'This page has exactly {panels} panel(s) and exactly {texts} text element(s). Render ONLY the text listed below, with the exact wording given. Do NOT invent any additional dialogue, speech bubble, caption, sound effect or lettering, and do not fill empty space with text — any text that is not listed is an error.',
     bubbleRule:
-        'Dialogue uses white speech bubbles with tails, thoughts use white cloud bubbles with no tail, and narration sits in a small plain white rectangular caption box. Every bubble and caption box stays INSIDE one panel and never crosses a panel border.',
+        'Dialogue uses white speech bubbles with tails, thoughts use white cloud bubbles with no tail, explosive or shocked lines use spiky burst bubbles or radiating shock-line bursts, and narration sits in a small plain white rectangular caption box. Every bubble and caption box stays INSIDE one panel and never crosses a panel border.',
     noLettering:
         'This page contains NO lettering at all: no speech bubbles, no captions, no sound effects, no text of any kind.',
 };
@@ -328,7 +448,9 @@ function textLayoutOf(page, item) {
 
 /** 一条文字的形态描述：只有形态，位置、说话人、留边都写在 desc 里 */
 function bubblePhrase(bubble) {
-    return (pick(BUBBLES, bubble.kind) || pick(BUBBLES, 'speech')).phrase;
+    // 清空类型（""）时不拼气泡形态；不写才回退到默认的 speech
+    if (bubble?.kind === '') return '';
+    return (pick(BUBBLES, bubble?.kind) || pick(BUBBLES, 'speech')).phrase;
 }
 
 const styleOf = (page) => pick(STYLES, page.style) || pick(STYLES, 'mono');
@@ -346,22 +468,30 @@ export const PAGE = [
         default: 'mono',
     },
     { key: 'vertical', type: 'bool', label: '全局竖排', default: true },
-    { key: 'scene', type: 'longtext', label: '场景' },
+    {
+        key: 'scene',
+        type: 'longtext',
+        label: '场景',
+        placeholder: '这一页发生在哪里、什么氛围',
+    },
     {
         key: 'note',
         type: 'longtext',
-        label: '备注（中文，整页写给人看的说明；不进提示词）',
+        label: '备注',
+        placeholder: '只给自己看，不进提示词',
     },
     {
         key: 'summaryMeta',
         type: 'tags',
-        label: 'summary.meta（留空 = 用画风自带的）',
+        label: '画面元标签',
+        placeholder: '留空 = 用画风自带的；英文短词',
         advanced: true,
     },
     {
         key: 'summaryCaption',
         type: 'longtext',
-        label: 'summary.caption（填了就整段替换，包括角色表；留空才自动拼）',
+        label: '整页描述覆盖',
+        placeholder: '留空 = 自动拼；填了就整段替换（包括角色表）',
         advanced: true,
     },
 ];
@@ -379,16 +509,18 @@ const BASE_FIELDS = [
     {
         key: 'note',
         type: 'longtext',
-        label: '备注（中文，说明这一格是干什么的；不进提示词）',
+        label: '备注',
+        placeholder: '只给自己看，不进提示词',
     },
     {
         key: 'caption',
         type: 'longtext',
-        label: 'caption（添加后会覆盖所有的普通选项！）',
+        label: '整段描述覆盖',
+        placeholder: '填了就替换自动拼的画面描述',
         advanced: true,
     },
-    { key: 'tags', type: 'tags', label: 'tags', advanced: true },
-    { key: 'palette', type: 'palette', label: 'palette', advanced: true },
+    { key: 'tags', type: 'tags', label: '标签', advanced: true },
+    { key: 'palette', type: 'palette', label: '配色板', advanced: true },
 ];
 
 export const TYPES = [
@@ -400,7 +532,8 @@ export const TYPES = [
             {
                 key: 'desc',
                 type: 'longtext',
-                label: '画面描述（开头自己写 PANEL 编号和位置）',
+                label: '画面描述',
+                placeholder: '开头写 PANEL 编号和位置',
                 required: true,
             },
             {
@@ -409,6 +542,7 @@ export const TYPES = [
                 label: '机位',
                 options: CAMERAS,
                 default: 'medium',
+                clearable: true,
                 canvas: true,
             },
             {
@@ -417,6 +551,7 @@ export const TYPES = [
                 label: '形状',
                 options: SHAPES,
                 default: 'rect',
+                clearable: true,
                 canvas: true,
             },
             {
@@ -425,6 +560,7 @@ export const TYPES = [
                 label: '边框',
                 options: FRAMES,
                 default: 'border',
+                clearable: true,
             },
             ...BASE_FIELDS,
         ],
@@ -468,8 +604,9 @@ export const TYPES = [
             {
                 key: 'variant',
                 type: 'enum',
-                label: '变种（服装 / 裸体 / 年龄阶段，选项来自角色表）',
+                label: '变种',
                 canvas: true,
+                // 角色框里的变种只影响这一格的外貌；本页角色表由右栏「本页角色」单独配置
                 options: ({ item, characters }) => {
                     const owner = (characters || []).find(
                         (char) => char.id === item?.ref,
@@ -495,20 +632,20 @@ export const TYPES = [
             {
                 key: 'desc',
                 type: 'longtext',
-                label: '这一格的画面（自己写全：编号 + 名字 + 位置 + 姿势）',
+                label: '这一格的画面',
+                placeholder: '编号 + 名字 + 位置 + 姿势',
                 required: true,
             },
             {
                 key: 'castAt',
                 type: 'enum',
-                label: '角色信息位置',
+                label: '角色提示词位置',
                 options: [
-                    { value: 'summary', label: 'Summary' },
-                    { value: 'item', label: '当前 Item' },
-                    { value: 'both', label: '两者都加' },
+                    { value: 'item', label: '当前' },
+                    { value: 'summary', label: '页面级' },
                 ],
                 default: 'summary',
-                hint: 'Summary：外貌写进本页角色表，几格共用一份。当前 Item：外貌直接拼进这一格的描述，不占角色表。两者都加：两边都写一份。',
+                hint: '当前：外貌拼进这一格；页面级：外貌进整页 summary（自动去重）。和「本页角色」互不影响。',
             },
             ...BASE_FIELDS,
         ],
@@ -518,10 +655,10 @@ export const TYPES = [
                 .trim()
                 .replace(/[.。]+$/, '');
             if (!item.ref || !body) return null;
-            // castAt = item / both：把角色外貌直接拼进这一格的 caption，
-            // 让这一格自带人物信息（desc 只管位置和姿势）
+            // castAt = item（当前）：把角色外貌直接拼进这一格的 caption；
+            // 页面级（默认）不拼进格子，由 buildSummary 统一进 summary 角色表
             const inline =
-                (item.castAt === 'item' || item.castAt === 'both') && resolveCharacter
+                item.castAt === 'item' && resolveCharacter
                     ? String(
                           resolveCharacter(item.ref, item.variant)?.look || '',
                       ).trim()
@@ -543,12 +680,14 @@ export const TYPES = [
                 label: '类型',
                 options: BUBBLES,
                 default: 'speech',
+                clearable: true,
                 canvas: true,
             },
             {
                 key: 'desc',
                 type: 'longtext',
-                label: '位置与说话人（in PANEL TWO, SPOKEN BY CHARACTER ONE - SHION）',
+                label: '位置与说话人',
+                placeholder: '例如：in PANEL TWO, SPOKEN BY CHARACTER ONE - SHION',
             },
             ...BASE_FIELDS,
         ],
@@ -570,7 +709,7 @@ export const TYPES = [
             {
                 key: 'label',
                 type: 'enum',
-                label: 'label',
+                label: '类型',
                 options: MOSS_LABELS,
                 default: 'object',
                 canvas: true,
@@ -578,7 +717,8 @@ export const TYPES = [
             {
                 key: 'text',
                 type: 'longtext',
-                label: 'text（label=text 时必填）',
+                label: '文字',
+                placeholder: '类型选 text 时必填',
             },
             ...BASE_FIELDS,
         ],
@@ -629,18 +769,25 @@ export function buildSummary({ page, items, resolveCharacter }) {
 
     if (page.scene) parts.push(page.scene);
 
-    // 角色表：本页出现的角色，外貌只在这里写一次（手写 summary 时不追加）
-    // 去重键带变种：同一个人同页用两个变种（18 岁 + 15 岁）时要占两行，名字也不同
+    // 角色表（summary）：两个独立来源合并后按 ref|variant 去重
+    //   1. page.cast（右栏「本页角色」）
+    //   2. castAt 是页面级（默认）的 character 框；当前格（item）不进来
+    // 手写 summaryCaption 时整段覆盖，下面这些都不追加。
+    const castEntries = [];
+    if (Array.isArray(page.cast)) castEntries.push(...page.cast);
+    for (const item of page.items || []) {
+        if (item?.type !== 'character' || !item.ref) continue;
+        if (item.castAt === 'item') continue;
+        castEntries.push({ ref: item.ref, variant: item.variant || '' });
+    }
     const cast = [];
     const seen = new Set();
-    for (const item of page.items || []) {
-        if (item.type !== 'character' || !item.ref) continue;
-        // castAt = item：外貌只拼在这一格里，不占本页角色表的一行（both 两边都要）
-        if (item.castAt === 'item') continue;
-        const key = `${item.ref}|${item.variant || ''}`;
+    for (const entry of castEntries) {
+        if (!entry?.ref) continue;
+        const key = `${entry.ref}|${entry.variant || ''}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        cast.push(castLine(item, resolveCharacter));
+        cast.push(castLine(entry, resolveCharacter));
     }
     const castBlock = cast.length
         ? `<|character_list|>\nCHARACTERS IN THIS PAGE (each one appears only inside its own box):\n${cast

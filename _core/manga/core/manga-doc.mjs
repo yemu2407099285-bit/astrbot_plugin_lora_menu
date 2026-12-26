@@ -9,10 +9,10 @@
 // 尺寸必须是 16 的倍数，W/2 与 H/2 才是整数。
 
 export const GRID = 16;
-export const DEFAULT_SIZE = [768, 1280];
+export const DEFAULT_SIZE = [896, 1152];
 
 export const SIZE_PRESETS = {
-  page: { name: '分镜页 768×1280', size: [768, 1280], manga: true },
+  page: { name: '分镜页 896×1152', size: [896, 1152], manga: true },
   'page-hd': { name: '分镜页高清 1152×1920', size: [1152, 1920], manga: true },
   square: { name: '方图 1024×1024', size: [1024, 1024], manga: false },
   wide: { name: '横版 1536×1024', size: [1536, 1024], manga: false },
@@ -21,6 +21,8 @@ export const SIZE_PRESETS = {
 // ---------------------------------------------------------------- 基础工具
 
 import { pageField, itemType, optionsOf, fieldsOf } from '../config/manga.mjs';
+import { normalizeCast } from './characters.mjs';
+import { clampFidelity } from './references.mjs';
 
 /** 画风取值校验：以注册的页面字段为准，认不出就退回默认 */
 function isValidStyle(value) {
@@ -127,7 +129,7 @@ export function createNativeItem(patch = {}) {
   return {
     type: 'native',
     id: uid('nt'),
-    bbox: [0, 0, 768, 1280],
+    bbox: [0, 0, 896, 1152],
     label: 'object',
     caption: '',
     ...patch,
@@ -171,6 +173,7 @@ export function createPage(patch = {}) {
     note: '',
     summaryMeta: [],
     summaryCaption: '',
+    cast: [],
     items: [],
     ...patch,
   };
@@ -191,11 +194,13 @@ function migrateItems(items) {
 }
 
 function normalizeBubbleItem(b) {
+  const rawKind = b.kind !== undefined ? b.kind : b.bubbleType;
   return {
     type: 'bubble',
     id: b.id || uid('bb'),
     bbox: b.bbox,
-    kind: b.kind || b.bubbleType || 'speech',
+    // "" = 在界面里清空了类型（不拼气泡形态）；不写才回退默认 speech
+    kind: rawKind === '' ? '' : rawKind || 'speech',
     text: String(b.text || ''),
     size: Number(b.size || b.fontSize) || 22,
     ...(typeof b.vertical === 'boolean' ? { vertical: b.vertical } : {}),
@@ -249,6 +254,10 @@ export function normalizePage(raw = {}) {
     }
   }
 
+  // 本页角色只认 page.cast；和 character 框完全独立，不做旧数据迁移
+  const cast = normalizeCast(raw.cast);
+  const fidelity = clampFidelity(raw.fidelity);
+
   const page = {
     id: raw.id || uid('pg'),
     index: Number(raw.index) || 1,
@@ -262,6 +271,8 @@ export function normalizePage(raw = {}) {
     note: String(raw.note || ''),
     summaryMeta: Array.isArray(raw.summaryMeta) ? raw.summaryMeta.map(String) : [],
     summaryCaption: String(raw.summaryCaption || ''),
+    ...(fidelity !== undefined ? { fidelity } : {}),
+    cast,
     items,
   };
   return page;
@@ -311,9 +322,10 @@ function normalizeItem(raw = {}, size) {
     type: 'panel',
     id: raw.id || uid('pn'),
     bbox,
-    shape: raw.shape || 'rect',
-    frame: raw.frame || 'border',
-    camera: raw.camera || 'medium',
+    // "" = 在界面里清空了这个字段（不拼对应措辞）；不写才回退默认值
+    shape: raw.shape === '' ? '' : raw.shape || 'rect',
+    frame: raw.frame === '' ? '' : raw.frame || 'border',
+    camera: raw.camera === '' ? '' : raw.camera || 'medium',
     ...(raw.desc ? { desc: String(raw.desc) } : {}),
     ...common(raw),
   };

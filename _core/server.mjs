@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { createRemoteAuth, resolveDataDir } from './remote-auth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DATA = resolveDataDir(HERE);
 // —— 独立部署：外部目录全部可被环境变量覆盖，插件自带一份 data，不再依赖别处的服务 ——
 // prompt-lib 优先找插件自带的，没有才回落到开发目录
 const EXT_PROMPT_LIB = process.env.LORA_MENU_PROMPT_LIB
@@ -28,6 +27,7 @@ const EXT_WB_DATA = process.env.LORA_MENU_WB_DATA
 // 这就是桌面端 items 206 条 / 预设 29 个所在的位置。只有实在找不到时才回落插件自带 _core\data。
 // AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
 // 解析规则与 start_remote_server.ps1 共用 remote-auth.mjs: resolveDataDir()（见 P0-1）。
+const DATA = resolveDataDir(HERE);
 
 // 图库：本地出图目录（优先环境变量，再找本机默认，否则落回 ComfyUI/output 或插件数据 out 目录）
 const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
@@ -137,10 +137,9 @@ let HAS_FF = false;
 try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
-// 预设的预览图放在 D:\Lora\预览图（本机存在时优先沿用；新环境落回 DATA/preset-gallery）
+// 预设的预览图放在 preset-gallery 目录（可用 LORA_MENU_GALLERY 覆盖）
 // 老的那套在 data/thumbs/_presets/ 里只存一张，启动时会自动搬过来
-const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR
-  || path.join(DATA, 'preset-gallery');
+const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR || path.join(DATA, 'preset-gallery');
 
 // 一个预设一个文件夹（用预设名，爸在资源管理器里能直接对号入座）
 // 里面放几张都行，文件名就是顺序
@@ -447,7 +446,7 @@ async function thumbCache(id, src) {
     if (st.size < 80 * 1024) return '';
     if (!fs.existsSync(TCACHE)) fs.mkdirSync(TCACHE, { recursive: true });
     const out = path.join(TCACHE, id + '.jpg');
-    if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= st.mtimeMs) return out;
+    if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= Math.max(st.mtimeMs,st.ctimeMs)) return out;
     await new Promise((resolve,reject)=>execAsync(FFMPEG, [
       '-y', '-v', 'error',
       '-i', src,
@@ -493,9 +492,8 @@ function walkWeights(root, depth = 0, out = [], seenDir = new Set()) {
 const CFT_ROOT = process.env.CFT_DATA_DIR || '';
 function loadCftThumbIndex() {
   const byFile = new Map(), byModelId = new Map();
-  if (!CFT_ROOT) return { byFile, byModelId };
   const haDir = path.join(CFT_ROOT, 'history_assets');
-  if (!fs.existsSync(haDir)) return { byFile, byModelId };
+  if (!CFT_ROOT || !fs.existsSync(haDir)) return { byFile, byModelId };
   try {
     const dhPath = path.join(CFT_ROOT, 'download_history.json');
     if (fs.existsSync(dhPath)) {
@@ -1311,14 +1309,15 @@ function checkpointsList() {
 }
 // —— 本地工作流：UI 格式 → API 格式 ——
 const OI_CACHE = new Map();
-async function objInfo(cls) {
-  if (OI_CACHE.has(cls)) return OI_CACHE.get(cls);
+async function objInfo(cls, target = COMFY, epoch = targetEpoch) {
+  const key = JSON.stringify([epoch,target,cls]);
+  if (OI_CACHE.has(key)) return OI_CACHE.get(key);
   let v = {};
   try {
-    const r = await comfyCall('/object_info/' + encodeURIComponent(cls), {});
+    const r = await comfyCall('/object_info/' + encodeURIComponent(cls), {}, target);
     if (r && r.json) v = (r.json && r.json[cls]) || r.json;
   } catch (e) {}
-  if (v && Object.keys(v).length) OI_CACHE.set(cls, v);
+  if (v && Object.keys(v).length) OI_CACHE.set(key, v);
   return v;
 }
 const WIDGET_T = new Set(['INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO']);
@@ -1389,15 +1388,14 @@ function wfPath(name) {
     return st.isFile() && st.size <= 16 * 1048576 ? rf : '';
   } catch (e) { return ''; }
 }
-async function readRemoteWorkflow(name, timeoutMs = 4000) {
-  if (isLocalComfy(COMFY)) return null;
+async function readRemoteWorkflow(name, timeoutMs = 4000, target = COMFY) {
+  if (isLocalComfy(target)) return null;
   const safe = String(name || '');
   if (!safe || /[\\/:]/.test(safe) || safe.includes('..') || !/\.json$/i.test(safe)) return null;
   try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), timeoutMs);
-    const r = await fetch(COMFY + '/userdata/' + encodeURIComponent('workflows/' + safe), { signal: ctl.signal, redirect:'error' });
-    clearTimeout(timer);
+    const r = await fetch(target + '/userdata/' + encodeURIComponent('workflows/' + safe), {
+      signal: AbortSignal.timeout(timeoutMs), redirect:'error'
+    });
     if (!r.ok) return null;
     const j = JSON.parse((await limited(r,16*1048576)).toString('utf8'));
     return (j && typeof j === 'object') ? j : null;
@@ -1408,10 +1406,7 @@ async function readRemoteWorkflow(name, timeoutMs = 4000) {
 async function remoteWfFiles() {
   if (isLocalComfy(COMFY)) return [];
   try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 3000);
-    const r = await fetch(COMFY + '/userdata?dir=workflows', { signal: ctl.signal, redirect:'error' });
-    clearTimeout(timer);
+    const r = await fetch(COMFY + '/userdata?dir=workflows', {signal:AbortSignal.timeout(3000),redirect:'error'});
     if (!r.ok) return [];
     const arr = JSON.parse((await limited(r,16*1048576)).toString('utf8'));
     if (!Array.isArray(arr)) return [];
@@ -1425,7 +1420,7 @@ async function remoteWfFiles() {
     return [];
   }
 }
-async function uiToApi(wf) {
+async function uiToApi(wf, target = COMFY, epoch = targetEpoch) {
   const SKIP = /^(Note|MarkdownNote|Reroute|Label \(rgthree\)|Fast Groups Bypasser \(rgthree\)|Fast Groups Muter \(rgthree\)|Bookmark \(rgthree\))$/;
   const nodes = Array.isArray(wf.nodes) ? wf.nodes : [];
   const byId = new Map(nodes.map(n => [String(n.id), n]));
@@ -1458,7 +1453,7 @@ async function uiToApi(wf) {
   for (const n of nodes) {
     const t = String(n.type || '');
     if (!t || t === 'PrimitiveNode' || SKIP.test(t) || n.mode === 2) continue;
-    const info = (await objInfo(t)) || {};
+    const info = (await objInfo(t, target, epoch)) || {};
     const inputs = {};
     const linkedW = new Set();
     for (const inp of (n.inputs || [])) {
@@ -1563,15 +1558,35 @@ function injectWorkflow(graph, o) {
     if (o.stepsForce && Number(o.steps) > 0 && 'steps' in si) si.steps = Number(o.steps);
     else if ('steps' in si) notes.push('步数用工作流的 ' + si.steps);
     if (Object.hasOwn(si, 'cfg') && Number.isFinite(o.cfg)) si.cfg = o.cfg;
-    if (Object.hasOwn(si, 'sampler_name') && typeof o.sampler === 'string' && o.sampler.trim()) si.sampler_name = o.sampler.trim();
+    if (typeof o.sampler === 'string' && o.sampler.trim()) {
+      const selector = Array.isArray(si.sampler) && graph[si.sampler[0]];
+      if (selector?.class_type === 'KSamplerSelect') selector.inputs.sampler_name = o.sampler.trim();
+      else if (Object.hasOwn(si,'sampler_name')) si.sampler_name = o.sampler.trim();
+    }
     if (Object.hasOwn(si, 'scheduler') && typeof o.scheduler === 'string' && o.scheduler.trim()) si.scheduler = o.scheduler.trim();
-    if (Number(o.seed) > 0 && 'seed' in si) si.seed = Number(o.seed);
-    else if ('seed' in si && !Array.isArray(si.seed)) si.seed = Math.floor(Math.random()*2**48);
+    const noise = Array.isArray(si.noise) && graph[si.noise[0]];
+    const seedNode = noise?.class_type === 'RandomNoise' ? noise.inputs : si;
+    const key = 'noise_seed' in seedNode ? 'noise_seed' : 'seed';
+    if (key in seedNode && (Number(o.seed) > 0 || !Array.isArray(seedNode[key]))) {
+      seedNode[key] = Number(o.seed) > 0 ? Number(o.seed) : Math.floor(Math.random()*2**48);
+      notes.push('实际种子 ' + seedNode[key]);
+    } else if (Number(o.seed) > 0) {
+      notes.push('此采样器没有可写种子，请检查工作流噪声节点');
+    }
   }
-  // 勾了 lora 就以勾的为准：先把图里所有 lora 节点从连线里剥掉，再把勾选链接到采样器 model 入口
+  // 只替换首个采样器的模型链。共享节点及其他分支保持原连接。
   const loras = Array.isArray(o.loras) ? o.loras : [];
   // 图里有 WWYLoraStack（LoRA 堆）时，勾选写进堆里，不再额外叠 LoraLoaderModelOnly 链
-  const stackId = sampler ? Object.keys(graph).find(id => graph[id] && graph[id].class_type === 'WWYLoraStack') : null;
+  const samplerInputs = graph[sampler]?.inputs || {};
+  const modelOwner = Array.isArray(samplerInputs.guider) && graph[samplerInputs.guider[0]]?.inputs || samplerInputs;
+  const upstream = new Set();
+  function visitUpstream(link) {
+    if (!Array.isArray(link) || !graph[link[0]] || upstream.has(link[0])) return;
+    upstream.add(link[0]);
+    for (const value of Object.values(graph[link[0]].inputs || {})) visitUpstream(value);
+  }
+  visitUpstream(modelOwner.model);
+  const stackId = [...upstream].find(id => graph[id].class_type === 'WWYLoraStack');
   if (stackId && loras.length) {
     const list = loras.filter(l => l && (l.loader || l.name)).map(l => ({
       name: l.loader || l.name,
@@ -1583,58 +1598,41 @@ function injectWorkflow(graph, o) {
       notes.push('lora 写进 LoRA 堆 ' + list.length + ' 条');
     }
   } else if (sampler && loras.length) {
-    const isLora = id => !!(graph[id] && /^LoraLoader/.test(graph[id].class_type));
-    function resolve(link) {
-      for (let i=0; i<64 && Array.isArray(link); i++) {
-        if (!isLora(link[0])) return link;
-        link = graph[link[0]].inputs?.[link[1] === 1 ? 'clip' : 'model'];
-      }
-      return null;
+    let link = modelOwner.model;
+    const stripped = new Set();
+    while (Array.isArray(link) && /^LoraLoader(?:ModelOnly)?$/.test(graph[link[0]]?.class_type)) {
+      if (stripped.has(link[0])) throw Error('LoRA 模型链存在循环');
+      stripped.add(link[0]);
+      link = graph[link[0]].inputs.model;
     }
-
-    let rewired = 0;
-    for (const id of Object.keys(graph)) {
-      if (isLora(id)) continue;
-      const ins = graph[id].inputs || {};
-      for (const k of Object.keys(ins)) {
-        const v = ins[k];
-        if (Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && [0,1].includes(v[1]) && isLora(v[0])) {
-          const root = resolve(v);
-          if (root) { ins[k] = root; rewired++; }
+    if (!Array.isArray(link) || !graph[link[0]]) throw Error('找不到采样器模型输入，无法挂载 LoRA');
+    // 单采样器原 LoRA 的 CLIP 输出只沿 clip 槽回溯，不改变无关分支。
+    if (ids.filter(id => /^(?:KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type)).length === 1) {
+      for (const key of ['positive','negative']) {
+        const encoder = graph[findTextNode(graph,key,sampler)]?.inputs;
+        if (!encoder) continue;
+        let clip = encoder.clip;
+        const seen = new Set();
+        while (Array.isArray(clip) && clip[1] === 1 && stripped.has(clip[0]) && !seen.has(clip[0])) {
+          seen.add(clip[0]);
+          clip = graph[clip[0]].inputs.clip;
         }
+        if (seen.size && Array.isArray(clip) && !seen.has(clip[0])) encoder.clip = clip;
       }
     }
-    // 只留「还能被非 lora 节点走到」的 lora；互相引用的残链整段删掉
-    const keep = new Set();
-    const mark = (id) => {
-      let c = id, n = 0;
-      while (c && isLora(c) && n++ < 64 && !keep.has(c)) {
-        keep.add(c);
-        const m = graph[c].inputs && graph[c].inputs.model;
-        c = Array.isArray(m) ? m[0] : null;
-      }
-    };
-    for (const id of Object.keys(graph)) {
-      if (isLora(id)) continue;
-      for (const v of Object.values(graph[id].inputs || {})) {
-        if (Array.isArray(v) && typeof v[0] === 'string' && isLora(v[0])) mark(v[0]);
-      }
+    let index = 100, count = 0;
+    for (const l of loras) {
+      if (!(l?.loader || l?.name)) continue;
+      while (graph['L'+index]) index++;
+      const nid = 'L'+index++;
+      graph[nid] = {class_type:'LoraLoaderModelOnly',inputs:{
+        model:link, lora_name:l.loader || l.name, strength_model:boundedWeight(l.weight)
+      }};
+      link = [nid,0];
+      count++;
     }
-    for (const id of Object.keys(graph)) if (isLora(id) && !keep.has(id)) delete graph[id];
-
-    const si2 = graph[sampler].inputs || {};
-    let prev = Array.isArray(si2.model) ? si2.model[0] : null, k = 0;
-    if (prev && graph[prev]) {
-      for (const l of loras) {
-        if (!l || !(l.loader || l.name)) continue;
-        let nid = 'L' + (100 + k);
-        while (graph[nid]) nid = 'L' + (100 + (++k));
-        graph[nid] = { class_type: 'LoraLoaderModelOnly', inputs: { model: [prev, 0], lora_name: l.loader || l.name, strength_model: Number.isFinite(+l.weight) ? +l.weight : 1 } };
-        prev = nid; k++;
-      }
-      si2.model = [prev, 0];
-      notes.push('lora 换成勾的 ' + k + ' 条' + (rewired ? '（改接 ' + rewired + ' 处）' : ''));
-    }
+    modelOwner.model = link;
+    notes.push('当前采样器挂载 ' + count + ' 条 LoRA，保留其他分支及独立 CLIP 连接');
   } else if (sampler && !loras.length) {
     notes.push('没勾 lora，用工作流自带的');
   }
@@ -1696,7 +1694,7 @@ function injectWorkflow(graph, o) {
   const _now = new Date(), _p = n => String(n).padStart(2, '0');
   const stamp = `${_now.getFullYear()}${_p(_now.getMonth() + 1)}${_p(_now.getDate())}${_p(_now.getHours())}${_p(_now.getMinutes())}${_p(_now.getSeconds())}`;
   const dayDir = `${_now.getFullYear()}-${_p(_now.getMonth() + 1)}-${_p(_now.getDate())}`;
-  const remotePrefix = !isLocalComfy(COMFY);
+  const remotePrefix = !isLocalComfy(o.target || COMFY);
   for (const id of Object.keys(graph)) {
     const nd = graph[id];
     if (!nd || !/SaveImage/.test(String(nd.class_type))) continue;
@@ -1781,7 +1779,7 @@ function comfyGraph(o) {
   }
   let k = 0;
   for (const c of chain) {
-    const nid = String(21 + k++);
+    const nid = 'lora_' + (++k);
     g[nid] = { class_type: 'LoraLoaderModelOnly', inputs: { model: [prev, 0], lora_name: c.n, strength_model: c.w } };
     prev = nid;
   }
@@ -1828,6 +1826,66 @@ const GEN_WAITERS = [];
 const GEN_DUP = new Map();          // signature -> {at, pid}
 const GEN_INFLIGHT = new Map();     // signature -> {promise}（同内容并发只发一次上游）
 let GEN_SLOT_SEQ = 0;
+let targetEpoch = 0, targetLease = null, preparing = 0;
+const receipts = new Map();
+function rememberReceipt(ticket) {
+  // 只回收已结束的旧回执，不能淘汰排队或运行中的任务。
+  if (receipts.size >= 1024) {
+    for (const [id,old] of receipts) {
+      if (old.finished && (!old.pid || !GEN.has(old.pid))) receipts.delete(id);
+      if (receipts.size < 1024) break;
+    }
+  }
+  receipts.set(ticket.id,ticket);
+}
+function currentLease() {
+  if (targetLease && Date.now() >= targetLease.until) targetLease = null;
+  return targetLease;
+}
+function targetBusy() {
+  return preparing || GEN_ACTIVE.size || GEN_INFLIGHT.size || GEN_WAITERS.length;
+}
+function receiptFor(pid, req, local) {
+  const ticket = receipts.get(pid);
+  if (ticket && !local && ticket.session !== genSessionKey(req)) throw Error('任务不属于当前会话');
+  return ticket;
+}
+function cancelJob(pid, job) {
+  job.state = 'error';
+  job.terminal = {ok:true, pid, state:'error', code:'GEN_CANCELLED', error:'任务已取消', images:[]};
+  genSlotDone(pid);
+  for (const [key, item] of GEN_DUP) if (item.pid === pid) GEN_DUP.delete(key);
+}
+async function cancelGeneration(pid, job) {
+  if (job.terminal) return job.terminal.code === 'GEN_CANCELLED';
+  if (job.remote && job.epoch !== targetEpoch) throw Error('原算力目标已变化');
+  const queueState = async () => {
+    const {json:q, status} = await comfyCall('/queue', undefined, job.comfy);
+    if (status !== 200 || !Array.isArray(q?.queue_running) || !Array.isArray(q.queue_pending))
+      throw Error('无法确认队列');
+    const has = items => items.some(row => row?.[1] === pid);
+    return has(q.queue_running) ? 'running' : has(q.queue_pending) ? 'pending' : '';
+  };
+  const state = await queueState();
+  if (!state || job.terminal) return false;
+  const pending = state === 'pending';
+  const reply = await comfyCall(pending ? '/queue' : '/interrupt', {
+    method:'POST', headers:{'content-type':'application/json'},
+    body:JSON.stringify(pending ? {delete:[pid]} : {prompt_id:pid})
+  }, job.comfy);
+  if (reply.status < 200 || reply.status >= 300) throw Error('上游未接受取消');
+  for (let i = 0; i < 5; i++) {
+    if (!await queueState()) {
+      const hist = await comfyCall('/history/'+encodeURIComponent(pid),undefined,job.comfy);
+      if (hist.status !== 200 || !hist.json || hist.json[pid]?.status?.status_str === 'success') return false;
+      if (job.terminal?.state === 'done') return false;
+      cancelJob(pid,job);
+      return true;
+    }
+    await new Promise(resolve => setTimeout(resolve,300));
+  }
+  return false;
+}
 const GEN_SESSION_SALT = randomBytes(16);   // 独立内部会话编号的盐（绝不返回给客户端、不是 Cookie 片段）
 
 function genSessionKey(req) {
@@ -1856,11 +1914,12 @@ function genCleanup() {
     GEN_ACTIVE.delete(k);
   }
   for (const [k, v] of GEN_DUP) if (now - v.at > 60000) GEN_DUP.delete(k);
+  for (const [id,t] of receipts) if (t.finished && now-t.finished > GEN_TASK_TIMEOUT_MS+600000 && !GEN.has(t.pid)) receipts.delete(id);
   genPump();
 }
 function genRelease(slotKey) { GEN_ACTIVE.delete(slotKey); genPump(); }
 function genSlotDone(pid) { for (const [k, v] of GEN_ACTIVE) if (v && v.pid === pid) { GEN_ACTIVE.delete(k); genPump(); return true; } return false; }
-function acquireGenSlot(session) {
+function acquireGenSlot(session, ticket) {
   genCleanup();
   if (genCountSession(session) >= GEN_MAX_PER_SESSION) return Promise.resolve({ ok: false, status: 429, code: 'GEN_SESSION_LIMIT', error: '这个会话同时出图的任务太多了，等前一张完成再开画' });
   if (GEN_ACTIVE.size < GEN_MAX_ACTIVE) { const k = genSlotKey(); GEN_ACTIVE.set(k, { session, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS }); return Promise.resolve({ ok: true, slotKey: k }); }
@@ -1868,6 +1927,13 @@ function acquireGenSlot(session) {
   return new Promise((resolve) => {
     const e = { session,resolve,done:false,timer:null };
     e.timer = setTimeout(() => { if (e.done) return; e.done = true; const i = GEN_WAITERS.indexOf(e); if (i >= 0) GEN_WAITERS.splice(i,1); resolve({ ok:false,status:429,code:'GEN_QUEUE_TIMEOUT',error:'排队超时，请稍后再试' }); }, GEN_QUEUE_TIMEOUT_MS);
+    if (ticket) ticket.drop = () => {
+      const i = GEN_WAITERS.indexOf(e);
+      if (e.done || i < 0) return false;
+      GEN_WAITERS.splice(i,1); clearTimeout(e.timer); e.done = true;
+      resolve({ok:false,status:409,code:'GEN_CANCELLED',error:'任务已取消'});
+      return true;
+    };
     GEN_WAITERS.push(e); genPump();
   });
 }
@@ -1920,8 +1986,9 @@ async function genSyncOnce() {
       if (job.expiresAt && Date.now() > job.expiresAt) { job.state = 'error'; job.error = 'timeout'; job.terminal = genTimeoutPayload(job, pid); genSlotDone(pid); continue; }
       try {
         const hr = await comfyCall('/history/' + encodeURIComponent(pid), undefined, job.comfy || COMFY);
+        if (job.terminal) continue;
         const ent = hr.json && hr.json[pid];
-        if (ent) {
+        if (ent && !job.terminal) {
           genRecordOutputs(job, ent);
           const st = ent.status || {};
           if (st.completed === true && st.status_str === 'success') job.state = 'done';
@@ -2254,7 +2321,34 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/api/prompt-craft/cloud-status') {
     if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
-    return send(res, 200, JSON.stringify({ ok: true, running: false, online: false, mode: 'local', label: '本地电脑模式', message: '手机远程直连家里电脑' }));
+    const cloud = !isLocalComfy(COMFY);
+    const current = cloud ? 'cloud' : 'local';
+    const name = cloud ? '当前云端' : '本机';
+    return send(res, 200, JSON.stringify({ok:true,current,current_name:name,comfy:COMFY,
+      is_cloud:cloud,mode:current,canSwitch:false,options:[{id:current,name}]}));
+  }
+  if (p === '/api/prompt-craft/comfy-cancel' && req.method === 'POST') {
+    const j = requestObject(await body(req));
+    const id = String(j.pid || '').trim();
+    if (!id || j.all) throw Error('请按任务编号取消');
+    const ticket = receiptFor(id, req, localOperator);
+    // 同一次提交的多个观察者独立取消，仅最后一张回执可撤销上游任务。
+    if (ticket?.code === 'GEN_CANCELLED') return send(res,200,JSON.stringify({ok:true,removed:true}));
+    if (ticket?.group?.size > 1) {
+      ticket.group.delete(ticket);
+      Object.assign(ticket,{group:null,drop:null,pid:null,finished:Date.now(),code:'GEN_CANCELLED',error:'已停止跟踪此共享任务'});
+      return send(res,200,JSON.stringify({ok:true,removed:true,detached:true}));
+    }
+    if (ticket?.drop?.()) return send(res,200,JSON.stringify({ok:true,removed:true}));
+    const pid = ticket?.pid || id;
+    const job = GEN.get(pid);
+    if (!job || (!localOperator && job.session !== genSessionKey(req)))
+      return send(res,404,JSON.stringify({ok:false,error:'未找到可取消的任务，可能正在提交'}));
+    let removed;
+    preparing++;
+    try { removed = await cancelGeneration(pid, job); }
+    finally { preparing--; }
+    return send(res,200,JSON.stringify({ok:removed,removed,error:removed?'':'取消未确认，请继续查看任务状态'}));
   }
   if (p.startsWith('/api/prompt-craft/')) {
     if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
@@ -2672,7 +2766,7 @@ const server = http.createServer(async (req, res) => {
   //   POST /preset-thumb/<预设id>          → 追加一张（raw 二进制或 JSON {data_b64|url, filename, mime}）
   //   POST /preset-thumb/<预设id>?del=<文件名> → 删那张
   //   POST /preset-thumb/<预设id>?del=1    → 整个文件夹清空
-  // 图落在 D:\Lora\预览图\<预设名>\<文件名>
+  // 图落在 <预设名>\<文件名>
   if (p.startsWith('/preset-thumb/') || p.startsWith('/api/preset-thumb/')) {
     const rest = p.startsWith('/api/preset-thumb/')
       ? p.slice(18)
@@ -2988,7 +3082,7 @@ const server = http.createServer(async (req, res) => {
           const i = doc.presets.findIndex(x => x.id === id || x.name === id);
           if (i < 0) throw new Error('没这个预设：' + id);
           const gone = doc.presets.splice(i, 1)[0];
-          // 预设的预览图跟着走，别把孤儿图留在 D:\Lora\预览图 里
+          // 预设的预览图跟着走，别把孤儿图留在预览图目录里
           clearPresetImages(gone);
           writeJSON(PRESETS_F, doc);
           return send(res, 200, JSON.stringify({ ok: true, name: gone.name, left: doc.presets.length }));
@@ -3203,7 +3297,15 @@ const server = http.createServer(async (req, res) => {
         contentIdx.addExisting(it.loader);
       }
 
-      // ===== 先认「改了名」和「已经没了」 =====
+      // 同目录、近似体积只用于筛选。只有同卷文件身份和修改时间都一致才改写预设。
+      const fileIdentity = file => {
+        try {
+          const st = fs.statSync(file,{bigint:true});
+          return st.isFile() && st.ino && st.birthtimeNs > 0n
+            ? [st.dev,st.ino,st.birthtimeNs,st.size,st.mtimeNs].join(':') : '';
+        } catch { return ''; }
+      };
+      const unverified = [];
       // 按「大小 + 所在目录」把本次见到的文件分桶，用来给找不到的老条目配对
       const sizeIdx = new Map();
       for (const f of files) {
@@ -3217,16 +3319,25 @@ const server = http.createServer(async (req, res) => {
       const dead = [];             // 文件真的不在了的老条目
       let renamed = 0;
       const absOf = it => (path.isAbsolute(it.loader) ? it.loader : path.join(LORAS, it.loader));
+      const checkedParents = new Map();
+      const parentOnline = file => {
+        const dir = path.dirname(file);
+        if (!checkedParents.has(dir)) {
+          try { fs.readdirSync(dir); checkedParents.set(dir,true); }
+          catch { checkedParents.set(dir,false); }
+        }
+        return checkedParents.get(dir);
+      };
       const sel = readJSON(SEL_F, { chain: [] });
-      let selTouched = false;
+      let selTouched = false; const scanChanges=[];
 
       for (const it of oldItems.concat(oldAccel)) {
         const oldAbs = absOf(it);
-      if (!isInside(path.resolve(LORAS,prefix),oldAbs)) continue;
-        let alive = false;
-        try { alive = fs.existsSync(oldAbs); } catch { alive = false; }
-        if (alive) continue;
-        // 文件不在了：看看本次有没有「同目录、同大小、还没人认领」的文件——那就是改了名
+        if (!isInside(path.resolve(LORAS,prefix),oldAbs)) continue;
+        const identity = fileIdentity(oldAbs);
+        if (identity) { it.fileIdentity = identity; continue; }
+        if (fs.existsSync(oldAbs)) continue;
+        if (!parentOnline(oldAbs)) { unverified.push(it.loader); continue; }
         const k = it.size_mb + '|' + path.dirname(oldAbs).toLowerCase();
         // 候选要满足：本次还没被别的老条目认领，且这个文件本身还没被任何老条目占着
         // （老写法用 !seen.has(it.loader) 是恒 false，seen 就是全部老 loader 建的，导致永远没候选）
@@ -3239,6 +3350,11 @@ const server = http.createServer(async (req, res) => {
           if (rkF && seenReal.has(rkF)) return false;
           return true;
         });
+        if (cands.length && !(cands.length === 1 && it.fileIdentity &&
+            it.fileIdentity === fileIdentity(cands[0]))) {
+          unverified.push(it.loader);
+          continue;
+        }
         if (cands.length === 1) {
           const f = cands[0];
           taken.add(f);
@@ -3249,10 +3365,10 @@ const server = http.createServer(async (req, res) => {
           const cut = it.loader.lastIndexOf(sep);
           const newLoader = (cut >= 0 ? it.loader.slice(0, cut + 1) : '') + fn;
           const oldLoader = it.loader;
-          it.loader = newLoader;
+          scanChanges.push({from:oldLoader,to:newLoader}); it.loader = newLoader;
           it.stem = stem;
           it.file = fn;
-          it.id = require_md5(newLoader);
+          // Keep ID stable for model-manager records.
           try { it.size_mb = Math.round(fs.statSync(f).size / 1048576 * 10) / 10; } catch {}
           // 新名字旁边没有预览图就留着老的，别把已经配好的图丢了
           it.thumb = findThumb(path.dirname(f), stem) || it.thumb || '';
@@ -3276,6 +3392,15 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (selTouched) writeJSON(SEL_F, sel);
+      if(scanChanges.length){
+        const pd=readJSON(PRESETS_F,{presets:[]});
+        let changed=false;
+        for(const p of pd.presets||[])for(const c of p.chain||[]){
+          const x=scanChanges.find(x=>x.from===c.loader);
+          if(x){c.loader=x.to;changed=true;}
+        }
+        if(changed)writeJSON(PRESETS_F,pd);
+      }
 
       // 真没了的剔掉；被删名单挡着的不算「丢了」，本来就不在列表里
       let dropped = 0;
@@ -3323,6 +3448,7 @@ const server = http.createServer(async (req, res) => {
           loader, file: fn, stem, folder: folder === '.' ? '根目录' : folder,
           src: 'custom', cat, desc,
           desc_full: inf ? infoDescFull(inf) : '',
+          fileIdentity: fileIdentity(f),
           size_mb: sizeMb,
           thumb: findThumb(path.dirname(f), stem),
         };
@@ -3372,8 +3498,9 @@ const server = http.createServer(async (req, res) => {
 
       reloadItems();
       return send(res, 200, JSON.stringify({
-        ok: true, note, dir, files: files.length,
-        added, addedAccel, skipped, dupSkipped, renamed, dropped, infoFilled, thumbFilled, total: ITEMS.length,
+        ok: true, note: note + (unverified.length ? '；有 ' + unverified.length + ' 个旧路径待确认，未自动换模' : ''),
+        unverified, dir, files: files.length,
+        changes:scanChanges, added, addedAccel, skipped, dupSkipped, renamed, dropped, infoFilled, thumbFilled, total: ITEMS.length,
       }));
     } catch (e) {
       return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
@@ -3537,7 +3664,7 @@ const server = http.createServer(async (req, res) => {
           dupCount,
           trashed,
           skippedPhysical,
-          remappedChain,
+          changes:Array.from(remap,([from,to])=>({from,to})), remappedChain,
           remappedPresets,
           trashErr,
           left: ITEMS.length,
@@ -4208,8 +4335,25 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST') {
       let j = {};
       try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+      const held = currentLease();
+      if (j.action === 'begin') {
+        if (held || targetBusy()) return send(res,409,JSON.stringify({ok:false,error:'有生成任务或切换尚未完成，请稍后重试'}));
+        targetLease = {key:randomBytes(24).toString('hex'),until:Date.now()+900000};
+        return send(res,200,JSON.stringify({ok:true,lease:targetLease.key,comfy:COMFY}));
+      }
+      if ((held && held.key !== j.lease) || (j.lease && held?.key !== j.lease))
+        return send(res,409,JSON.stringify({ok:false,error:'切换锁已失效或正在切换'}));
+      if (j.action === 'release' && held) {
+        targetLease = null;
+        return send(res,200,JSON.stringify({ok:true,comfy:COMFY}));
+      }
+      if (targetBusy()) return send(res,409,JSON.stringify({ok:false,error:'有任务未结束，暂不能切换'}));
       const u = String(j.url || '').trim().replace(/\/+$/, '');
       if (![EXT_COMFY.replace(/\/+$/, ''),'http://127.0.0.1:8188','http://127.0.0.1:18188','http://localhost:8188','http://localhost:18188'].includes(u)) throw Error('不允许的 ComfyUI 地址');
+      if (COMFY !== u || j.upstreamChanged === true) {
+        targetEpoch++;
+        OI_CACHE.clear();
+      }
       COMFY = u;
       return send(res, 200, JSON.stringify({ ok: true, comfy: COMFY }));
     }
@@ -4275,133 +4419,188 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/gen' && req.method === 'POST') {
     let j = {};
     try { j = requestObject(await body(req)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
-    const F = forgeLoad();
-    const pos = j.pos != null ? String(j.pos) : entriesToText(F.positive);
-    const neg = j.neg != null ? String(j.neg) : entriesToText(F.negative);
-    validateParams(j.params);
-    const pr = Object.assign({}, F.params || {}, j.params || {});
-    const target = COMFY;
-    if (j.params?.seed == null) pr.seed = -1;
-    for (const [key,max] of [['w',4096],['h',4096],['steps',150]]) {
-      const n = Number(pr[key] ?? 0);
-      if (!Number.isInteger(n) || n < 0 || n > max) throw Error('参数越界 ' + key);
-    }
-    const loras = Array.isArray(j.loras) ? j.loras : [];
-    if (loras.length > 128 || loras.some(l => !l || typeof l !== 'object')) throw Error('非法 LoRA');
-    for (const l of loras) l.weight = boundedWeight(l.weight);
-    let graph = null, notes = [], syncedChain = 0;
-    // 显式传了 loras 就同步进挂载链（selected.json）——仅本机操作者（第五轮 P0-1）。
-    // 普通远程会话的 LoRA 选择只作用于当前任务，绝不能改共享 selected.json。
-    if (j.syncSelection === true && !j.dry && loras.length && localOperator) {
-      try {
-        const cleanChain = loras
-          .filter(c => c && typeof c.loader === 'string' && c.loader)
-          .map(c => {
-            const w = Number(c.weight);
-            return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
-          });
-        if (cleanChain.length) {
-          writeJSON(SEL_F, { updated: new Date().toISOString(), note: '出图时同步（本次提交）', chain: cleanChain });
-          syncedChain = cleanChain.length;
-        }
-      } catch (e) {}
-    }
-    const wfName = String(j.workflow ?? j.params?.workflow ?? F.workflow ?? pr.workflow ?? '');
-    if (wfName && wfName !== F.workflow && !Object.hasOwn(j.params||{},'base')) {pr.base=''; pr.kind='';}
-    if (wfName) {
-      let wfj = !isLocalComfy(COMFY) ? await readRemoteWorkflow(wfName, 5000) : null;
-      if (!wfj) {
-        const file = wfPath(wfName);
-        if (!file) return send(res, 400, JSON.stringify({ ok: false, error: '工作流文件不在了：' + wfName }));
-        try { wfj = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-          return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流读不动：' + String(e && e.message || e) }));
-        }
-      }
-      graph = await uiToApi(wfj);
-      if (!Object.keys(graph).length) return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流里没有能提交的节点' }));
-      const hasK2Editorial = Object.values(graph).some(nd => nd && nd.class_type === 'K2EditorialBuilder');
-      if (!pos.trim() && !hasK2Editorial) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
-      // 尺寸只认这次请求里显式给的 w/h；forge 面板里的默认值不当作「指定」
-      const jw = (j.params && Number(j.params.w) > 0) ? Number(j.params.w) : 0;
-      const jh = (j.params && Number(j.params.h) > 0) ? Number(j.params.h) : 0;
-      notes = injectWorkflow(graph, {
-        workflowResolution: j.workflowResolution === true,
-        pos, neg, steps: j.params?.steps, stepsForce: j.stepsForce === true,
-        cfg: j.params?.cfg, sampler: j.params?.sampler, scheduler: j.params?.scheduler,
-        seed: pr.seed, base: pr.base, kind: pr.kind, modelNodeIds: j.modelNodeIds, loras, w: jw, h: jh,
-      });
-    } else {
-      if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
-      graph = comfyGraph({
-        base: pr.base, pos, neg, loras,
-        steps: pr.steps, cfg: pr.cfg, shift: pr.shift, w: pr.w, h: pr.h, seed: pr.seed,
-        sampler: pr.sampler, scheduler: pr.scheduler, prefix: pr.prefix,
-      }).graph;
-    }
-    if (j.dry) return send(res, 200, JSON.stringify({ ok: true, dry: true, notes, nodes: Object.keys(graph).length, graph }));
-    // 重复提交保护：同会话同一份提交 4 秒内重复 → 直接返回上一张的 pid，不再送 ComfyUI。
-    const genSession = genSessionKey(req);
-    const genSig = createHash('sha256').update(JSON.stringify([genSession, pos, neg, loras.map(l => [l.loader, l.weight]), pr, wfName])).digest('hex');
-    const dup0 = GEN_DUP.get(genSig);
-    if (dup0 && Date.now() - dup0.at < GEN_DUP_WINDOW_MS) {
-      return send(res, 200, JSON.stringify({ ok: true, duplicate: true, pid: dup0.pid, nodes: Object.keys(graph).length, notes: ['重复提交：沿用上一次任务'] }));
-    }
-    // P1-3：在第一个 await 前同步登记 in-flight —— 同会话同 payload 的并发只允许一个真的去 comfyCall。
-    const inflight0 = GEN_INFLIGHT.get(genSig);
-    if (inflight0) {
-      try {
-        const shared = await inflight0.promise;
-        if (shared && shared.ok) return send(res, 200, JSON.stringify(shared.body));
-        return send(res, (shared && shared.status) || 409, JSON.stringify((shared && shared.body) || { ok: false, error: '同请求正在提交，请稍候' }));
-      } catch (e) {}
-      return send(res, 409, JSON.stringify({ ok: false, error: '同内容任务正在提交，请稍候', code: 'GEN_INFLIGHT' }));
-    }
-    let resolveInflight = null;
-    const inflightPromise = new Promise((r) => { resolveInflight = r; });
-    GEN_INFLIGHT.set(genSig, { promise: inflightPromise, at: Date.now() });
-    const finishInflight = (status, bodyObj) => { try { resolveInflight({ status, body: bodyObj }); } catch (e) {} GEN_INFLIGHT.delete(genSig); };
-    const slot = await acquireGenSlot(genSession);
-    if (!slot.ok) { const b = { ok: false, error: slot.error, code: slot.code }; finishInflight(slot.status, b); return send(res, slot.status, JSON.stringify(b)); }
-    if (syncedChain) notes = notes.concat(['lora 已同步到挂载链 ' + syncedChain + ' 条']);
-    let r;
+    if (currentLease()) return send(res,409,JSON.stringify({ok:false,error:'算力切换中，请稍后提交'}));
+    preparing++;
     try {
-      r = await comfyCall('/prompt', {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: graph, client_id: 'lora-menu-studio' }),
-      }, target);
-    } catch (e) {
-      genRelease(slot.slotKey);
-      const b = { ok: false, error: '连不上 ComfyUI（' + COMFY + '）：' + String(e && e.message || e) };
-      finishInflight(502, b);
-      return send(res, 502, JSON.stringify(b));
-    }
-    if (r.status !== 200 || !r.json || !r.json.prompt_id) {
-      const detail = (r.json && (r.json.error || r.json.message)) || r.text.slice(0, 600);
-      let errMsg = (detail && typeof detail === 'object' && detail.message)
-        ? String(detail.message)
-        : (typeof detail === 'string' && detail ? detail : 'ComfyUI 拒绝了这个图');
-      if (errMsg.includes('12809') || errMsg.includes('工作空间已停止')) {
-        errMsg = `云端工作空间已休眠/关机（${errMsg}），请先发 /y 云端1 或 /c 启动云端 唤醒后再画`;
+      const F = forgeLoad();
+      const pos = j.pos != null ? String(j.pos) : entriesToText(F.positive);
+      const neg = j.neg != null ? String(j.neg) : entriesToText(F.negative);
+      validateParams(j.params);
+      const pr = Object.assign({}, F.params || {}, j.params || {});
+      const target = COMFY, epoch = targetEpoch;
+      if (j.params?.seed == null) pr.seed = -1;
+      for (const [key,max] of [['w',4096],['h',4096],['steps',150]]) {
+        const n = Number(pr[key] ?? 0);
+        if (!Number.isInteger(n) || n < 0 || n > max) throw Error('参数越界 ' + key);
       }
-      const code = (r.status >= 400 && r.status < 500) ? r.status : 502;
-      genRelease(slot.slotKey);
-      const b = { ok: false, error: errMsg, detail, nodes: graph };
-      finishInflight(code, b);
-      return send(res, code, JSON.stringify(b));
-    }
-    const pid = r.json.prompt_id;
-    const isRemote = !isLocalComfy(target);
-    while (GEN.size >= 512) GEN.delete(GEN.keys().next().value);
-    GEN.set(pid, { started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400), comfy: target, remote: isRemote, cachedOut: {}, outputFiles: new Set(), session: genSession, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS, slotKey: slot.slotKey, state: 'running' });
-    const slotRec = GEN_ACTIVE.get(slot.slotKey); if (slotRec) slotRec.pid = pid;
-    GEN_DUP.set(genSig, { at: Date.now(), pid });
-    const okBody = { ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes };
-    finishInflight(200, okBody);
-    return send(res, 200, JSON.stringify(okBody));
+      const loras = Array.isArray(j.loras) ? j.loras : [];
+      if (loras.length > 128 || loras.some(l => !l || typeof l !== 'object')) throw Error('非法 LoRA');
+      for (const l of loras) l.weight = boundedWeight(l.weight);
+      let graph = null, notes = [], syncedChain = 0;
+      // 显式传了 loras 就同步进挂载链（selected.json）——仅本机操作者（第五轮 P0-1）。
+      // 普通远程会话的 LoRA 选择只作用于当前任务，绝不能改共享 selected.json。
+      if (j.syncSelection === true && !j.dry && loras.length && localOperator) {
+        try {
+          const cleanChain = loras
+            .filter(c => c && typeof c.loader === 'string' && c.loader)
+            .map(c => {
+              const w = Number(c.weight);
+              return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
+            });
+          if (cleanChain.length) {
+            writeJSON(SEL_F, { updated: new Date().toISOString(), note: '出图时同步（本次提交）', chain: cleanChain });
+            syncedChain = cleanChain.length;
+          }
+        } catch (e) {}
+      }
+      const wfName = String(j.workflow ?? j.params?.workflow ?? F.workflow ?? pr.workflow ?? '');
+      if (wfName && wfName !== F.workflow && !Object.hasOwn(j.params||{},'base')) {pr.base=''; pr.kind='';}
+      if (wfName) {
+        let wfj = !isLocalComfy(target) ? await readRemoteWorkflow(wfName, 5000, target) : null;
+        if (!wfj) {
+          const file = wfPath(wfName);
+          if (!file) return send(res, 400, JSON.stringify({ ok: false, error: '工作流文件不在了：' + wfName }));
+          try { wfj = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+            return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流读不动：' + String(e && e.message || e) }));
+          }
+        }
+        graph = await uiToApi(wfj, target, epoch);
+        if (!Object.keys(graph).length) return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流里没有能提交的节点' }));
+        const hasK2Editorial = Object.values(graph).some(nd => nd && nd.class_type === 'K2EditorialBuilder');
+        if (!pos.trim() && !hasK2Editorial) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
+        // 尺寸只认这次请求里显式给的 w/h；forge 面板里的默认值不当作「指定」
+        const jw = (j.params && Number(j.params.w) > 0) ? Number(j.params.w) : 0;
+        const jh = (j.params && Number(j.params.h) > 0) ? Number(j.params.h) : 0;
+        notes = injectWorkflow(graph, {
+          target, workflowResolution: j.workflowResolution === true,
+          pos, neg, steps: j.params?.steps, stepsForce: j.stepsForce === true,
+          cfg: j.params?.cfg, sampler: j.params?.sampler, scheduler: j.params?.scheduler,
+          seed: pr.seed, base: pr.base, kind: pr.kind, modelNodeIds: j.modelNodeIds, loras, w: jw, h: jh,
+        });
+      } else {
+        if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
+        graph = comfyGraph({
+          base: pr.base, pos, neg, loras,
+          steps: pr.steps, cfg: pr.cfg, shift: pr.shift, w: pr.w, h: pr.h, seed: pr.seed,
+          sampler: pr.sampler, scheduler: pr.scheduler, prefix: pr.prefix,
+        }).graph;
+      }
+      if (j.dry) return send(res, 200, JSON.stringify({ ok: true, dry: true, notes, nodes: Object.keys(graph).length, graph }));
+      // 重复提交保护：同会话同一份提交 4 秒内重复 → 直接返回上一张的 pid，不再送 ComfyUI。
+      const genSession = genSessionKey(req);
+      const genSig = createHash('sha256').update(JSON.stringify([genSession,target,epoch,pos,neg,
+        loras.map(l => [l.loader || l.name, l.weight]),pr,wfName,j.stepsForce===true,
+        j.workflowResolution===true,j.modelNodeIds ?? null,j.params ?? {}])).digest('hex');
+      const dup0 = GEN_DUP.get(genSig);
+      if (dup0 && GEN.has(dup0.pid) && Date.now() - dup0.at < GEN_DUP_WINDOW_MS) {
+        return send(res, 200, JSON.stringify({ ok: true, duplicate: true, pid: dup0.pid, nodes: Object.keys(graph).length, notes: ['重复提交：沿用上一次任务'] }));
+      }
+      // P1-3：在第一个 await 前同步登记 in-flight —— 同会话同 payload 的并发只允许一个真的去 comfyCall。
+      const inflight0 = GEN_INFLIGHT.get(genSig);
+      if (inflight0) {
+        if (inflight0.ticket && j.asyncQueue === true) {
+          const group = inflight0.group;
+          if (group.size >= 32) return send(res,409,JSON.stringify({ok:false,error:'相同任务已在提交，请稍后查询'}));
+          const observer = {id:'queued_'+randomBytes(16).toString('hex'),session:genSession,
+            group,drop:group.values().next().value.drop};
+          group.add(observer);
+          rememberReceipt(observer);
+          return send(res,202,JSON.stringify({ok:true,pid:observer.id,duplicate:true,nodes:Object.keys(graph).length}));
+        }
+        try {
+          const shared = await inflight0.promise;
+          if (shared?.body?.ok) return send(res,200,JSON.stringify(shared.body));
+          return send(res, (shared && shared.status) || 409, JSON.stringify((shared && shared.body) || { ok: false, error: '同请求正在提交，请稍候' }));
+        } catch (e) {}
+        return send(res, 409, JSON.stringify({ ok: false, error: '同内容任务正在提交，请稍候', code: 'GEN_INFLIGHT' }));
+      }
+      let resolveInflight = null;
+      const inflightPromise = new Promise((r) => { resolveInflight = r; });
+      if (res.destroyed) return;
+      // 新客户端先取得本地回执，排队和上游提交均能通过该编号查询。
+      const ticket = j.asyncQueue === true ? {id:'queued_'+randomBytes(16).toString('hex'),session:genSession} : null;
+      const group = new Set();
+      if (ticket) { group.add(ticket); ticket.group = group; }
+      GEN_INFLIGHT.set(genSig, { promise: inflightPromise, at: Date.now(), ticket, group });
+      const finishInflight = (status, bodyObj) => {
+        for (const receipt of group) {
+          receipt.finished = Date.now();
+          receipt.drop = null;
+          receipt.pid = bodyObj.pid;
+          receipt.error = bodyObj.error;
+          receipt.code = bodyObj.code;
+        }
+        resolveInflight({ status, body: bodyObj });
+        GEN_INFLIGHT.delete(genSig);
+      };
+      const waiting = acquireGenSlot(genSession, ticket);
+      if (ticket) {
+        rememberReceipt(ticket);
+        send(res,202,JSON.stringify({ok:true,pid:ticket.id,nodes:Object.keys(graph).length,notes}));
+      }
+      const slot = await waiting;
+      if (!slot.ok || (!ticket && res.destroyed)) {
+        if (slot.ok) genRelease(slot.slotKey);
+        const b = {ok:false,error:slot.error || '提交已断开',code:slot.code};
+        finishInflight(slot.status || 409,b);
+        if (!ticket && !res.destroyed) return send(res,slot.status,JSON.stringify(b));
+        return;
+      }
+      if (syncedChain) notes = notes.concat(['lora 已同步到挂载链 ' + syncedChain + ' 条']);
+      let r;
+      try {
+        r = await comfyCall('/prompt', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ prompt: graph, client_id: 'lora-menu-studio' }),
+        }, target);
+      } catch (e) {
+        genRelease(slot.slotKey);
+        const b = { ok: false, error: '连不上 ComfyUI（' + COMFY + '）：' + String(e && e.message || e) };
+        finishInflight(502, b);
+        if (!ticket) return send(res, 502, JSON.stringify(b));
+        return;
+      }
+      if (r.status !== 200 || !r.json || !r.json.prompt_id) {
+        const detail = (r.json && (r.json.error || r.json.message)) || r.text.slice(0, 600);
+        let errMsg = (detail && typeof detail === 'object' && detail.message)
+          ? String(detail.message)
+          : (typeof detail === 'string' && detail ? detail : 'ComfyUI 拒绝了这个图');
+        if (errMsg.includes('12809') || errMsg.includes('工作空间已停止')) {
+          errMsg = `云端工作空间已休眠/关机（${errMsg}），请先发 /y 云端1 或 /c 启动云端 唤醒后再画`;
+        }
+        const code = (r.status >= 400 && r.status < 500) ? r.status : 502;
+        genRelease(slot.slotKey);
+        const b = { ok: false, error: errMsg, detail, nodes: graph };
+        finishInflight(code, b);
+        if (!ticket) return send(res, code, JSON.stringify(b));
+        return;
+      }
+      const pid = r.json.prompt_id;
+      const isRemote = !isLocalComfy(target);
+      while (GEN.size >= 512) {
+        const expired = [...GEN].find(([,job]) => job.terminal);
+        if (!expired) break;
+        GEN.delete(expired[0]);
+        for (const [id,t] of receipts) if (t.pid === expired[0]) receipts.delete(id);
+      }
+      GEN.set(pid, { epoch, started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400), comfy: target, remote: isRemote, cachedOut: {}, outputFiles: new Set(), session: genSession, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS, slotKey: slot.slotKey, state: 'running' });
+      const slotRec = GEN_ACTIVE.get(slot.slotKey); if (slotRec) slotRec.pid = pid;
+      GEN_DUP.set(genSig, { at: Date.now(), pid });
+      const okBody = { ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes };
+      finishInflight(200, okBody);
+      if (!ticket) return send(res, 200, JSON.stringify(okBody));
+      return;
+    } finally { preparing--; }
   }
 
   if (p === '/api/gen' && req.method === 'GET') {
-    const pid = String(u.searchParams.get('pid') || '');
+    const id = String(u.searchParams.get('pid') || '');
+    const ticket = receiptFor(id,req,localOperator);
+    if (ticket && !ticket.pid) {
+      const state = ticket.finished ? 'error' : 'pending';
+      return send(res,200,JSON.stringify({ok:true,pid:id,state,error:ticket.error,code:ticket.code,msg:ticket.error || '等待提交'}));
+    }
+    const pid = ticket?.pid || id;
     if (!pid) return send(res, 400, JSON.stringify({ ok: false, error: 'no pid' }));
     const jobEarly = GEN.get(pid);
     if (!jobEarly) return send(res, 404, JSON.stringify({ ok: false, error: '任务记录不存在（插件 Node 服务可能已重启；ComfyUI 单独重启不会丢记录）', code: 'GEN_NOT_FOUND', hint: 'node-restart' }));
@@ -4432,6 +4631,7 @@ const server = http.createServer(async (req, res) => {
       hist = hr.json;
       histOk = hr.status === 200 && !!hist && typeof hist === 'object' && !Array.isArray(hist);
     } catch (e) {}
+    if (jobEarly.terminal) return send(res,200,JSON.stringify(jobEarly.terminal));
     const ent = histOk ? hist[pid] : null;
     if (!ent) {
       if (!queueOk || !histOk) return send(res, 503, JSON.stringify({ ok: false, state: 'query_error', error: '任务状态查询失败：ComfyUI 队列/历史接口不可达' }));
@@ -4483,7 +4683,10 @@ const server = http.createServer(async (req, res) => {
         const ext = path.extname(cached).toLowerCase();
         return send(res, 200, fs.readFileSync(cached), MIME[ext] || 'application/octet-stream');
       }
+      if (job?.remote && (currentLease() || job.epoch !== targetEpoch))
+        return send(res,409,JSON.stringify({ok:false,error:'原云端已切换，无法从当前实例读取旧任务图片'}));
       // 云端/远端出图：先从远端 /view 拉真图并落盘到本地图库（冲突时自动改名，不覆盖也不拿旧图顶包）
+      if (job?.remote) preparing++;
       try {
         const seg = f.split('/');
         const name = seg.pop();
@@ -4500,7 +4703,11 @@ const server = http.createServer(async (req, res) => {
           } catch (e) {}
           return send(res, 200, buf, ct);
         }
-      } catch (e) {}
+      } catch (e) {
+        // 由下方统一返回未找到图片。
+      } finally {
+        if (job?.remote) preparing--;
+      }
       if (outType === 'temp' || explicitRemote) return send(res, 404, 'no', 'text/plain; charset=utf-8');
     }
 

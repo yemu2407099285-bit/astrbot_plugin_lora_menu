@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import concurrent.futures
 import json
 import os
@@ -46,6 +47,36 @@ _script_slots = threading.BoundedSemaphore(2)
 
 _write_lock = threading.RLock()
 
+
+@contextlib.contextmanager
+def _shared_write():
+    """AstrBot 和独立工坊桥共享文件锁，异常退出时由系统释放。"""
+    key = hashlib.sha256(os.fsencode(os.path.normcase(str(PLUGIN_DIR)))).hexdigest()[:20]
+    lock_path = Path(tempfile.gettempdir()) / f"lora-menu-craft-{key}.lock"
+    with _write_lock, lock_path.open("a+b") as lock:
+        lock.seek(0)
+        if os.name == "nt":
+            import msvcrt
+            deadline = time.monotonic() + 45
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise ValueError("工坊文件正在保存，请稍后重试")
+                    time.sleep(0.1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
 def _atomic(path, text, encoding="utf-8"):
     tmp = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
@@ -72,7 +103,7 @@ def _decode_image(raw):
     _verify_image(data)
     return data
 
-def _public_image(u):
+def _public_image(u, *, limit=30 * 1024**2):
     if u.scheme not in ("http","https") or not u.hostname:
         raise ValueError("非法地址")
     if u.username or u.password or u.port not in (None,80,443):
@@ -89,7 +120,9 @@ def _public_image(u):
         with conn.getresponse() as resp:
             if resp.status != 200:
                 raise ValueError("图片下载失败")
-            data=resp.read(30*1024**2+1)
+            data = resp.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("图片超过大小限制")
             return _verify_image(data),data
 
 def _trusted_comfy(url):
@@ -798,6 +831,124 @@ def _refresh_character_readme(base_dir: Path) -> None:
         _mirror_write(Path("references/characters/README.md"), new_txt)
 
 
+_CHAR_IMG_CACHE: dict[tuple[str, int, int], str] = {}
+_CHAR_IMG_EXTS = (".webp", ".png", ".jpg", ".jpeg")
+
+
+def _char_images_dir(base_dir: Path) -> Path:
+    return _safe_file(base_dir, "references/characters/_images")
+
+
+def _find_char_image(base_dir: Path, slug: str) -> Path | None:
+    if not slug:
+        return None
+    img_dir = _char_images_dir(base_dir)
+    if not img_dir.is_dir():
+        return None
+    for ext in _CHAR_IMG_EXTS:
+        cand = img_dir / f"{slug}{ext}"
+        if cand.is_file() and not cand.is_symlink():
+            return cand
+    return None
+
+
+def _encode_char_thumb(img_path: Path | None, max_side: int = 240) -> str:
+    if not img_path or not img_path.is_file():
+        return ""
+    try:
+        st = img_path.stat()
+        ckey = (str(img_path), int(st.st_mtime_ns), int(max_side))
+        cached = _CHAR_IMG_CACHE.get(ckey)
+        if cached is not None:
+            return cached
+        import io
+        from PIL import Image, ImageOps
+
+        with Image.open(img_path) as im0:
+            if im0.width * im0.height > 32_000_000:
+                return ""
+            im = ImageOps.exif_transpose(im0)
+            if im.mode not in ("RGB", "RGBA"):
+                im = im.convert("RGB")
+            im.thumbnail((max_side, max_side), Image.LANCZOS)
+            buf = io.BytesIO()
+            try:
+                im.save(buf, format="WEBP", quality=86 if max_side <= 300 else 90)
+                mime = "image/webp"
+            except Exception:
+                buf = io.BytesIO()
+                im.convert("RGB").save(buf, format="JPEG", quality=88)
+                mime = "image/jpeg"
+            data_url = f"data:{mime};base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        if len(_CHAR_IMG_CACHE) > 256:
+            _CHAR_IMG_CACHE.clear()
+        _CHAR_IMG_CACHE[ckey] = data_url
+        return data_url
+    except Exception:
+        return ""
+
+
+def _save_char_image_file(base_dir: Path, slug: str, image_b64: str) -> tuple[Path, str]:
+    import io
+    from PIL import Image, ImageOps
+
+    raw_part = image_b64.split(",", 1)[1] if "," in image_b64 else image_b64
+    raw_bytes = _decode_image(raw_part)
+    with Image.open(io.BytesIO(raw_bytes)) as im0:
+        im = ImageOps.exif_transpose(im0)
+        if im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGB")
+        if max(im.size) > 1600:
+            im.thumbnail((1600, 1600), Image.LANCZOS)
+        buf = io.BytesIO()
+        ext = ".webp"
+        try:
+            im.save(buf, format="WEBP", quality=90)
+        except Exception:
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, format="JPEG", quality=90)
+            ext = ".jpg"
+        out_bytes = buf.getvalue()
+
+    img_dir = _char_images_dir(base_dir)
+    img_dir.mkdir(parents=True, exist_ok=True)
+    target = _safe_file(base_dir, img_dir.relative_to(base_dir) / f"{slug}{ext}")
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_bytes(out_bytes)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    # 新图落盘成功后才能清理旧格式，写入失败时保留原图。
+    for old_ext in _CHAR_IMG_EXTS:
+        old = img_dir / f"{slug}{old_ext}"
+        if old_ext != ext and old.is_file() and not old.is_symlink():
+            old.unlink()
+    _CHAR_IMG_CACHE.clear()
+    return target, f"references/characters/_images/{slug}{ext}"
+
+
+def _delete_char_image_files(base_dir: Path, slug: str) -> None:
+    img_dir = _char_images_dir(base_dir)
+    if not img_dir.is_dir():
+        return
+    for ext in _CHAR_IMG_EXTS:
+        cand = img_dir / f"{slug}{ext}"
+        if cand.is_file() and not cand.is_symlink():
+            cand.unlink()
+    _CHAR_IMG_CACHE.clear()
+
+
+def _set_portrait_meta(text: str, value: str) -> str:
+    """立绘接口只改该行，保留手写章节和未建模的元数据。"""
+    line = f"- **参考立绘**：`{value or '无'}`"
+    updated, count = re.subn(r"(?m)^[ \t]*-[ \t]*\*\*参考立绘\*\*[：:].*$", lambda _: line, text, count=1)
+    if count:
+        return updated
+    head, _, tail = text.partition("\n")
+    return head + "\n" + line + "\n" + tail
+
+
 def _list_characters(base_dir: Path) -> list[dict[str, Any]]:
     chars_dir = base_dir / "references" / "characters"
     if not chars_dir.is_dir():
@@ -807,6 +958,7 @@ def _list_characters(base_dir: Path) -> list[dict[str, Any]]:
         if p.name.casefold() in ("readme.md", "_template.md") or p.is_symlink():
             continue
         info = _parse_character_md(p.read_text(encoding="utf-8"), p.stem)
+        img_path = _find_char_image(base_dir, info["slug"])
         out.append({
             "slug": info["slug"],
             "name": info["name"],
@@ -814,6 +966,8 @@ def _list_characters(base_dir: Path) -> list[dict[str, Any]]:
             "identity": info["identity"],
             "outfit_default": info["outfit_default"],
             "hard_rules": info["hard_rules"],
+            "has_image": bool(img_path),
+            "avatar_url": _encode_char_thumb(img_path, max_side=420) if img_path else "",
         })
     return out
 
@@ -1345,11 +1499,11 @@ def _load_wf_meta(name: str) -> dict[str, Any]:
         wf_dir_5179 = str(_fetch_5179_json("/api/workflows", timeout=2.5).get("dir") or "").strip()
     except Exception:
         wf_dir_5179 = ""
-    root_raw = os.getenv("LORA_MENU_COMFY_ROOT", "").strip()
-    wf_env = os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
-    wf_dir = Path(wf_dir_5179) if wf_dir_5179 else (Path(wf_env) if wf_env else (Path(root_raw) / "user" / "default" / "workflows" if root_raw else Path(tempfile.gettempdir()) / "lora_menu_workflows"))
-    local_p = _safe_file(wf_dir, safe)
-    if local_p.is_file() and local_p.stat().st_size <= 16 * 1024**2:
+    root_raw = (_runtime_root or os.getenv("LORA_MENU_COMFY_ROOT", "")).strip()
+    wf_dir_raw = wf_dir_5179 or os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
+    wf_dir = Path(wf_dir_raw) if wf_dir_raw else (Path(root_raw) / "user" / "default" / "workflows" if root_raw else None)
+    local_p = _safe_file(wf_dir, safe) if wf_dir else None
+    if local_p and local_p.is_file() and local_p.stat().st_size <= 16 * 1024**2:
         meta = _extract_wf_meta(json.loads(local_p.read_text(encoding="utf-8-sig")))
         for model in meta.get("models", []):
             # The studio catalog may omit GGUF files and the legacy unet directory.
@@ -1372,8 +1526,21 @@ def _load_wf_meta(name: str) -> dict[str, Any]:
     return {}
 
 
+_runtime_base = ""
+_runtime_root = ""
+
+
+def configure_runtime(base, comfy_root):
+    global _runtime_base, _runtime_root
+    config = str(base or "").rstrip("/"), str(comfy_root or "").strip()
+    if config != (_runtime_base, _runtime_root):
+        with _cache_lock:
+            _runtime_base, _runtime_root = config
+            _LOCAL_CACHE.clear()
+
+
 def _lora_menu_base() -> str:
-    return (os.environ.get("LORA_MENU_URL") or "http://127.0.0.1:5179").rstrip("/")
+    return _runtime_base or (os.environ.get("LORA_MENU_URL") or "http://127.0.0.1:5179").rstrip("/")
 
 
 def _danbooru_db_path() -> Path | None:
@@ -1427,9 +1594,24 @@ def _is_legacy_scene_prompt(item: dict[str, Any]) -> bool:
     return str(item.get("c") or "").strip() in _LEGACY_SCENE_CATS
 
 
+def _material_stamp():
+    stamp = []
+    for kind in ("outfits", "scenes", "poses", "compositions"):
+        try:
+            st = (_MATERIAL_PACK_DIR / "data" / (kind + ".json")).stat()
+            stamp.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            stamp.append(None)
+    return tuple(stamp)
+
+
 def _load_material_pack(force: bool = False) -> dict[str, Any]:
+    global _MAT_CACHE
     with _MAT_LOCK:
-        if not force and _MAT_CACHE.get("ready"):
+        stamp = _material_stamp()
+        if not force and stamp == _MAT_CACHE.get("_stamp") and (
+            _MAT_CACHE.get("ready") or time.monotonic() < _MAT_CACHE.get("_retry", 0)
+        ):
             return _MAT_CACHE
         data_dir = _MATERIAL_PACK_DIR / "data"
         out: dict[str, Any] = {
@@ -1451,36 +1633,42 @@ def _load_material_pack(force: bool = False) -> dict[str, Any]:
             items: list[dict[str, Any]] = []
             if p.is_file():
                 try:
-                    raw = json.loads(p.read_text(encoding="utf-8"))
-                    if isinstance(raw, list):
-                        for it in raw:
-                            if not isinstance(it, dict):
-                                continue
-                            tags = _norm_tags_list(it.get("tags"))
-                            cat_label = str(
-                                it.get("group_zh") or it.get("cat_zh") or it.get("cat") or it.get("group") or "其他"
-                            ).strip()
-                            img_rel = str(it.get("image") or "").replace("\\", "/").strip()
-                            if img_rel and not img_rel.startswith("images/"):
-                                img_rel = ""
-                            items.append({
-                                "id": str(it.get("id") or ""),
-                                "kind": kind,
-                                "title": str(it.get("title") or it.get("name_en") or it.get("subtitle") or "").strip(),
-                                "subtitle": str(it.get("subtitle") or it.get("name_en") or "").strip(),
-                                "cat": cat_label,
-                                "theme": str(it.get("theme") or "").strip(),
-                                "group": str(it.get("group") or "").strip(),
-                                "level": int(it.get("level") or 0) if str(it.get("level") or "").isdigit() else 0,
-                                "source": str(it.get("source") or "").strip(),
-                                "lib": str(it.get("lib") or "").strip(),
-                                "desc": str(it.get("desc") or it.get("note") or "").strip(),
-                                "tags": tags,
-                                "prompt": str(it.get("prompt") or it.get("tags_raw") or ", ".join(tags)).strip(),
-                                "image": img_rel,
-                            })
+                    raw = json.loads(p.read_text(encoding="utf-8-sig"))
+                    if not isinstance(raw, list):
+                        raise ValueError("素材索引必须是数组")
+                    for it in raw:
+                        if not isinstance(it, dict):
+                            continue
+                        tags = _norm_tags_list(it.get("tags"))
+                        cat_label = str(
+                            it.get("group_zh") or it.get("cat_zh") or it.get("cat") or it.get("group") or "其他"
+                        ).strip()
+                        img_rel = str(it.get("image") or "").replace("\\", "/").strip()
+                        if img_rel and not img_rel.startswith("images/"):
+                            img_rel = ""
+                        items.append({
+                            "id": str(it.get("id") or ""),
+                            "kind": kind,
+                            "title": str(it.get("title") or it.get("name_en") or it.get("subtitle") or "").strip(),
+                            "subtitle": str(it.get("subtitle") or it.get("name_en") or "").strip(),
+                            "cat": cat_label,
+                            "theme": str(it.get("theme") or "").strip(),
+                            "group": str(it.get("group") or "").strip(),
+                            "level": int(it.get("level") or 0) if str(it.get("level") or "").isdigit() else 0,
+                            "source": str(it.get("source") or "").strip(),
+                            "lib": str(it.get("lib") or "").strip(),
+                            "desc": str(it.get("desc") or it.get("note") or "").strip(),
+                            "tags": tags,
+                            "prompt": str(it.get("prompt") or it.get("tags_raw") or ", ".join(tags)).strip(),
+                            "image": img_rel,
+                        })
                 except Exception:
                     _log.exception("读取素材包失败：%s", p)
+                    out["ready"] = False
+                    items = _MAT_CACHE.get(kind, [])
+            else:
+                out["ready"] = False
+                items = _MAT_CACHE.get(kind, [])
             cat_counts: dict[str, int] = {}
             img_count = 0
             for it in items:
@@ -1495,9 +1683,10 @@ def _load_material_pack(force: bool = False) -> dict[str, Any]:
             ]
             out["stats"][f"mp_{kind}"] = len(items)
             out["stats"][f"mp_{kind}_img"] = img_count
-        _MAT_CACHE.clear()
-        _MAT_CACHE.update(out)
-        return _MAT_CACHE
+        out["_stamp"] = stamp
+        out["_retry"] = time.monotonic() + 5
+        _MAT_CACHE = out
+        return out
 
 
 def _get_char_series_meta(db_path: Path) -> tuple[int, list[dict[str, Any]]]:
@@ -1701,7 +1890,7 @@ def _load_local_libs(force=False):
 
 def _load_locked(force: bool = False) -> dict[str, Any]:
     now = time.time()
-    if not force and bool(_danbooru_db_path()) == _LOCAL_CACHE.get("has_db") and _LOCAL_CACHE.get("ready") and (now - float(_LOCAL_CACHE.get("ts") or 0)) < 600:
+    if not force and _MAT_CACHE.get("ready") and _LOCAL_CACHE.get("_stamp") == _material_stamp() and bool(_danbooru_db_path()) == _LOCAL_CACHE.get("has_db") and _LOCAL_CACHE.get("ready") and (now - float(_LOCAL_CACHE.get("ts") or 0)) < 600:
         return _LOCAL_CACHE
 
     dan_chars_count = 0
@@ -1776,10 +1965,13 @@ def _load_locked(force: bool = False) -> dict[str, Any]:
         "pgcats": pgcats,
         "prompt_items": prompt_items,
     }
-    if db_ready and complete and all(isinstance(obj.get(key),list) for obj,key in [(poses_data,"items"),(pg_data,"cats"),(prompts_data,"items")]):
+    if mp.get("ready") and db_ready and complete and all(isinstance(obj.get(key),list) for obj,key in [(poses_data,"items"),(pg_data,"cats"),(prompts_data,"items")]):
         _LOCAL_CACHE.update(result)
         _LOCAL_CACHE["has_db"] = bool(db_path)
-    return result if not _LOCAL_CACHE.get("ready") else dict(_LOCAL_CACHE)
+        _LOCAL_CACHE["_stamp"] = mp["_stamp"]
+    if _LOCAL_CACHE.get("ready"):
+        return {**_LOCAL_CACHE, "stats": {**_LOCAL_CACHE["stats"], **mp_stats}}
+    return result
 
 
 def _escape_like(s: str) -> str:
@@ -3151,7 +3343,7 @@ def _save_ui_state(patch: dict[str, Any]) -> dict[str, Any]:
     cur = _read_ui_state(strict=True)
     if "page" in patch:
         pg = str(patch.get("page") or "").strip()
-        if pg in ("lora", "cat", "models", "preset", "char", "prompt", "tag", "cost", "pose", "scene", "comp", "gen", "manga", "craft", "lib", "roul"):
+        if pg in ("lora", "cat", "models", "reverse", "preset", "char", "prompt", "tag", "cost", "pose", "scene", "comp", "gen", "manga", "craft", "lib", "roul", "whisper"):
             cur["page"] = pg
     if "craft_tab" in patch:
         ct = str(patch.get("craft_tab") or "").strip()
@@ -3376,7 +3568,7 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         safe_name = raw_name.replace("\\", "/").split("/")[-1].strip()
         if (
             not safe_name
-            or safe_name in (".", "..")
+            or ".." in safe_name
             or any(ch in safe_name for ch in (":", "\x00", "\r", "\n", "\t"))
             or any(ord(ch) < 32 for ch in safe_name)
         ):
@@ -3412,9 +3604,9 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         except Exception:
             wf_dir = None
         if wf_dir is None:
-            root_raw = os.getenv("LORA_MENU_COMFY_ROOT", "").strip()
-            wf_env = os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
-            wf_dir = Path(wf_env) if wf_env else (Path(root_raw) / "user" / "default" / "workflows" if root_raw else Path(tempfile.gettempdir()) / "lora_menu_workflows")
+            root_raw = (_runtime_root or os.getenv("LORA_MENU_COMFY_ROOT", "")).strip()
+            wf_raw = os.getenv("LORA_MENU_WORKFLOW_DIR", "").strip()
+            wf_dir = Path(wf_raw) if wf_raw else (Path(root_raw) / "user" / "default" / "workflows" if root_raw else Path.cwd() / "workflows")
         wf_dir.mkdir(parents=True, exist_ok=True)
         dest = _safe_file(wf_dir, safe_name)
         if dest.exists() and not overwrite:
@@ -3422,8 +3614,8 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         pretty = json.dumps(wf_obj, ensure_ascii=False, indent=2)
         if len(pretty.encode("utf-8")) > 16 * 1024**2:
             return _json({"ok": False, "error": "工作流规范化后超过 16MB 限制"}, 413)
-        _atomic(dest, pretty, encoding="utf-8")
         meta = _extract_wf_meta(wf_obj) if is_ui_wf else {}
+        _atomic(dest, pretty, encoding="utf-8")
         return _json({"ok": True, "name": safe_name, "path": str(dest), "format": "ui" if is_ui_wf else "api", "meta": meta})
 
     if method == "POST" and path == "/api/prompt-craft/comfy-free":
@@ -3475,56 +3667,8 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
             return _json({"ok": False, "error": f"清理失败：{e}"}, 502)
 
     if method == "POST" and path == "/api/prompt-craft/comfy-cancel":
-        b = _body()
-        pid = str(b.get("pid") or "").strip()
-        if not pid or b.get("all"):
-            return _json({"ok":False,"error":"请按任务编号取消"},400)
-        comfy_url = "http://127.0.0.1:8188"
-        tgt = {}
-        try:
-            tgt = _fetch_5179_json("/api/comfy-target", timeout=2.5)
-            if tgt.get("comfy"):
-                comfy_url = str(tgt["comfy"]).rstrip("/")
-        except Exception:
-            pass
-        if not _trusted_comfy(comfy_url) or not tgt.get("comfy"):
-            return _json({"ok":False,"error":"目标不可用"},502)
-        actions: list[str] = []
-        offline = False
-        try:
-            if pid:
-                is_running = False
-                is_pending = False
-                try:
-                    with _open_local(comfy_url + "/queue", timeout=3.0) as qr:
-                        qd = json.loads(qr.read(16*1024**2+1).decode("utf-8", "replace") or "{}")
-                    is_running = any((len(x) > 1 and str(x[1]) == pid) for x in (qd.get("queue_running") or []))
-                    is_pending = any((len(x) > 1 and str(x[1]) == pid) for x in (qd.get("queue_pending") or []))
-                except Exception:
-                    offline = True
-                if is_pending:
-                    req = urllib.request.Request(
-                        comfy_url + "/queue",
-                        data=json.dumps({"delete": [pid]}).encode("utf-8"),
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    with _open_local(req, timeout=4.0) as r:
-                        _ = r.read(65536)
-                    actions.append("delete_pending")
-                if is_running:
-                    req = urllib.request.Request(
-                        comfy_url + "/interrupt",
-                        data=json.dumps({"prompt_id":pid}).encode(),
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    with _open_local(req, timeout=4.0) as r:
-                        _ = r.read(65536)
-                    actions.append("interrupt_running")
-        except Exception:
-            offline = True
-        return _json({"ok": not offline and bool(actions), "removed": not offline and bool(actions), "error": "队列服务不可用" if offline else ("" if actions else "任务已结束或当前队列中未找到"), "offline": offline, "actions": actions})
+        # 任务归属、取消确认及名额回收只由生成管理器处理。
+        return _json({"ok": False, "error": "请通过绘图终端取消任务"}, 409)
 
     if method == "GET" and path == "/api/prompt-craft/local-draw":
         tier = (qs.get("tier") or ["all"])[0].lower()
@@ -3588,7 +3732,11 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         p = _safe_file(base_dir, f"references/characters/{slug}.md")
         if not p.is_file():
             return _json({"ok": False, "error": "角色卡不存在"}, 404)
-        return _json({"ok": True, "character": _parse_character_md(p.read_text(encoding="utf-8"), slug)})
+        ch = _parse_character_md(p.read_text(encoding="utf-8"), slug)
+        img_path = _find_char_image(base_dir, slug)
+        ch["has_image"] = bool(img_path)
+        ch["avatar_url"] = _encode_char_thumb(img_path, max_side=1400) if img_path else ""
+        return _json({"ok": True, "character": ch})
 
     if method == "POST" and path == "/api/prompt-craft/character":
         b = _body()
@@ -3603,12 +3751,62 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
             return _json({"ok": False, "error": "角色名不能为空或使用保留名"}, 400)
         chars_dir = base_dir / "references" / "characters"
         chars_dir.mkdir(parents=True, exist_ok=True)
+        ref_img_val = str(b.get("ref_image") or "").strip()
+        img_b64 = str(b.get("image_b64") or "").strip()
+        if img_b64:
+            _, rel_img = _save_char_image_file(base_dir, slug, img_b64)
+            if not ref_img_val or ref_img_val == "无" or ref_img_val.startswith(f"references/characters/_images/{slug}."):
+                ref_img_val = rel_img
         p = _safe_file(base_dir, f"references/characters/{slug}.md")
-        content = _render_character_md({**b, "slug": slug, "name": name or slug})
+        content = _render_character_md({**b, "slug": slug, "name": name or slug, "ref_image": ref_img_val})
         _atomic(p, content, encoding="utf-8")
         _mirror_write(Path("references/characters") / f"{slug}.md", content)
         _refresh_character_readme(base_dir)
-        return _json({"ok": True, "slug": slug, "characters": _list_characters(base_dir)})
+        img_path = _find_char_image(base_dir, slug)
+        return _json({
+            "ok": True,
+            "slug": slug,
+            "ref_image": ref_img_val,
+            "avatar_url": _encode_char_thumb(img_path, max_side=960) if img_path else "",
+            "characters": _list_characters(base_dir),
+        })
+
+    if method == "POST" and path == "/api/prompt-craft/character-image":
+        b = _body()
+        slug = _file_key(b.get("slug"), character=True, writable=True)
+        if not slug or slug in ("README", "_template"):
+            return _json({"ok": False, "error": "请先保存角色卡或提供有效的角色标识"}, 400)
+        p = _safe_file(base_dir, f"references/characters/{slug}.md")
+        if not p.is_file():
+            return _json({"ok": False, "error": "角色卡不存在，请先点击「保存角色卡」"}, 404)
+        action = str(b.get("action") or "upload").strip().lower()
+        original = p.read_text(encoding="utf-8")
+        ch = _parse_character_md(original, slug)
+        if action == "delete":
+            _delete_char_image_files(base_dir, slug)
+            if str(ch.get("ref_image") or "").startswith("references/characters/_images/"):
+                ch["ref_image"] = ""
+                content = _set_portrait_meta(original, ch["ref_image"])
+                _atomic(p, content, encoding="utf-8")
+                _mirror_write(Path("references/characters") / f"{slug}.md", content)
+            return _json({"ok": True, "slug": slug, "avatar_url": "", "ref_image": ch.get("ref_image", ""), "characters": _list_characters(base_dir)})
+        img_b64 = str(b.get("image_b64") or "").strip()
+        if not img_b64:
+            return _json({"ok": False, "error": "缺少图片数据"}, 400)
+        saved_path, rel_img = _save_char_image_file(base_dir, slug, img_b64)
+        cur_ref = str(ch.get("ref_image") or "").strip()
+        if not cur_ref or cur_ref == "无" or cur_ref.startswith("references/characters/_images/"):
+            ch["ref_image"] = rel_img
+            content = _set_portrait_meta(original, ch["ref_image"])
+            _atomic(p, content, encoding="utf-8")
+            _mirror_write(Path("references/characters") / f"{slug}.md", content)
+        return _json({
+            "ok": True,
+            "slug": slug,
+            "ref_image": ch.get("ref_image", rel_img),
+            "avatar_url": _encode_char_thumb(saved_path, max_side=960),
+            "characters": _list_characters(base_dir),
+        })
 
     if method == "POST" and path == "/api/prompt-craft/character/delete":
         b = _body()
@@ -3619,6 +3817,7 @@ def _handle_sync(method: str, target: str, raw_body: bytes | None) -> tuple[int,
         if not p.is_file():
             return _json({"ok":False,"error":"待删除的文件不存在"},404)
         p.unlink()
+        _delete_char_image_files(base_dir, slug)
         _mirror_delete(Path("references/characters") / f"{slug}.md")
         _refresh_character_readme(base_dir)
         return _json({"ok": True, "characters": _list_characters(base_dir)})
@@ -5037,6 +5236,138 @@ async def _translate_cover_items(raw_body: bytes | None, context: Any) -> tuple[
     return _json({"ok": False, "error": "翻译调用失败：" + " | ".join(errors[:3])}, 502)
 
 
+async def _ai_edit_cover_fields(raw_body: bytes | None, context: Any) -> tuple[int, str, bytes]:
+    """基于封面分镜现有内容与用户修改建议，智能改写整页未锁定栏位或单个指定栏位。"""
+    import asyncio
+
+    def _json(data: Any, status: int = 200) -> tuple[int, str, bytes]:
+        return status, "application/json; charset=utf-8", json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+    try:
+        b = _request_data.get() if _request_data.get() is not None else _validated_payload(raw_body)
+    except Exception:
+        b = {}
+    instruction = str((b or {}).get("instruction") or "").strip()
+    if not instruction:
+        return _json({"ok": False, "error": "请先输入你想让 AI 修改的建议"}, 400)
+    if len(instruction) > 2000:
+        instruction = instruction[:2000]
+
+    raw_fields = (b or {}).get("fields") or {}
+    if not isinstance(raw_fields, dict) or not raw_fields:
+        return _json({"ok": False, "error": "当前页面没有可修改的栏位"}, 400)
+
+    clean_fields: dict[str, str] = {}
+    for k, v in list(raw_fields.items())[:32]:
+        ks = str(k or "").strip()
+        if ks and re.fullmatch(r"(?:summary|hero|props|panel:\d+|text:\d+)", ks):
+            clean_fields[ks] = str(v or "").strip()[:3000]
+    if not clean_fields:
+        return _json({"ok": False, "error": "未找到有效的封面分镜栏位"}, 400)
+
+    raw_hints = (b or {}).get("hints") or {}
+    clean_hints: dict[str, str] = {}
+    if isinstance(raw_hints, dict):
+        for k, v in raw_hints.items():
+            ks = str(k or "").strip()
+            if ks in clean_fields and str(v or "").strip():
+                clean_hints[ks] = str(v).strip()[:300]
+
+    target = str((b or {}).get("target") or "all").strip()
+    locked_set = {str(x).strip() for x in ((b or {}).get("locked") or []) if str(x).strip()}
+
+    if target and target != "all":
+        if target not in clean_fields:
+            return _json({"ok": False, "error": f"目标栏位不存在：{target}"}, 400)
+        editable_keys = [target]
+    else:
+        editable_keys = [k for k in clean_fields.keys() if k not in locked_set]
+        if not editable_keys:
+            return _json({"ok": False, "error": "所有栏位都已锁定 🔒，请先解锁需要修改的栏位"}, 400)
+
+    prefer_id = str((b or {}).get("provider_id") or "").strip()
+    eff_pref = _effective_prefer_id(prefer_id)
+    providers, err = _sorted_text_providers(context, eff_pref)
+    if err:
+        return _json({"ok": False, "error": err}, 400)
+
+    scope_desc = (
+        f"本次【仅修改单个栏位】`{target}`；其余栏位仅作画风/人物/构图上下文参考，严禁写入 `updates`。"
+        if target and target != "all"
+        else f"本次为【整页按建议修改】，允许修改的栏位为：{json.dumps(editable_keys, ensure_ascii=False)}。"
+        + (f"已锁定不可修改的栏位：{json.dumps(sorted(locked_set), ensure_ascii=False)}（严禁出现在 updates 中）。" if locked_set else "")
+    )
+
+    context_obj = {
+        "fields": clean_fields,
+        **({"text_slot_hints": clean_hints} if clean_hints else {}),
+    }
+    prompt = f"""你是 MOSS 漫画/杂志封面分镜提示词精修助手。请根据用户的修改建议，在【当前已有内容的基础之上】做精准修改，并只返回一个合法 JSON 对象：
+`{{"updates": {{"<栏位key>": "<改写后的完整内容>"}}, "note": "<一句话简体中文说明改了什么>"}}`
+
+{scope_desc}
+
+严格规则：
+1. **增量修改、保留其余**：只改动用户建议涉及的部分，用户没提到的构图框架、人物特征、画风、光线、分镜结构、文字必须尽量保留；不要整段推翻重写。若某目标栏位当前为空，则结合建议与上下文新写内容。
+2. **仅返回需要改动的栏位**：整页修改时，不需要改动的栏位不要放进 `updates`；单栏修改时，只返回 `{target}` 这一个 key。
+3. **英文描述栏位**（`summary` / `hero` / `props` / `panel:*`）：
+   - 必须输出自然流畅的纯英文 MOSS 绘画描述句，使用英文半角标点；
+   - **严禁**出现 `masterpiece`、`best quality`、`ultra-detailed`、`overhead`（请改用 `high-angle view`）或中文标点；
+   - `summary` 若原有版式/边框/人物成年定调句（如 `Framed by ...`、`all characters are adult ...`），除非用户明确要求改版式，否则保留结构只改内容。
+4. **文字/贴纸栏位**（`text:*`）：
+   - 结合 `text_slot_hints` 位置说明，输出短促自然的标题/角标/气泡台词（默认沿用原语言或按用户建议切换中/日/英）。
+
+用户修改建议：
+{instruction}
+
+当前封面分镜各栏位内容：
+{json.dumps(context_obj, ensure_ascii=False, indent=2)}"""
+
+    errors = []
+    for prov in providers[:3]:
+        pid = _provider_id(prov) or "provider"
+        try:
+            resp = await asyncio.wait_for(
+                prov.text_chat(
+                    prompt=prompt,
+                    session_id=uuid.uuid4().hex,
+                    system_prompt="你是精准的 MOSS 漫画封面分镜精修助手。始终在原有文本基础上按用户建议修改，严格只返回 JSON 对象。",
+                ),
+                timeout=60.0,
+            )
+            txt = (getattr(resp, "completion_text", None) or "").strip()
+            doc = _extract_json_obj(txt)
+            if not isinstance(doc, dict):
+                errors.append(f"{pid}: 未返回合法 JSON")
+                continue
+            raw_updates = doc.get("updates")
+            if not isinstance(raw_updates, dict):
+                raw_updates = {k: v for k, v in doc.items() if k in editable_keys and isinstance(v, str)}
+            out_map: dict[str, str] = {}
+            for k in editable_keys:
+                if not isinstance(raw_updates.get(k), str):
+                    continue
+                val = raw_updates[k].strip()
+                if not val:
+                    continue
+                if k.startswith("text:"):
+                    val = _clean_cover_text(val)
+                else:
+                    val = _clean_cover_en(val)
+                if val:
+                    out_map[k] = val
+            if not out_map:
+                errors.append(f"{pid}: 未返回有效的修改结果")
+                continue
+            note = str(doc.get("note") or "").strip()[:160]
+            return _json({"ok": True, "updates": out_map, "note": note, "provider": pid})
+        except asyncio.TimeoutError:
+            errors.append(f"{pid}: 超时")
+        except Exception as e:
+            errors.append(f"{pid}: {e}")
+    return _json({"ok": False, "error": "AI 修改失败：" + " | ".join(errors[:3])}, 502)
+
+
 def _score_local_match(q: str, cn_text: str, en_text: str) -> int:
     qn = q.strip().lower()
     if not qn:
@@ -5574,6 +5905,8 @@ async def _dispatch(method: str, target: str, raw_body: bytes | None, context: A
         return await _analyze_cover_layout_vision(raw_body, context)
     if method == "POST" and parsed.path == "/api/prompt-craft/translate":
         return await _translate_cover_items(raw_body, context)
+    if method == "POST" and parsed.path == "/api/prompt-craft/cover-ai-edit":
+        return await _ai_edit_cover_fields(raw_body, context)
     if method == "POST" and parsed.path == "/api/prompt-craft/cover-texts-ai":
         return await _generate_cover_texts_ai(raw_body, context)
     if method == "POST" and parsed.path == "/api/prompt-craft/refine-prompt":
@@ -5581,6 +5914,6 @@ async def _dispatch(method: str, target: str, raw_body: bytes | None, context: A
     if method == "POST" and parsed.path == "/api/prompt-craft/brain-resolve":
         return await _resolve_brain_dim(raw_body, context)
     def handle():
-        with _write_lock if method == "POST" and parsed.path.endswith(("-save","-delete","-import","/state","-update","/delete","/ui-state","/character","/update")) else contextlib.nullcontext():
+        with _shared_write() if method == "POST" and parsed.path.endswith(("-save","-delete","-import","/state","-update","/delete","/ui-state","/character","-image","/update")) else contextlib.nullcontext():
             return _handle_sync(method,target,raw_body)
     return await asyncio.to_thread(handle)

@@ -35,9 +35,9 @@
 
   main{display:grid;grid-template-columns:1fr 380px;gap:0;height:calc(100vh - 61px)}
   /* 漫画工作台：整块给 iframe，不留边 */
-  #mpage,#pcpage,#rpage{display:block;position:relative;padding:0;height:calc(100vh - 61px)}
-  #mpage.hidden,#pcpage.hidden,#rpage.hidden{display:none}
-  #mframe,#pcframe,#rframe{width:100%;height:100%;border:0;display:block;background:#0d1016}
+  #mpage,#pcpage,#rpage,#wpage{display:block;position:relative;padding:0;height:calc(100vh - 61px)}
+  #mpage.hidden,#pcpage.hidden,#rpage.hidden,#wpage.hidden{display:none}
+  #mframe,#pcframe,#rframe,#wframe{width:100%;height:100%;border:0;display:block;background:#0d1016}
   .mwait{position:absolute;inset:0;display:none;flex-direction:column;gap:10px;
     align-items:center;justify-content:center;background:var(--bg);color:var(--dim);font-size:13px}
   .mwait.on{display:flex}
@@ -811,7 +811,7 @@
   #libAdminBtn:hover{color:var(--txt);border-color:rgba(255,255,255,.18)}
 
   main{grid-template-columns:1fr 340px;height:auto;flex:1;min-height:0}
-  #mpage,#pcpage{height:auto;flex:1;min-height:0}
+  #mpage,#pcpage,#wpage{height:auto;flex:1;min-height:0}
   .left{padding:18px 22px 60px}
   .right{background:var(--panel)}
   .card{background:var(--panel2);border-color:var(--line)}
@@ -3042,6 +3042,12 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
 
 </style>
 <style>
+header #refresh{white-space:nowrap}
+header #refresh[aria-busy]{cursor:progress;opacity:.85}
+header #refresh[aria-busy] span{display:inline-block;animation:refresh-spin .85s linear infinite}
+@keyframes refresh-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){header #refresh[aria-busy] span{animation:none}}
+#toast{width:max-content;max-width:calc(100vw - 32px);white-space:normal;overflow-wrap:anywhere}
 #segLora:not([hidden]){grid-template-columns:repeat(4,minmax(108px,1fr))!important}
 #modelPage:not(.hidden){display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,25%,420px);isolation:isolate;min-height:0;overflow:hidden;font-size:13px;color:var(--txt);--mm-solid:#f7faff;--mm-shadow:0 8px 28px #182e670e}
 .amane-night #modelPage,body:not(.amane) #modelPage{--mm-solid:#16213d}
@@ -3087,6 +3093,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
 #modelPage .mm-space{flex:1}
 #modelPage button:not(:where(#mm-chain *,#cats *)),#modelPage select,#modelPage input:not([type=checkbox]):not([type=range]),#modelPage textarea{font:inherit;color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:7px 11px;line-height:1.35;background:var(--panel);max-width:100%}
 #modelPage button,#modelPage select{cursor:pointer}
+#modelPage button:disabled{cursor:wait!important;opacity:.48;box-shadow:none!important}
 #modelPage button:hover,#modelPage select:hover{border-color:var(--mm-accent)!important;color:var(--acc)!important}
 #modelPage select{max-width:140px;text-overflow:ellipsis;padding:6px 8px}
 #modelPage select option{background:var(--mm-solid);color:var(--txt)}
@@ -3213,6 +3220,125 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   #mm-bar.mm-pin{position:relative}
 }
 
+#segLora:not([hidden]):has(#segReverse:not([hidden])){grid-template-columns:repeat(5,minmax(108px,1fr))!important}
+#segReverse[hidden]{display:none!important}
+#reversePage{--rx-blue:var(--acc,#3468ed);--rx-bg:#f7faff;--rx-green:#098864;--rx-red:#c8544c;--rx-amber:#b67412;--rx-border:var(--line);color:var(--txt)}
+body.amane-night #reversePage,body:not(.amane) #reversePage{--rx-bg:#16213d;--rx-green:#53d9b4;--rx-red:#ff9087;--rx-amber:#ffcf73}
+#reversePage:not(.hidden){display:flex;flex-direction:column;gap:14px;padding:18px 22px;min-width:0;min-height:0;overflow:auto;font-size:14px;isolation:isolate}
+#reversePage [hidden]{display:none!important}
+#reversePage button,#reversePage input,#reversePage textarea{font:inherit;color:inherit;line-height:1.4}
+#reversePage button{display:inline-flex;gap:8px;justify-content:center;align-items:center;cursor:pointer;white-space:nowrap;padding:7px 13px;background:var(--panel);border:1px solid var(--rx-border);border-radius:10px;box-shadow:0 2px 6px #14387809}
+#reversePage button:hover:not(:disabled){border-color:var(--rx-blue)!important;color:var(--rx-blue)!important}
+#reversePage button.rx-primary,#reversePage button.rx-primary:hover:not(:disabled){color:white!important;font-weight:600;background:linear-gradient(112deg,#244bc6,#417bfd)!important;border-color:transparent!important;box-shadow:0 4px 12px #275bde25}
+#reversePage button.rx-link{background:transparent!important;border:0;color:var(--rx-blue);padding:5px;box-shadow:none}
+#reversePage button.rx-soft{background:color-mix(in srgb,var(--rx-blue) 9%,transparent)!important;color:var(--rx-blue)!important}
+#reversePage button:disabled{opacity:.48;cursor:not-allowed;box-shadow:none}
+#reversePage button[data-rx=stop]:enabled{color:var(--rx-red)}
+#reversePage input[type=checkbox]{width:16px;height:16px;flex:none;cursor:pointer;accent-color:#3868e3;margin:0}
+#reversePage h2,#reversePage h3,#reversePage p{margin:0;font-family:inherit;line-height:1.55;letter-spacing:normal;overflow-wrap:anywhere}
+#reversePage h2{font-size:21px;font-weight:680}
+#reversePage h3{font-size:16px;font-weight:650}
+#reversePage small,#reversePage p,#reversePage .rx-title>span,#reversePage .rx-tools b,#rx-count{color:var(--dim);font-weight:400}
+#reversePage small{font-size:12px}
+#reversePage label{display:flex;gap:7px;align-items:center;white-space:nowrap;cursor:pointer}
+#reversePage :is(.rx-top,.rx-queue,#rx-detail){border:1px solid var(--rx-border);background:var(--panel);border-radius:18px;box-shadow:0 5px 22px #23366108;backdrop-filter:blur(20px)}
+#reversePage .rx-top{display:grid;grid-template-columns:auto 1fr;gap:16px 22px;align-items:center;padding:17px 20px;flex:none}
+#reversePage :is(.rx-title,.rx-tools,.rx-tools>div,.rx-head,.rx-filters,.rx-actions,footer){display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#reversePage .rx-title{gap:6px 12px}
+#reversePage .rx-title>span{flex-basis:100%;font-size:13px}
+#reversePage .rx-tools{justify-content:flex-end;gap:12px 22px}
+#reversePage .rx-tools b{font-size:13px}
+#reversePage .rx-stats{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#reversePage [data-phase]{font-size:14px;min-height:51px;padding:10px 16px;gap:9px;border-radius:12px;box-shadow:none;--rx-key:var(--rx-blue)}
+#reversePage [data-phase=pending],#reversePage [data-status=pending]{--rx-key:var(--dim)}
+#reversePage [data-phase=matched],#reversePage [data-status=matched]{--rx-key:var(--rx-green)}
+#reversePage [data-phase=unmatched],#reversePage [data-status=unmatched]{--rx-key:var(--rx-red)}
+#reversePage [data-phase=running],#reversePage [data-status=running]{--rx-key:var(--rx-amber)}
+#reversePage [data-phase] i{width:8px;height:8px;flex:none;border-radius:50%;background:var(--rx-key);box-shadow:0 0 0 4px color-mix(in srgb,var(--rx-key) 12%,transparent)}
+#reversePage [data-phase] strong{margin-left:auto;font-size:18px;font-variant-numeric:tabular-nums}
+#reversePage [data-phase][aria-pressed=true]{background:color-mix(in srgb,var(--rx-blue) 10%,var(--rx-bg))!important;border-color:var(--rx-blue)!important;color:var(--rx-blue)!important;font-weight:650}
+#rx-progress{display:flex;gap:16px;align-items:center;grid-column:1/-1;color:var(--dim);font-size:13px}
+#rx-progress span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rx-progress progress{height:7px;accent-color:#457bfb;width:clamp(110px,28%,420px);margin-left:auto;flex:none}
+#reversePage .rx-body{flex:1;min-height:320px;display:grid;grid-template-columns:clamp(390px,34%,600px) minmax(0,1fr);gap:14px}
+#reversePage .rx-queue{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:18px;gap:12px}
+#reversePage .rx-head{justify-content:space-between;gap:10px}
+#reversePage .rx-head small{margin-left:7px}
+#rx-filter,#rx-dialog textarea{width:100%;background:var(--panel);border:1px solid var(--rx-border);padding:10px 12px;border-radius:11px}
+#reversePage #rx-filter{flex:none;height:40px}
+#reversePage .rx-body{grid-template-rows:minmax(0,1fr)}
+#reversePage .rx-queue input[type=checkbox]{flex:none!important}
+#reversePage #rx-detail .rx-actions{align-items:center}
+#reversePage .rx-row button span{flex:1;min-width:0}
+#reversePage .rx-row button b,#reversePage .rx-row button small{max-width:100%}
+#reversePage .rx-row button span{grid-template-columns:minmax(0,1fr)}
+#rx-tour{position:fixed;bottom:22px;right:22px;z-index:1900;width:min(342px,calc(100vw - 32px));padding:17px;background:#f7faff;color:#203867;border:1px solid #7da3ff;border-radius:16px;box-shadow:0 12px 36px #18356533;font-size:14px;line-height:1.65}
+.amane-night #rx-tour,body:not(.amane) #rx-tour{background:#172749;color:#e2edff}
+#rx-tour p{margin:7px 0 14px}
+#rx-tour footer{display:flex;gap:8px}
+#rx-tour button{font-size:13px;padding:6px 10px;cursor:pointer}
+#rx-tour button:first-child{margin-right:auto}
+.rx-spotlight{outline:3px solid #528aff!important;outline-offset:3px}
+@media(max-width:760px){#rx-tour{bottom:8px;right:8px;font-size:12px;padding:11px}}
+#rx-dialog textarea{min-height:125px}
+#reversePage .rx-filters{font-size:13px;gap:8px}
+#rx-count{margin-left:auto}
+#rx-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 4px 4px 0}
+#reversePage .rx-row{display:flex;gap:11px;align-items:center;border:1px solid transparent;border-bottom-color:var(--rx-border);padding:0 10px;min-width:0}
+#reversePage .rx-row:hover{background:var(--panel2)}
+#reversePage .rx-row.rx-active{border-radius:12px;background:color-mix(in srgb,var(--rx-blue) 8%,transparent);border-color:color-mix(in srgb,var(--rx-blue) 40%,transparent)}
+#reversePage .rx-row button{min-width:0;flex:1;justify-content:space-between;border:0!important;box-shadow:none;background:transparent!important;padding:13px 0;text-align:left}
+#reversePage .rx-row span{min-width:0;display:grid;gap:4px}
+#reversePage .rx-row :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#reversePage em{font-size:12px;font-style:normal;white-space:nowrap;color:var(--rx-key);border-radius:8px;background:color-mix(in srgb,var(--rx-key) 10%,transparent);padding:4px 8px}
+#rx-detail{min-width:0;min-height:0;overflow:auto;padding:22px 26px}
+#rx-detail>.rx-head,#rx-match>.rx-head{margin-bottom:14px;border-bottom:1px solid var(--rx-border);padding-bottom:14px}
+#rx-detail p{white-space:pre-line;margin:8px 0 15px;line-height:1.85}
+#rx-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px 24px;line-height:1.7}
+#rx-detail dt{color:var(--dim)}
+#rx-detail dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+#rx-detail .rx-actions{margin:18px 0}
+#rx-match:not(:empty){margin-top:22px;border-top:1px solid var(--rx-border);padding-top:20px}
+#reversePage .rx-none{margin:52px auto;text-align:center;color:var(--dim)}
+#reversePage .rx-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;height:100%;min-height:240px}
+#reversePage .rx-empty svg{width:58px;color:var(--rx-blue);opacity:.68;margin-bottom:12px}
+#reversePage .rx-empty p{max-width:430px}
+#rx-dialog{width:min(490px,92vw);margin:auto;border:1px solid var(--rx-border);border-radius:17px;padding:0;background:var(--rx-bg);color:var(--txt);box-shadow:0 20px 64px #11234736}
+#rx-dialog::backdrop{background:#11234355;backdrop-filter:blur(5px)}
+#rx-dialog form>div,#rx-dialog footer{padding:18px 22px}
+#rx-dialog .rx-head{border-bottom:1px solid var(--rx-border)}
+#rx-dialog p{margin-top:9px;line-height:1.85}
+#rx-dialog footer{justify-content:flex-end;border-top:1px solid var(--rx-border)}
+@media(max-width:1230px){
+ #reversePage .rx-top{grid-template-columns:1fr}
+ #reversePage .rx-title>span{flex-basis:auto;margin-left:6px}
+ #reversePage .rx-tools{justify-content:flex-start}
+}
+@media(max-width:920px){
+ #reversePage:not(.hidden){padding:10px;gap:10px}
+ #reversePage .rx-top{padding:13px;gap:12px}
+ #reversePage .rx-tools b{display:none}
+ #reversePage .rx-tools,#reversePage .rx-tools>div{gap:7px}
+ #reversePage .rx-body{grid-template-columns:340px minmax(0,1fr);gap:10px}
+ #reversePage .rx-queue,#rx-detail{padding:13px}
+ #reversePage [data-phase]{padding:8px;gap:6px}
+}
+@media(max-width:760px){
+ #reversePage:not(.hidden){height:auto!important;min-height:0!important;overflow:visible}
+ #reversePage .rx-body{display:flex;flex-direction:column;min-height:auto}
+ #reversePage .rx-queue{height:400px;flex:none}
+ #rx-detail{min-height:285px;overflow:visible}
+ #reversePage button{padding:7px 10px;font-size:13px}
+ #reversePage .rx-stats{gap:5px}
+ #reversePage [data-phase]{flex-direction:column;font-size:12px;padding:6px 1px;gap:3px}
+ #reversePage [data-phase] i{display:none}
+ #reversePage [data-phase] strong{margin:0;font-size:16px}
+ #reversePage .rx-title>span{margin:0}
+ #reversePage .rx-tools>div{flex:1 1 100%}
+ #reversePage .rx-tools button{flex:auto;padding-inline:6px}
+ #reversePage .rx-filters{font-size:12px}
+}
+
 </style>
 </head>
 <body class="amane">
@@ -3327,7 +3453,10 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   };
 
   nativeFetch('/api/auth/session', { cache: 'no-store' }).then(r => r.json()).then(j => {
-    if (j && j.authRequired) window.__SERAPH_REMOTE_RESTRICTED__ = !j.localOperator;
+    if (j && j.authRequired) {
+      window.__SERAPH_REMOTE_RESTRICTED__ = !j.localOperator;
+      window.dispatchEvent(new Event('seraph-session'));
+    }
     if (!j || !j.authRequired) return;
     if (!j.authenticated) showLogin(''); else showLogout();
   }).catch(() => {});
@@ -3345,7 +3474,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
 <header>
   <div class="row">
     <h1><span class="am-avatar" id="amAvatarBtn" title="天音 · 羽翼（点我打个招呼）"><img src="data:image/webp;base64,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" alt="天音"></span>绘图终端</h1>
-    <div class="tabs"><button id="tabLora" class="on">LoRA</button><button id="tabData">资料库</button><button id="tabManga">漫画工作台</button><button id="tabCraft">构图工坊</button><button id="tabLib">图库</button><button id="tabRoul">LoRA轮盘</button></div>
+    <div class="tabs"><button id="tabLora" class="on">LoRA</button><button id="tabData">资料库</button><button id="tabManga">漫画工作台</button><button id="tabCraft">构图工坊</button><button id="tabLib">图库</button><button id="tabRoul">LoRA轮盘</button><button id="tabWhisper" title="极其猫（通过 AstrBot 访问）">极其猫</button></div>
     <input type="search" id="q" placeholder="搜名字、分类、说明…（比如 丝袜 / 平涂 / 加速）">
     <span class="count" id="cnt"></span>
     <button id="clear">清空勾选</button>
@@ -3354,7 +3483,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   </div>
   <div class="subbar" id="subbar" hidden>
     <div class="seg" id="segLora">
-      <button id="segModels" class="on">模型管理</button>
+      <button id="segModels" class="on">模型管理</button><button id="segReverse">反向解析</button>
       <button id="segCats">分类整理</button>
       <button id="segPresets">画风预设<i class="n" id="nPresets"></i></button>
       <button id="tpreset" title="内置组合与自定义预设，点一条整套加进已选">预设库</button>
@@ -3383,6 +3512,11 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
 <main id="rpage" class="hidden">
   <iframe id="rframe" title="LoRA轮盘" src="about:blank" sandbox="allow-scripts allow-forms allow-downloads allow-modals"></iframe>
   <div id="rwait" class="mwait"><div>LoRA 轮盘正在启动…</div><div id="rmsg" class="mdim"></div><button id="rretry" class="primary" style="display:none">再试一次</button></div>
+</main>
+
+<main id="wpage" class="hidden">
+  <iframe id="wframe" title="悄悄话" sandbox="allow-scripts allow-forms allow-downloads" allow="clipboard-write"></iframe>
+  <div id="wwait" class="mwait"><div>悄悄话工作台正在启动…</div><div id="wmsg" class="mdim"></div><button id="wretry" class="primary" style="display:none">再试一次</button></div>
 </main>
 
 <main id="lpage" class="hidden">
@@ -3421,6 +3555,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
 </main>
 
 <main id="modelPage" class="hidden"></main>
+<main id="reversePage" class="hidden"></main>
 <main id="kpage" class="hidden">
   <div class="left">
     <div class="cats" id="kcats"></div>
@@ -3915,7 +4050,7 @@ body.amane .toast.err { border-left-color: var(--am-danger) !important; color: v
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <div id="lb" hidden>
   <button class="lbclose" title="关掉（Esc）">×</button>
@@ -3941,12 +4076,12 @@ let q = '';
 
 const $ = id => document.getElementById(id);
 
-function toast(msg, err){
+function toast(msg, err, duration=1900){
   const t = $('toast');
   t.textContent = msg;
   t.className = 'toast show' + (err ? ' err' : '');
   clearTimeout(t._h);
-  t._h = setTimeout(() => t.className = 'toast' + (err ? ' err' : ''), 1900);
+  t._h = setTimeout(() => t.className = 'toast' + (err ? ' err' : ''), duration);
 }
 
 function chainHas(loader){ return chainIdxOf(loader) >= 0; }
@@ -3962,7 +4097,7 @@ function renderCats(){
     box.innerHTML = '';
     return;
   }
-  const pool = ITEMS.filter(it => bmOf(it) === BM);
+  const pool = (MODE==='models'?modelUI.familyRows():ITEMS).filter(it => bmOf(it) === BM);
   const set = new Map();
   for (const it of pool) set.set(it.cat, (set.get(it.cat) || 0) + 1);
   // 也把 /api/cats 里属于当前底模、但暂时还没有条目的自定义标签显示出来
@@ -4084,6 +4219,10 @@ function renderCats(){
 
 // 底模没有单独字段，分类的尾段（风格·moss / 角色·anima …）恰好就是底模
 function bmOf(it){
+  const base=String(it.base||'').replace(/[\s_-]/g,'').toLowerCase();
+  const family=/^(moss|anima|krea2)/.exec(base);
+  if(family)return family[1];
+  if(base&&!['unknown','未知','other','其他'].includes(base))return '';
   const tail = String(it.cat || "").split("·").pop().trim().toLowerCase();
   return (tail === "moss" || tail === "krea2" || tail === "anima") ? tail : "";
 }
@@ -4157,18 +4296,38 @@ function normLora(s){
   return String(s == null ? '' : s).replace(/\\/g, '/').split('/').pop()
     .replace(/\.safetensors$/i, '').trim().toLowerCase();
 }
+// Existing mounts can share the same directory. Only collapse confirmed aliases.
+let loraRoots={};
+function loraKey(value){
+  const clean=String(value||'').trim().replace(/\\/g,'/').toLowerCase();
+  const parts=clean.split('/');
+  const root=parts.length>1&&Object.hasOwn(loraRoots,parts[0])?loraRoots[parts.shift()]:loraRoots[''];
+  return ((root?root+'/':'')+parts.join('/')).replace(/\.safetensors$/i,'');
+}
 function findLora(loader){
-  const k = normLora(loader);
-  return ITEMS.find(x => x.loader === loader)
-      || ACCEL.find(x => x.loader === loader)
-      || ITEMS.find(x => normLora(x.loader) === k || normLora(x.file) === k)
-      || ACCEL.find(x => normLora(x.loader) === k || normLora(x.file) === k)
-      || null;
+  const key=loraKey(loader),all=ITEMS.concat(ACCEL);
+  const exact=all.find(x=>loraKey(x.loader)===key);
+  if(exact||/[\\/]/.test(loader))return exact||null;
+  const matches=all.filter(x=>normLora(x.loader)===normLora(loader));
+  return matches.length===1?matches[0]:null;
 }
-function chainIdxOf(loader){
-  const k = normLora(loader);
-  return CHAIN.findIndex(c => c.loader === loader || normLora(c.loader) === k);
+function sameLora(a,b){
+  if(loraKey(a)===loraKey(b))return true;
+  if(normLora(a)!==normLora(b)||(/[\\/]/.test(a)&&/[\\/]/.test(b)))return false;
+  const it=findLora(a);
+  return !!it&&it===findLora(b);
 }
+function chainIdxOf(loader){return CHAIN.findIndex(c=>sameLora(c.loader,loader));}
+function remapDraft(changes=[]){
+  const moves=changes.filter(x=>x.from&&x.to&&/\.(safetensors|pt|ckpt)$/i.test(x.to));
+  if(!moves.length)return;
+  for(const c of CHAIN){
+    const old=findLora(c.loader);
+    const move=moves.find(x=>(x.id&&old&&x.id===old.id)||sameLora(x.from,c.loader));
+    if(move)c.loader=move.to;
+  }
+}
+
 function shortName(loader){
   return String(loader == null ? '' : loader).replace(/\\/g, '/').split('/').pop()
     .replace(/\.safetensors$/i, '');
@@ -4200,7 +4359,7 @@ async function removeItem(it){
   }
   if (!j || !j.ok) return toast('删失败：' + ((j && j.error) || '不知道为啥'), true);
 
-  CHAIN = CHAIN.filter(c => normLora(c.loader) !== normLora(it.loader));
+  CHAIN = CHAIN.filter(c => !sameLora(c.loader,it.loader));
   ITEMS = ITEMS.filter(x => x.id !== it.id);
   ACCEL = ACCEL.filter(x => x.id !== it.id);
   renderGrid(); renderCats(); renderChain(); renderAccel(); kRender();
@@ -4311,7 +4470,7 @@ function psThumbUrl(p, file, v){
 function psSameChain(a, b){
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || !a.length) return false;
   for (let i = 0; i < a.length; i++) {
-    if (normLora(a[i].loader) !== normLora(b[i].loader)) return false;
+    if (!sameLora(a[i].loader,b[i].loader)) return false;
     const wa = Number(a[i].weight ?? 1), wb = Number(b[i].weight ?? 1);
     if (Math.abs(wa - wb) > 0.01) return false;
   }
@@ -5314,7 +5473,7 @@ async function rmRestore(loaders){
           body: JSON.stringify({ dir: ($('dirIn') && $('dirIn').value) || '' })
         });
         const j2 = await r2.json();
-        await load();
+        await load(j2);
         const bits = [`放回 ${j.restored} 条`, `扫回来 ${j2.added + j2.addedAccel} 条`];
         if (j2.renamed) bits.push(`改名更新 ${j2.renamed}`);
         if (j2.dropped) bits.push(`文件没了移走 ${j2.dropped}`);
@@ -5656,7 +5815,7 @@ function pickThumbLocal(it){
       it.thumb_v = Date.now();
       renderGrid();
       kRender();
-      modelUI.changed(); toast('预览图换好了');
+      renderChain(); modelUI.changed(); toast('预览图换好了');
     } catch (e) {
       toast('没换成：' + (e.message || e), true);
     }
@@ -5778,7 +5937,7 @@ async function pickThumb(it){
           renderGrid();
           kRender();
           close();
-          modelUI.changed(); toast('已从图库换好预览图');
+          renderChain(); modelUI.changed(); toast('已从图库换好预览图');
         } catch (e) {
           cntEl.textContent = '设置失败：' + (e.message || e);
           toast('没换成：' + (e.message || e), true);
@@ -5811,6 +5970,7 @@ async function pickThumb(it){
 
 async function load(keepChain=false){
   const j = await (await fetch('/api/items')).json();
+  if(keepChain&&typeof keepChain==='object')remapDraft(keepChain.changes);
   ITEMS = Array.isArray(j) ? j : (j.items || []);
   ACCEL = Array.isArray(j) ? [] : (j.accel || []);
   if(!keepChain){
@@ -5828,6 +5988,7 @@ async function load(keepChain=false){
 }
 
 $('q').oninput = e => {
+  if(MODE==='reverse')return reverseUI.search(e.target.value);
   if(MODE==='models')return modelUI.search();
   const v = e.target.value;
   if (MODE === 'prompt') { Pq = v; pRender(); return; }
@@ -5863,31 +6024,98 @@ $('save').onclick = async () => {
 
 $('reload').onclick = () => load().then(() => toast('重读完了'));
 
-// 顶栏刷新：不整页重载，停在原页签、原筛选，把数据重读一遍
-$('refresh').onclick = async () => {
-  if(MODE==='models')return modelUI.open();
-  const b = $('refresh'), old = b.textContent;
-  if (b.disabled) return;
-  b.disabled = true; b.textContent = '刷着…';
-  const guard = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('等太久')), ms))]);
-  try {
-    await guard((async () => {
-      await load(true);
-      if (MODE === 'prompt') await pLoad();
-      else if (MODE === 'tag') await tGo();
-      else if (MODE === 'cost') await cGo();
-      else if (MODE === 'pose') await oGo();
-      else if (MODE === 'lib') await libLoad();
-      else if (MODE === 'gen') { GREADY = false; await gInit(); }
-      else if (MODE === 'manga') { MREADY = false; MLOADING = false; await mInit(); }
-      else if (MODE === 'craft') { PCREADY = false; PCLOADING = false; await pcInit(); }
-    })(), 12000);
-    toast('刷新完了');
-  } catch (e) {
-    toast('没刷成：' + (e && e.message || e) + '，整页重载', true);
-    setTimeout(() => location.reload(), 700);
-  } finally {
-    b.disabled = false; b.textContent = old;
+// Refresh only the current page. Keep the live chain and avoid a destructive reload on error.
+function refreshHint(mode){
+  if(mode==='models')return '扫描模型目录，补齐封面，同步已确认的改名和挂载路径，保留未保存的权重';
+  if(mode==='reverse')return '重读队列和结果，不启动反查';
+  return '重新读取当前页数据';
+}
+async function readLibraryData(){
+  async function readData(url,key){
+    const res=await fetch(url,{cache:'no-store'}),data=await res.json();
+    if(!res.ok||!Array.isArray(data?.[key]))throw Error(data?.error||'读取模型库失败（'+url+'）');
+    return data;
+  }
+  const items=await readData('/api/items','items');
+  const [cats,presets]=await Promise.all([readData('/api/cats','cats'),readData('/api/presets','presets')]);
+  return {items:items.items,accel:items.accel||[],cats:cats.cats,presets:presets.presets,root:presets.galleryRoot};
+}
+function applyLibraryData(data){
+  const top=$('rlist').scrollTop;
+  ITEMS=data.items;ACCEL=data.accel;KC=data.cats;PS=data.presets;
+  if(data.root)PS_ROOT=data.root;
+  psRender();renderCats();renderGrid();renderChain();renderAccel();kRender();
+  $('rlist').scrollTop=top;
+}
+async function refreshCurrent(mode){
+  switch(mode){
+    case 'models':return modelUI.manualRefresh();
+    case 'reverse':return reverseUI.manualRefresh();
+    case 'cat':case 'preset':case 'lora':{
+      applyLibraryData(await readLibraryData());
+      if(mode==='preset')return '已刷新 · '+PS.length+' 个预设';
+      return '已刷新 · '+ITEMS.length+' 个 LoRA · '+KC.length+' 个分类';
+    }
+    case 'prompt':await pLoad();break;
+    case 'tag':await tGo();break;
+    case 'char':await chGo();break;
+    case 'cost':await cGo();break;
+    case 'pose':await oGo();break;
+    case 'scene':await scGo();break;
+    case 'comp':await cpGo();break;
+    case 'lib':await libLoad({manual:true});return '图库已刷新 · '+$('libStat').textContent;
+    case 'gen':GREADY=false;if(!await gInit())throw Error('读取绘图服务失败');break;
+    case 'manga':
+      if(MLOADING)return '漫画工作台正在加载';
+      MREADY=false;await mInit();
+      if(!MREADY&&!MLOADING)throw Error($('mmsg').textContent);
+      return '正在重新加载漫画工作台';
+    case 'craft':
+      if(PCLOADING)return '构图工坊正在加载';
+      PCREADY=false;await pcInit();if(!PCREADY)return;break;
+    case 'roul':
+      if(ROUL_LOADING)return 'LoRA 轮盘正在加载';
+      ROUL_READY=false;await roulInit();if(!ROUL_READY)return;break;
+    case 'whisper':
+      if(WLOADING)return '悄悄话正在加载';
+      if(WREADY && wPort) {
+        await new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>{wRefresh=null;reject(Error('悄悄话同步超时'));},20000);
+          wRefresh=error=>{clearTimeout(timer);wRefresh=null;error?reject(Error(error)):resolve();};
+          wPort.postMessage({type:'refresh'});
+        });
+      } else await wInit();
+      if(!WREADY)throw Error($('wmsg').textContent);
+      break;
+    default:throw Error('页面尚未加载完成');
+  }
+  return '当前页已刷新';
+}
+let refreshReset;
+$('refresh').onclick=async()=>{
+  const b=$('refresh'),mode=MODE;
+  if(b.disabled)return;
+  clearTimeout(refreshReset);
+  b.disabled=true;b.setAttribute('aria-busy','true');
+  b.innerHTML='<span aria-hidden="true">↻</span> 刷新中';
+  const slow=setTimeout(()=>toast(mode==='models'?'正在检查模型目录和封面…':'正在读取数据…'),1400);
+  let timeout,done=false;
+  try{
+    const message=await Promise.race([refreshCurrent(mode),new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error('请求超时，请稍后重试')),mode==='models'?120000:30000);
+    })]);
+    if(message&&mode===MODE){
+      done=true;
+      b.title=refreshHint(mode)+'\n'+new Date().toLocaleTimeString()+' '+message;
+      toast(message,false,3600);
+    }
+  }catch(e){
+    toast('刷新失败 · '+(e.message||e),true,4500);
+  }finally{
+    clearTimeout(timeout);clearTimeout(slow);
+    b.disabled=false;b.removeAttribute('aria-busy');
+    b.textContent=done?'✓ 已刷新':'↻ 刷新';
+    if(done)refreshReset=setTimeout(()=>{b.textContent='↻ 刷新';},1500);
   }
 };
 
@@ -5904,7 +6132,7 @@ $('dirGo').onclick = async () => {
     });
     const j = await r.json();
     if (!j.ok) { toast('没扫成：' + j.error, true); return; }
-    await load();
+    await load(j);
     const bits = [`扫到 ${j.files} 个`, `新加 ${j.added + j.addedAccel} 条`];
     if (j.addedAccel) bits.push(`其中加速器 ${j.addedAccel}`);
     if (j.skipped) bits.push(j.dupSkipped ? `已有的跳过 ${j.skipped}（含重复文件 ${j.dupSkipped}）` : `已有的跳过 ${j.skipped}`);
@@ -6210,6 +6438,16 @@ const modelUI=(()=>{
   const labels=Object.fromEntries(Object.values(menus).flat().concat([['check','检查更新'],['download','更新选中'],['zhName','翻译文件名']]));
   const name=r=>r.name||r.file.replace(/\.[^.]+$/,'');
   const find=id=>rows.find(x=>x.id===id);
+  const familyRows=()=>loaded?rows.filter(x=>!x.accel):ITEMS;
+  const hiddenChecks=()=>{const ids=new Set(visible.map(x=>x.id));return [...checked].filter(id=>!ids.has(id));};
+  const freeActions=new Set(['stop','all','none','invert','list','grid','masonry','prev','next','order','pin','favorites','reset','style','close','copy','words','copyDesc','site','authorLink','copyName','mount','toggle','clearChain','preview']);
+  function updateBusy(){
+    for(const b of host.querySelectorAll('button[data-do]:not(#mm-dialog *)')){
+      b.disabled=running&&!freeActions.has(b.dataset.do)&&!b.dataset.do.startsWith('word');
+      if(b.disabled)b.title='任务运行中，完成后可用';
+      else if(b.title==='任务运行中，完成后可用')b.title=b.textContent;
+    }
+  }
   const icons={
     scan:'M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4M3 12h18',
     check:'M20 11a8 8 0 1 0-2 6M20 5v6h-6M9 12l2 2 4-5',
@@ -6352,7 +6590,8 @@ const modelUI=(()=>{
     }).join('')+btn('favorites','★ 收藏',filters.favorite?'mm-on':'')+btn('reset','重置');
   }
   function updateCount(){
-    el('count').textContent='已勾选 '+checked.size;
+    const hidden=hiddenChecks().length;
+    el('count').textContent='已勾选 '+checked.size+(hidden?'（筛选外 '+hidden+'）':'');
     el('total').textContent=visible.length+' / '+rows.length+' 个模型';
     for(const card of el('results').querySelectorAll('[data-id]')){
       card.classList.toggle('mm-focus',card.dataset.id===focus);
@@ -6377,7 +6616,7 @@ const modelUI=(()=>{
       &&!prefs.hidden.includes(r.folder)&&Object.entries(filters).every(([k,v])=>!v||r[k]===v)
       &&query.every(q=>[r.name,r.loader,r.cat,r.base,r.tags,r.triggers,r.author,r.version,r.desc,r.description].join(' ').toLowerCase().includes(q)));
     const found=new Set(visible.map(r=>r.id));
-    checked=new Set([...checked].filter(x=>found.has(x)));
+    const known=new Set(rows.map(x=>x.id));checked=new Set([...checked].filter(id=>known.has(id)));
     if(!found.has(focus)){focus='';detail=null;showDetail();}
     visible.sort((a,b)=>Number(b.favorite)-Number(a.favorite)||(prefs.desc?-1:1)*(typeof a[prefs.sort]==='number'?a[prefs.sort]-b[prefs.sort]:
       String(a[prefs.sort]||'').localeCompare(String(b[prefs.sort]||''),'zh',{numeric:true})));
@@ -6401,9 +6640,10 @@ const modelUI=(()=>{
     const sorts=[['file','文件名'],['size','大小'],['name','C 站名称'],['author','作者'],['version','版本'],['date','创建时间'],['type','类型'],['base','底模'],['cat','分类']];
     el('footer').innerHTML=select('sort',sorts,prefs.sort,'排序')+btn('order',prefs.desc?'↓ 降序':'↑ 升序')+
       `<span class="mm-space"></span>${btn('prev','‹','','上一页')} ${page} / ${pages} ${btn('next','›','','下一页')}${select('limit',[['0','不分页'],...[12,24,36,60,96,120,180,240].map(n=>[String(n),n+' / 页'])],String(prefs.limit),'分页')}`;
-    updateCount();paintMounted();
+    updateCount();paintMounted();updateBusy();
   }
   function showDetail(){
+    queueMicrotask(updateBusy);
     const box=el('detail'),r=detail;
     if(!r||!focus){box.innerHTML='<div class="mm-empty"><strong>点击卡片查看详情</strong><p>勾选左上角可批量管理<br>切换到挂载链可直接点选模型</p></div>';return;}
     const line=(t,v)=>v?`<dt>${E(t)}</dt><dd>${E(v)}</dd>`:'';
@@ -6426,27 +6666,65 @@ const modelUI=(()=>{
     const j=await api('detail',{id});
     if(seq===detailSeq&&focus===id){detail=j.row;showDetail();}
   }
-  async function refresh(sync=false,changes=[]){
+  async function refresh(sync=false,changes=[],manual=false){
+    remapDraft(changes);
     const seq=++generation;
     const j=await api('list');
     if(seq!==generation)return;
+    const extra=manual?await readLibraryData():null;
+    if(seq!==generation)return;
     if(!loaded){prefs={...defaults,...j.prefs};loaded=true;}
     info=j;rows=j.rows;
-    if(sync){
-      const current=await (await fetch('/api/items')).json();
-      for(const c of CHAIN){
-        const old=findLora(c.loader);
-        const move=changes.find(x=>x.id===old?.id||x.from===c.loader);
-        if(move)c.loader=move.to;
+    loraRoots=Object.fromEntries(Object.entries(j.roots||{}).map(([k,v])=>[k.toLowerCase(),v.replace(/\\/g,'/').toLowerCase()]));
+    renderCats();
+    if(extra){
+      const byId=new Map(rows.map(r=>[r.id,r]));
+      for(const item of [...extra.items,...extra.accel]){
+        const r=byId.get(item.id);
+        if(r){item.thumb_v=r.v;if(!r.thumb)item.thumb=null;}
       }
+      applyLibraryData(extra);
+    }else if(sync){
+      const current=await (await fetch('/api/items')).json();
       ITEMS=current.items;ACCEL=current.accel;
       await psLoad();renderCats();renderGrid();renderChain();renderAccel();kRender();
     }
     if(MODE==='models'){
       filtersBar();render();
-      if(focus)await inspect(focus);
+      if(focus){
+        const top=el('detail').scrollTop,id=focus;
+        await inspect(id);
+        if(manual&&focus===id)el('detail').scrollTop=top;
+      }
       if(info.job&&!running)track(info.job).catch(fail);
     }
+    return j.rows;
+  }
+  async function manualRefresh(){
+    await initialLibrary.catch(()=>{});
+    const before=new Map(rows.map(r=>[r.id,JSON.stringify(r)]));
+    // The page can update before a busy desktop service restarts.
+    const legacy=info.revision===3;
+    const result=legacy&&(running||info.reverseBusy)?{readOnly:true}:await api(legacy?'scan':'refresh');
+    const fresh=await refresh(true,result.changes,true);
+    if(!fresh)return;
+    let added=0,updated=0,missing=0;
+    for(const r of fresh){
+      if(!before.has(r.id))added++;
+      else if(before.get(r.id)!==JSON.stringify(r))updated++;
+      before.delete(r.id);
+      if(r.missing)missing++;
+    }
+    const changes=[];
+    if(added)changes.push('新增 '+added);
+    if(updated)changes.push('更新 '+updated);
+    if(before.size)changes.push('移出列表 '+before.size);
+    if(!changes.length)changes.push('列表无变化');
+    if(missing)changes.push('文件缺失 '+missing);
+    if(result.skipped)changes.push('未读取 '+result.skipped);
+    if(result.duplicates?.length)changes.push('跳过重复 '+result.duplicates.length);
+    if(added&&MODE==='models'&&visible.length<fresh.length)changes.push('当前显示 '+visible.length);
+    return (result.readOnly?'任务中，仅重读列表':'已刷新 '+fresh.length+' 个模型')+' · '+changes.join(' · ');
   }
 
   async function preview(action,ids,params={}){
@@ -6462,15 +6740,23 @@ const modelUI=(()=>{
       if(!await dialog('整理模型',select('rule',[['cat','按插件分类'],['base','按底模'],['tags','按类型 / 底模 / C 站标签'],['keywords','按关键词规则']],prefs.rule||'cat','整理规则')+field('rules','关键词规则，每行写 文件夹=词1,词2',prefs.rules,true)+'<p>仅移动匹配项。文件会留在各自的模型根目录。</p>','预览'))return;
       params.rule=prefs.rule=el('rule').value;params.rules=prefs.rules=el('rules').value;savePrefs();
     }
-    const p=await api('preview',{action,ids,includeVersion:prefs.includeVersion,...params});
-    if(!await dialog(labels[action]+' · 操作预览',`<p>共 ${p.rows.length} 项，涉及 ${p.count} 个文件或目录。${action==='cleanup'?'仅将内容完全相同的多余附属文件移至 _trash/redundant。':'同名附属文件将随模型移动，挂载链与预设引用同时更新。'}</p>`+
+    const request={action,ids,includeVersion:prefs.includeVersion,...params};
+    let p=await api('preview',{...request,conflict:'report'});
+    if(p.conflicts?.length){
+      const names=p.conflicts.map(x=>'<div class="mm-change">'+E(x.from)+'<br>→ '+E(x.wanted)+'</div>').join('');
+      const choice=select('conflict',[['number','自动编号（保留全部文件）'],['skip','跳过冲突项']],'number','冲突处理');
+      if(!await dialog('发现 '+p.conflicts.length+' 项重名','<p>以下目标已存在或与同批文件重名。未改动文件。</p>'+choice+names,'重新预览'))return;
+      p=await api('preview',{...request,conflict:el('conflict').value});
+      if(!p.rows.length)return toast('已跳过所有冲突项，未改动文件');
+    }
+    if(!await dialog(labels[action]+' · 操作预览',`<p>共 ${p.rows.length} 项${p.conflicts?.length?'，'+(p.conflicts[0].to?'已编号 ':'已跳过 ')+p.conflicts.length+' 项':''}，涉及 ${p.count} 个文件或目录。${action==='cleanup'?'仅将内容完全相同的多余附属文件移至 _trash/redundant。':'同名附属文件将随模型移动，挂载链与预设引用同时更新。'}</p>`+
       p.rows.map(x=>`<div class="mm-change">${E(x.from)}<br><b>→ ${E(x.to)}</b></div>`).join(''),'确认执行'))return;
     const result=await api('apply',{id:p.id});
-    await refresh(true,result.rows);toast('已处理 '+result.rows.length+' 项');
+    await refresh(true,action==='cleanup'?[]:result.rows);toast('已处理 '+result.rows.length+' 项');
   }
   async function track(job){
     if(running)return;
-    running=true;activeJob=job.id;
+    running=true;activeJob=job.id;updateBusy();
     const box=el('progress');box.hidden=false;
     try{
       while(job?.busy&&job.id===activeJob){
@@ -6478,17 +6764,49 @@ const modelUI=(()=>{
         await new Promise(r=>setTimeout(r,650));job=(await api('status')).job;
       }
       if(!job||job.id!==activeJob)throw Error('后台任务已变化，请刷新');
-      await refresh(true);
+      await refresh(true,job.scan?.changes);
       if(job.error)throw Error(job.error);
       const failed=job.results.filter(x=>x.error).length;
       if(MODE!=='models')return toast(labels[job.action]+'已结束，失败 '+failed+' 项');
       if(job.action==='zhName'&&!failed&&!job.cancelled)return preview('localize',job.results.map(x=>x.id));
       const results=job.results.map(x=>`<div class="mm-change"><strong>${E(find(x.id)?.file||x.id)}</strong><br>${E(x.error||x.text)}</div>`).join('');
       if(!el('dialog').open)await dialog(labels[job.action]+(job.cancelled?'已停止':'完成')+' · 成功 '+(job.results.length-failed)+'，失败 '+failed,results,'');
-    }finally{box.hidden=true;running=false;activeJob='';}
+    }finally{box.hidden=true;running=false;activeJob='';updateBusy();}
+  }
+  let activeTranslation=null;
+  async function translateWithBot(ids,name){
+    const ctrl=new AbortController(),progress=el('progress'),done=[],errors=[];
+    activeTranslation=ctrl;running=true;updateBusy();progress.hidden=false;
+    try{
+      for(let i=0;i<ids.length&&!ctrl.signal.aborted;i++){
+        const id=ids[i],row=find(id);
+        if(!row)continue;
+        progress.querySelector('span').textContent='AstrBot 翻译 '+(i+1)+' / '+ids.length+' · '+row.file;
+        try{
+          const text=name?row.file.replace(/\.[^.]+$/,''):row.description||row.desc;
+          if(!text)throw Error('缺少简介');
+          const parts=String(text).match(/[\s\S]{1,3000}/gu)||[];
+          const items=parts.map((part,n)=>({id:'lora'+n,kind:'text',direction:'to_zh',text:part}));
+          const res=await fetch('/api/prompt-craft/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items}),signal:ctrl.signal});
+          const j=await res.json();
+          if(!j.ok||items.some(x=>!j.results?.[x.id]?.trim()))throw Error(j.error||'翻译未返回完整结果，请检查 AstrBot 文本模型');
+          ctrl.signal.throwIfAborted();
+          await api('translated',{id,loader:row.loader,name,text:items.map(x=>j.results[x.id]).join('')});
+          done.push(id);
+        }catch(e){
+          if(ctrl.signal.aborted)break;
+          errors.push(row.file+' · '+e.message);
+          if(!done.length&&errors.length>=3)break;
+        }
+      }
+      await refresh();
+    }finally{running=false;activeTranslation=null;progress.hidden=true;updateBusy();}
+    if(errors.length||ctrl.signal.aborted||!name)await dialog('翻译'+(ctrl.signal.aborted?'已停止':'结果')+' · 完成 '+done.length+' / '+ids.length,errors.map(t=>'<p>'+E(t)+'</p>').join('')||'<p>已完成的译文保存在模型管理页。</p>','');
+    if(name&&done.length&&!ctrl.signal.aborted)return preview('localize',done);
   }
   async function batch(action,ids){
     if(!ids.length&&action!=='undo')throw Error('请先勾选模型');
+    if(action==='identify')return reverseUI.enqueue(ids);
     if(['move','rename','cname','organize','undo','cleanup'].includes(action))return preview(action,ids);
     if(action==='localize')action='zhName';
     if(action==='download'){
@@ -6501,7 +6819,13 @@ const modelUI=(()=>{
       const j=await api('trash',{ids});
       checked.clear();focus='';await refresh(true);rmLoad();toast(j.message);return;
     }
-    if(['translate','zhName'].includes(action)&&!info.canTranslate)return settings();
+    if(['translate','zhName'].includes(action)){
+      const name=action==='zhName',provider=select('provider',[['bot','AstrBot 已配置的文本模型'],['baidu',info.canTranslate?'百度翻译':'百度翻译（需配置）']],prefs.provider||(info.canTranslate?'baidu':'bot'),'翻译服务');
+      if(!await dialog(labels[action]+' · '+ids.length+' 项',provider+'<p>将把所选模型的'+(name?'文件名':'简介')+'发送给所选服务。'+(name?'翻译完成后先预览，再确认改名。':'译文仅存入模型管理页。')+'</p>','继续'))return;
+      prefs.provider=el('provider').value;savePrefs();
+      if(prefs.provider==='bot')return translateWithBot(ids,name);
+      if(!info.canTranslate){await settings();if(!info.canTranslate)return;}
+    }
     const notes={check:'按文件 SHA256 查询 Civitai，仅提示相同底模的新版本。',sync:'向 Civitai 查询文件 SHA256，同步同名 .civitai.info，原文件将备份。保留手动编辑的信息。',identify:'使用文件 SHA256 查询 Civitai，补齐缺少的模型信息。',download:'下载新版 safetensors 并校验，保留旧版和当前挂载。',json:'写入同名 SD JSON。原文件会备份到管理日志目录。',cover:'下载第一张示例图作为封面，备份已有同名预览图。',images:'将 C 站示例图保存至同名 .images 目录，跳过已有图片。',translate:'将简介发送给百度翻译，译文保存在模型管理页。',zhName:'将文件名发送给百度翻译，完成后预览改名结果。',verify:'逐个读取完整文件计算 SHA256，检查 safetensors 数据范围。缺少参考哈希时只报告结构结果。'};
     if(!await dialog(labels[action]+' · '+ids.length+' 项','<p>'+notes[action]+'</p>','开始'))return;
     await track((await api('run',{action,ids})).job);
@@ -6511,7 +6835,13 @@ const modelUI=(()=>{
     if(!await dialog('模型管理设置',chk('versionToggle','改名时附加版本号',prefs.includeVersion)+
       '<h4>扫描目录</h4>'+roots+'<p>可从「库管理」挂载其他目录。重复映射的路径只扫描一次。</p>'+
       '<h4>在线服务</h4><p>Civitai · '+(info.hasToken?'已配置密钥':'公开访问。受限下载需为插件服务设置 CIVITAI_API_KEY')+'</p>'+
-      '<p>百度翻译 · '+(info.canTranslate?'已配置':'未配置。请设置环境变量 BAIDU_TRANSLATE_APPID 和 BAIDU_TRANSLATE_KEY，重启服务后生效。')+'</p>','保存'))return;
+      '<p>翻译可使用 AstrBot 已配置的文本模型，或下方的百度翻译。</p><p>百度翻译 · '+(info.canTranslate?'已配置':'未配置')+'。以下凭据仅在本次本机服务运行期间有效，重启后使用环境变量。</p>'+
+      '<label class="mm-field">APPID<input id="mm-appid" autocomplete="off"></label><label class="mm-field">密钥<input id="mm-secret" type="password" autocomplete="new-password"></label>'+chk('clearKeys','清除本次运行填写的凭据',false),'保存')){
+      el('secret').value='';el('appid').value='';return;
+    }
+    const appid=el('appid').value,key=el('secret').value,clear=el('clearKeys').checked;
+    el('secret').value='';el('appid').value='';
+    if(appid||key||clear)info.canTranslate=(await api('credentials',{appid,key,clear})).canTranslate;
     prefs.includeVersion=el('versionToggle').checked;savePrefs();
   }
   async function appearance(){
@@ -6545,8 +6875,11 @@ const modelUI=(()=>{
   async function edit(r){
     const fields={name:'模型名',author:'作者',base:'底模',type:'类型',version:'版本',tags:'标签',triggers:'触发词（每行一组）',description:'简介'};
     if(!await dialog('编辑模型信息',Object.entries(fields).map(([k,t])=>field('edit-'+k,t,r[k]||(k==='description'?r.desc:''),['triggers','description'].includes(k))).join('')+
-      chk('syncDesc','同时替换挂载卡片的简介',false),'保存'))return;
-    await api('edit',{id:r.id,fields:Object.fromEntries(Object.keys(fields).map(k=>[k,el('edit-'+k).value])),syncDesc:el('syncDesc').checked});
+      chk('syncDesc','同时替换挂载卡片的简介',false)+chk('resetEdits','放弃手动字段，重新使用来源信息',false),'保存'))return;
+    const values=Object.fromEntries(Object.keys(fields).map(k=>[k,el('edit-'+k).value]).filter(([k,v])=>v!==(r[k]||(k==='description'?r.desc:''))));
+    const reset=el('resetEdits').checked,syncDesc=!reset&&el('syncDesc').checked;
+    if(syncDesc)values.description=el('edit-description').value;
+    await api('edit',{id:r.id,fields:values,syncDesc,reset});
     await refresh(true);
   }
   async function gallery(r,index=0){
@@ -6563,7 +6896,10 @@ const modelUI=(()=>{
   async function execute(a,b){
     const r=detail,id=focus,ids=[...checked];
     if(menus[a])return menu(b,menus[a]);
-    if(a==='stop')return api('stop',{id:activeJob});
+    if((a==='mount'||Object.hasOwn(labels,a)&&a!=='undo'&&a!=='settings')&&hiddenChecks().length){
+      if(!await dialog('包含筛选外的模型','<p>已勾选 '+ids.length+' 项，其中 '+hiddenChecks().length+' 项不在当前筛选范围内。继续处理全部勾选项吗？</p>','继续'))return;
+    }
+    if(a==='stop'){if(activeTranslation){activeTranslation.abort();return;}return api('stop',{id:activeJob});}
     if(['list','masonry','grid','order','pin','prev','next'].includes(a)){
       if(a==='order')prefs.desc=!prefs.desc;
       else if(a==='pin')prefs.pin=!prefs.pin;
@@ -6588,8 +6924,13 @@ const modelUI=(()=>{
     if(a==='settings')return settings();
     if(a==='logs'||a==='folder')return api('open',{id,logs:a==='logs'});
     if(a==='scan'){
-      if(!await dialog('扫描已挂载的模型库','<p>仅新增文件、补齐封面，保留已有分类、说明、预设和未找到的条目。</p>','扫描'))return;
-      const j=await api('scan');await refresh(true);return toast(j.message);
+      if(!await dialog('扫描已挂载的模型库','<p>新增模型、补齐封面并跳过内容完全相同的副本。能确认文件身份的外部改名会同步更新挂载和预设路径，无法确认的缺失项将保留。</p>','扫描'))return;
+      const old=b.innerHTML;b.disabled=true;b.textContent='扫描中…';
+      try{
+        const j=await api('scan');await refresh(true,j.changes);
+        if(j.duplicates?.length)return dialog('扫描结果','<p>'+E(j.message)+'</p><h4>跳过的重复文件</h4>'+j.duplicates.map(x=>'<p>'+E(x)+'</p>').join(''),'');
+        return toast(j.message);
+      }finally{b.disabled=false;b.innerHTML=old;}
     }
     if(a==='removed'){
       if(!info.trash.length)return dialog('管理回收目录','<p>暂无回收的模型。其他移除记录可在「库管理」查看。</p>','');
@@ -6602,7 +6943,9 @@ const modelUI=(()=>{
       admOpen(true);return;
     }
     if(['all','none','invert'].includes(a)){
-      checked=new Set(visible.filter(x=>a==='all'||a==='invert'&&!checked.has(x.id)).map(x=>x.id));updateCount();return;
+      if(a==='none')checked.clear();
+      else for(const x of visible){if(a==='invert'&&checked.has(x.id))checked.delete(x.id);else checked.add(x.id);}
+      updateCount();return;
     }
     if(a==='clearChain'){
       if(CHAIN.length&&await dialog('清空挂载链','<p>将移除当前挂载的 '+CHAIN.length+' 个模型。点击保存后才会改动存档。</p>','清空挂载'))$('clear').click();
@@ -6634,7 +6977,11 @@ const modelUI=(()=>{
       const url='https://civitai.com/models/'+r.modelId+(r.versionId?'?modelVersionId='+r.versionId:'');
       if(!window.open(url,'_blank'))await copy(url);return;
     }
-    if(a==='edit')return edit(r);
+    if(a==='edit'){
+      const j=await api('detail',{id});
+      if(focus===id&&j.row)return edit(j.row);
+      return;
+    }
     if(a==='upload'){
       const i=findLora(r.loader);
       if(!i)throw Error('请刷新列表');
@@ -6674,11 +7021,12 @@ const modelUI=(()=>{
       }else if(narrow())el('side').classList.add('mm-expanded');
       anchor=id;inspect(id).catch(fail);return;
     }
-    if(b&&!running||b?.dataset.do==='stop')execute(b.dataset.do,b).catch(fail);
+    if(b&&!b.disabled)execute(b.dataset.do,b).catch(fail);
   });
   host.addEventListener('contextmenu',e=>{
     const card=e.target.closest('article');if(!card)return;
     e.preventDefault();inspect(card.dataset.id).catch(fail);
+    if(running)return toast('任务进行中，完成后可使用右键菜单');
     menu(card,[['favorite','收藏 / 取消置顶'],['folder','打开所在文件夹'],['site','打开 C 站'],['copy','复制文件名'],['copyName','复制 C 站名称'],['edit','编辑模型信息'],
       ...['rename','cname','localize','move','organize','identify','json'].map(k=>['one-'+k,labels[k]]),['ignore','切换更新提醒'],['one-trash','移到回收目录']],e);
   });
@@ -6700,6 +7048,10 @@ const modelUI=(()=>{
     e.preventDefault();prefs.width=Math.max(120,Math.min(500,prefs.width-Math.sign(e.deltaY)*10));render();savePrefs();
   },{passive:false});
   new MutationObserver(()=>{if(MODE==='models'&&$('libAdmin').hidden)refresh(true).catch(fail);}).observe($('libAdmin'),{attributes:true,attributeFilter:['hidden']});
+  let jumpId='';
+  function jump(id){
+    jumpId=id;switchSide(false);showPage('models');
+  }
   async function open(){
     attach();
     try{
@@ -6707,13 +7059,299 @@ const modelUI=(()=>{
       if(MODE!=='models')return;
       if(window.__SERAPH_REMOTE_RESTRICTED__)return showPage('lora',true,true);
       renderCats();renderChain();
-      await refresh();
+      await refresh(reverseUI.takeChanges());
+      if(jumpId&&MODE==='models'){
+        const id=jumpId;jumpId='';
+        if(!find(id))throw Error('该模型已从库中移除');
+        const pos=visible.findIndex(x=>x.id===id);
+        if(pos>=0&&Number(prefs.limit)){page=Math.floor(pos/Number(prefs.limit))+1;render();}
+        await inspect(id);
+        el('results').querySelector('.mm-focus')?.scrollIntoView({block:'nearest'});
+      }
     }catch(e){el('results').textContent=e.message;fail(e);}
   }
-  return {open,restoreLegacy,syncChain,paintMounted,syncFilters,search:()=>render(true),changed:()=>MODE==='models'?refresh().catch(fail):null};
+  return {open,jump,manualRefresh,hasChecks:()=>checked.size>0,restoreLegacy,familyRows,syncChain,paintMounted,syncFilters,search:()=>render(true),changed:()=>MODE==='models'?refresh().catch(fail):null};
 })();
 
-const PAGES = ['lora', 'cat', 'models', 'preset', 'char', 'prompt', 'tag', 'cost', 'pose', 'scene', 'comp', 'gen', 'manga', 'craft', 'lib', 'roul'];
+const reverseUI=(()=>{
+  const page=$('reversePage'),el=k=>$('rx-'+k),E=esc;
+  const button=(k,t,cls='')=>`<button type="button" data-rx="${k}" class="${cls}">${t}</button>`;
+  const phases={all:'全部',pending:'待反查',running:'进行中',matched:'已匹配',unmatched:'未匹配'};
+  const query=async(cmd,data={})=>{
+    const res=await fetch('/api/models/manage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'reverse',cmd,...data})});
+    const j=await res.json();
+    if(!j.ok)throw Error(j.error||'反查服务暂不可用');
+    return j;
+  };
+  const fail=e=>toast(e.message||String(e),true);
+  let rows=[],filtered=[],task,phase='all',active='',timer,generation=0,detailSeq=0;
+  let changed=false,pending=false,lastDetail='',lastList='',step=0,selected=new Set();
+  page.innerHTML=`<div class="rx-top">
+    <div class="rx-title"><h2>反向解析</h2>${button('guide','逐步教程','rx-soft')}<span>用本地模型的 SHA256 查询 Civitai 信息</span></div>
+    <div class="rx-tools">
+      <div><b>文件队列</b>${button('choose','＋ 选择模型')+button('remove','移除')+button('clear','清空全部')}</div>
+      <div><b>任务控制</b>${button('start','开始反查','rx-primary')+button('selected','反查选中')+button('pause','暂停')+button('stop','停止')}</div>
+    </div>
+    <div class="rx-stats" role="group" aria-label="反查状态">${Object.entries(phases).map(([k,t])=>`<button type="button" data-phase="${k}"><i></i>${t}<strong>0</strong></button>`).join('')}</div>
+    <div id="rx-progress" hidden><span role="status"></span><progress max="100" value="0"></progress></div>
+  </div>
+  <div class="rx-body">
+    <section class="rx-queue" aria-label="反查列表">
+      <div class="rx-head"><h3>反查列表 <small id="rx-counter"></small></h3><label><input type="checkbox" id="rx-all"> 全选</label></div>
+      <input type="search" id="rx-filter" placeholder="搜索文件名、模型或状态…" aria-label="搜索反查列表">
+      <div class="rx-filters"><label title="仅显示请求失败或文件异常，开始反查时仅重试这些任务"><input type="checkbox" id="rx-failed"> 仅显示 / 反查失败</label>${button('reset','清除筛选','rx-link')}<span id="rx-count"></span></div>
+      <div id="rx-list"></div>
+    </section>
+    <section id="rx-detail" aria-label="反查结果"></section>
+  </div>
+  <dialog id="rx-dialog"></dialog>`;
+  const action=k=>page.querySelector('[data-rx="'+k+'"]');
+  const current=()=>rows.find(x=>x.id===active);
+  const filteredIds=()=>filtered.filter(x=>selected.has(x.id)).map(x=>x.id);
+  const disabled=(k,off)=>action(k).disabled=!!off;
+  function controls(){
+    const busy=!!task?.busy,stopping=task?.stopping,n=filteredIds().length;
+    el('count').textContent='已选 '+n+' 项';
+    el('all').checked=!!n&&n===filtered.length;
+    el('all').indeterminate=n>0&&n<filtered.length;
+    el('all').disabled=!filtered.length;
+    disabled('choose',pending||busy);
+    disabled('remove',pending||busy||!n);
+    disabled('clear',pending||busy||!rows.length);
+    disabled('selected',pending||busy||!n);
+    disabled('start',pending||busy||!(el('failed').checked?filtered.some(x=>x.failed):rows.some(x=>x.state!=='matched')));
+    disabled('pause',pending||!busy||stopping);disabled('stop',pending||!busy||stopping);
+    action('pause').textContent=task?.paused?'继续':'暂停';
+    action('start').textContent=el('failed').checked?'重试失败':'开始反查';
+    action('start').title=el('failed').checked?'重试当前筛选中的所有失败项':'反查全部待反查和未匹配项，忽略列表筛选';
+    action('selected').title='重新反查当前筛选范围内的勾选项';
+    const bar=el('progress');bar.hidden=!task;
+    if(task){
+      const item=rows.find(x=>x.id===task.current);
+      const status=task.error||(!busy?task.stopped?'已停止':'反查完成':stopping?'正在停止':task.paused?'已暂停':task.stage);
+      const bytes=task.bytes&&item?' · '+(task.bytes/1048576).toFixed(1)+' MB':'';
+      bar.querySelector('span').textContent=status+' · '+task.done+' / '+task.total+(item?' · '+item.file+bytes:'');
+      bar.querySelector('progress').value=100*task.done/Math.max(1,task.total);
+    }
+  }
+  function render(){
+    const q=el('filter').value.trim().toLowerCase();
+    filtered=rows.filter(x=>(phase==='all'||x.state===phase)&&(!el('failed').checked||x.failed)&&
+      [x.file,x.loader,x.name,x.version,phases[x.state],x.note,x.sha,x.failed?'失败':''].join(' ').toLowerCase().includes(q));
+    for(const b of page.querySelectorAll('[data-phase]')){
+      const p=b.dataset.phase;b.setAttribute('aria-pressed',String(phase===p));
+      b.querySelector('strong').textContent=p==='all'?rows.length:rows.filter(x=>x.state===p).length;
+    }
+    el('counter').textContent=filtered.length+' / '+rows.length;
+    if(!filtered.some(x=>x.id===active))active=filtered[0]?.id||'';
+    const html=filtered.map(x=>`<div class="rx-row ${active===x.id?'rx-active':''}" data-row="${E(x.id)}">
+      <input type="checkbox" aria-label="勾选 ${E(x.file)}" ${selected.has(x.id)?'checked':''}>
+      <button type="button" data-item="${E(x.id)}" title="${E(x.loader)}"><span><b>${E(x.file)}</b><small>${E(x.name||(x.file!==x.loader?x.loader:x.size?(x.size/1048576).toFixed(1)+' MB':'本地模型'))}</small></span>
+      <em data-status="${x.state}">${x.failed?'失败':phases[x.state]}</em></button></div>`).join('')||
+      `<div class="rx-none">${rows.length?'没有符合筛选条件的项目':'暂无待反查任务'}</div>`;
+    const list=el('list');
+    if(html!==lastList){
+      const top=list.scrollTop;lastList=html;list.innerHTML=html;list.scrollTop=top;
+    }
+    controls();showResult();
+  }
+  const logo=`<svg aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="26" cy="26" r="18"/><path d="m39 39 16 16M19 21h14m-14 8h9"/></svg>`;
+  function showResult(force=false){
+    const x=current(),box=el('detail');
+    const key=[active,x?.state,x?.time,x?.sha,x?.note,x?.loader,task?.busy,task?.paused,x?.state==='running'&&task?.stage,rows.length>0].join('|');
+    if(!force&&key===lastDetail)return;
+    lastDetail=key;const seq=++detailSeq;
+    box.scrollTop=0;
+    if(!x){
+      box.innerHTML=`<div class="rx-empty">${logo}<h2>${rows.length?'没有匹配的列表项':'从本地模型开始反查'}</h2>
+        <p>${rows.length?'切换状态或清除筛选后查看反查结果。':'在模型管理中勾选本地模型，通过「信息处理 → 识别模型信息」加入列表。'}</p>
+        ${rows.length?button('reset','清除筛选'):button('choose','前往模型管理','rx-primary')}</div>`;return;
+    }
+    const line=(k,v)=>v?`<dt>${k}</dt><dd>${E(v)}</dd>`:'';
+    const status=x.failed?'反查失败':x.state==='running'?(task?.paused?'已暂停':task?.stage||'进行中'):phases[x.state];
+    const header=`<div class="rx-head"><h3>反查结果</h3><em data-status="${x.state}">${E(status)}</em></div><h2>${E(x.name||x.file)}</h2>`;
+    const note=x.note||(x.state==='pending'?'已加入队列，点击「开始反查」或单独反查此项。':'正在通过文件哈希识别模型…');
+    box.innerHTML=header+`<p>${E(note)}</p><dl>${line('本地文件',x.loader)+line('大小',x.size?(x.size/1048576).toFixed(1)+' MB':'')+line('SHA256',x.sha)+line('完成时间',x.time?new Date(x.time).toLocaleString():'')}</dl>
+      <div class="rx-actions">${button('model','查看本地模型')+button('single',x.state==='pending'?'反查此项':'重新反查','rx-primary')+(x.sha?button('hash','复制 SHA256'):'')}</div>
+      <div id="rx-match"></div>`;
+    action('single').disabled=!!task?.busy||pending;
+    if(x.state!=='matched')return;
+    query('result',{id:x.id}).then(({item})=>{
+      if(seq!==detailSeq||active!==item.id)return;
+      const r=item.result;if(!r)return;
+      const url='https://civitai.com/models/'+r.modelId+'?modelVersionId='+r.versionId;
+      el('match').innerHTML=`<div class="rx-head"><h3>Civitai 模型信息</h3>${button('site','打开 C 站 ↗','rx-soft')}</div>
+        <dl>${line('模型 ID',r.modelId)+line('版本 ID',r.versionId)+line('版本',r.version)+line('作者',r.author)+line('底模',r.base)+line('类型',r.type)+line('标签',r.tags)+line('触发词',r.triggers)}</dl>
+        <div class="rx-actions">${button('url','复制链接')+(r.triggers?button('triggers','复制触发词'):'')}</div><h3>简介</h3><p>${E(r.description||'暂无简介')}</p>`;
+      action('url').onclick=()=>copy(url);
+      action('site').onclick=()=>{if(!window.open(url,'_blank'))copy(url);};
+      if(r.triggers)action('triggers').onclick=()=>copy(r.triggers);
+    }).catch(e=>{if(seq===detailSeq){lastDetail='';el('match').textContent=e.message;}});
+  }
+  async function copy(text){
+    try{await navigator.clipboard.writeText(text);toast('已复制');}
+    catch{
+      const t=document.createElement('textarea');page.appendChild(t);t.value=text;t.select();
+      let ok=false;try{ok=document.execCommand('copy');}catch{}t.remove();
+      if(ok)toast('已复制');
+      else await dialog('复制内容','<textarea readonly>'+E(text)+'</textarea>');
+    }
+  }
+  function dialog(title,html,yes='',back=false){
+    const d=el('dialog');
+    d.innerHTML=`<form method="dialog"><div class="rx-head"><h3>${E(title)}</h3><button value="cancel" aria-label="关闭">×</button></div><div>${html}</div>
+      <footer><button value="cancel">${back?'退出教程':yes?'取消':'关闭'}</button>${back?'<button value="back" '+(step?'':'disabled')+'>上一步</button>':''}
+      ${back&&!step?'<button value="follow">跟随操作</button>':''}${yes?'<button value="ok" class="rx-primary">'+E(yes)+'</button>':''}</footer></form>`;
+    d.returnValue='';d.showModal();
+    return new Promise(resolve=>d.onclose=()=>resolve(d.returnValue));
+  }
+  async function guide(){
+    const steps=[
+      ['打开模型管理','在 LoRA 下打开「模型管理」。没有找到文件时，先在「库管理」挂载目录，再点击「扫描模型」。'],
+      ['勾选模型','点击卡片左上角的复选框，或用「全选」勾选当前筛选结果。挂载链中的模型不会自动加入反查。'],
+      ['打开信息处理','点击模型管理工具栏的「信息处理」。也可以右键单个模型，或者在模型详情中操作。'],
+      ['识别模型信息','点击「识别模型信息」后，已选模型会加入反查列表，页面自动切换到这里。相同模型不会重复加入。'],
+      ['开始反查','点击「开始反查」处理待查和未匹配项，或用「反查选中」只处理勾选项。插件仅向 Civitai 发送 SHA256 和模型 ID，匹配后补齐缺少的信息。暂停可继续，停止保留已完成的结果。']
+    ];
+    step=0;
+    while(step>=0&&step<steps.length){
+      const [title,text]=steps[step];
+      const result=await dialog('反向解析 · '+(step+1)+' / 5','<h2>'+title+'</h2><p>'+text+'</p>',step===4?'完成':'下一步',true);
+      if(result==='follow')return follow(steps);
+      if(result==='back')step--;else if(result==='ok')step++;else break;
+    }
+  }
+  let tour=null;
+  function follow(steps){
+    tour?.end();
+    const box=document.createElement('aside');
+    box.id='rx-tour';document.body.appendChild(box);
+    const targets=['#segModels','#mm-bar [data-do=all]','#mm-bar [data-do=infoMenu]','#mm-menu [data-do=identify]','#reversePage [data-rx=start]'];
+    let n=0,spot;
+    function end(){spot?.classList.remove('rx-spotlight');box.remove();document.removeEventListener('click',observe);tour=null;}
+    function show(k){
+      n=k;spot?.classList.remove('rx-spotlight');
+      if(k>4)return end();
+      const [title,text]=steps[n];
+      box.innerHTML=`<b>${n+1} / 5　${title}</b><p>${text}</p><footer><button>退出教程</button><button ${n===0?'disabled':''}>上一步</button><button>${n===4?'完成':'下一步'}</button></footer>`;
+      spot=document.querySelector(targets[n]);spot?.classList.add('rx-spotlight');
+      if(n!==3)spot?.scrollIntoView({block:'nearest'});
+    }
+    function observe(e){
+      if(box.contains(e.target))return;
+      if(e.target.closest('#segModels'))show(1);
+      else if(e.target.closest('#segReverse'))show(rows.length?4:0);
+      else if(MODE!=='models'&&MODE!=='reverse')end();
+      else if(n===1&&modelUI.hasChecks())show(2);
+      else if(n===2&&e.target.closest(targets[2]))show(3);
+      else if(n===4&&e.target.closest(targets[4]))end();
+    }
+    box.onclick=e=>{
+      const i=[...box.querySelectorAll('button')].indexOf(e.target);
+      if(i===0||i===2&&n===4)return end();
+      if(i===1){
+        if(n===4)showPage('models');
+        if(n===4)document.querySelector(targets[2]).click();
+        show(Math.max(0,n-1));return;
+      }
+      if(i!==2)return;
+      if(n===0){showPage('models');return show(1);}
+      if(n===1&&!modelUI.hasChecks())return toast('请勾选至少一个模型');
+      if(n===2){document.querySelector(targets[2]).click();return;}
+      if(n===3){document.querySelector(targets[2]).click();return toast('点击「识别模型信息」加入队列');}
+      show(n+1);
+    };
+    tour={end,ready:()=>show(4)};document.addEventListener('click',observe);show(0);
+  }
+  function receive(j){
+    rows=j.rows||[];task=j.task||null;
+    if(task?.done)changed=true;
+    const keys=new Set(rows.map(x=>x.id));
+    selected=new Set([...selected].filter(id=>keys.has(id)));
+    render();
+    if(task?.busy&&MODE==='reverse')timer=setTimeout(()=>request('get').catch(fail),600);
+  }
+  async function request(cmd,data={}){
+    clearTimeout(timer);
+    const seq=++generation;
+    if(cmd!=='get'){pending=true;controls();}
+    try{
+      const result=await query(cmd,data);
+      if(seq!==generation)return;
+      pending=false;receive(result);return result;
+    }catch(e){
+      if(seq!==generation)return;
+      pending=false;controls();
+      if(MODE==='reverse'&&task?.busy)timer=setTimeout(()=>request('get').catch(fail),2500);
+      throw e;
+    }
+  }
+  function search(value){
+    el('filter').value=$('q').value=value;el('list').scrollTop=0;render();
+  }
+  function reset(){phase='all';el('failed').checked=false;search('');}
+  async function enqueue(ids){
+    const j=await request('add',{ids});
+    if(!j)return;
+    selected.clear();active=ids[0];reset();showPage('reverse');tour?.ready();
+    toast(j.added?'已加入 '+j.added+' 个模型，点击开始反查':'所选模型已在队列中');
+  }
+  async function start(ids){
+    if(!ids&&el('failed').checked)ids=filtered.filter(x=>x.failed).map(x=>x.id);
+    const n=ids?ids.length:rows.filter(x=>x.state!=='matched').length;
+    if(!n)return toast('当前范围没有待反查的模型',true);
+    const ok=await dialog('开始反查 · '+n+' 项','<p>在本机计算 SHA256，向 Civitai 查询文件哈希和模型 ID。模型文件不会上传。</p><p>匹配后补齐缺少的信息，保留手动编辑的字段。移除队列记录不会删除模型。</p>','开始反查');
+    if(ok!=='ok')return;
+    reset();active=ids?.[0]||rows.find(x=>x.state!=='matched')?.id;
+    await request('start',{ids,selected:!!ids});
+  }
+  async function handle(cmd){
+    if(cmd==='guide')return guide();
+    if(cmd==='choose')return showPage('models');
+    if(cmd==='reset')return reset();
+    if(cmd==='model')return modelUI.jump(active);
+    if(cmd==='hash')return copy(current().sha);
+    if(cmd==='start')return start();
+    if(cmd==='selected')return start(filteredIds());
+    if(cmd==='single')return start([active]);
+    if(cmd==='pause'||cmd==='stop')return request(cmd==='pause'&&task.paused?'resume':cmd,{token:task.token});
+    if(cmd==='remove'||cmd==='clear'){
+      const ids=filteredIds(),n=cmd==='clear'?rows.length:ids.length;
+      if(await dialog(cmd==='clear'?'清空全部记录':'移除所选记录','<p>从反查队列移除 '+n+' 项。模型文件、识别信息、挂载和预设都会保留。</p>','确认移除')==='ok')await request(cmd,{ids});
+    }
+  }
+  page.addEventListener('click',e=>{
+    const b=e.target.closest('button');
+    if(!b||b.disabled||b.closest('dialog'))return;
+    if(b.dataset.phase){phase=b.dataset.phase;el('list').scrollTop=0;return render();}
+    if(b.dataset.item){active=b.dataset.item;render();if(matchMedia('(max-width:760px)').matches)el('detail').scrollIntoView({block:'start'});return;}
+    if(b.dataset.rx)handle(b.dataset.rx).catch(fail);
+  });
+  el('filter').oninput=e=>search(e.target.value);
+  el('failed').onchange=()=>{phase='all';render();};
+  el('all').onchange=e=>{for(const x of filtered)e.target.checked?selected.add(x.id):selected.delete(x.id);render();};
+  el('list').onchange=e=>{
+    const id=e.target.closest('[data-row]')?.dataset.row;
+    if(id){e.target.checked?selected.add(id):selected.delete(id);render();}
+  };
+  function open(){
+    $('q').value=el('filter').value;
+    lastDetail='';render();return request('get').catch(fail);
+  }
+  async function manualRefresh(){
+    if(pending)throw Error('反查操作尚未完成，请稍后重试');
+    const top=el('detail').scrollTop,id=active;
+    lastDetail='';
+    if(!await request('get'))return;
+    if(id===active)el('detail').scrollTop=top;
+    const count=p=>rows.filter(x=>x.state===p).length;
+    return rows.length?'已刷新反查队列 · 共 '+rows.length+' 项 · 待反查 '+count('pending')+' · 已匹配 '+count('matched')+' · 未匹配 '+count('unmatched'):'已刷新 · 反查队列为空';
+  }
+  function leave(){clearTimeout(timer);generation++;detailSeq++;pending=false;if(el('dialog').open)el('dialog').close();}
+  return {open,manualRefresh,leave,search,enqueue,takeChanges(){const sync=changed||!!task?.busy;changed=false;return sync;}};
+})();
+
+const PAGES = ['lora', 'cat', 'models', 'reverse', 'preset', 'char', 'prompt', 'tag', 'cost', 'pose', 'scene', 'comp', 'gen', 'manga', 'craft', 'lib', 'roul', 'whisper'];
 let PAGE_USER_PICKED = false;
 // 第五轮收尾：手机端草稿统一走这两个 helper；写失败必须返回 false + 提示，不能骗「保存成功」。
 function seraphSaveDraft(key, value) {
@@ -6733,6 +7371,9 @@ function saveActivePageState(which) {
 }
 
 function showPage(which, noHash, fromRestore){
+  if (which==='whisper' && wBlocked()) which='lora';
+  if(which==='reverse'&&window.__SERAPH_REMOTE_RESTRICTED__)which='lora';
+  if(MODE==='reverse'&&which!=='reverse')reverseUI.leave();
   if(which==='lora'||which==='models')which=window.__SERAPH_REMOTE_RESTRICTED__?'lora':'models';
   if (window.__SERAPH_STANDALONE__ && ['manga','craft','roul','scene','comp','char'].includes(which)) {
     try { toast('独立远程模式暂不支持该功能，请在电脑端 AstrBot 面板使用', true); } catch (e) {}
@@ -6740,8 +7381,10 @@ function showPage(which, noHash, fromRestore){
   }
   if (!fromRestore) PAGE_USER_PICKED = true;
   const prevMode = MODE;
+  $('refresh').title=refreshHint(which);
   if (prevMode === 'lib' && which !== 'lib' && typeof libOnHide === 'function') libOnHide();
   MODE = which;
+  if (prevMode==='whisper' || which==='whisper') wSync();
   if (!fromRestore) saveActivePageState(which);
   // 记进地址栏，刷新能停在原处
   if (!noHash && PAGES.includes(which)) {
@@ -6751,17 +7394,20 @@ function showPage(which, noHash, fromRestore){
       catch { location.hash = want; }
     }
   }
-  const TOP = { lora:'tabLora', cat:'tabLora', models:'tabLora', preset:'tabLora', char:'tabData', prompt:'tabData', tag:'tabData', cost:'tabData', pose:'tabData', scene:'tabData', comp:'tabData', gen:'tabData', manga:'tabManga', craft:'tabCraft', lib:'tabLib', roul:'tabRoul' };
-  ['tabLora','tabData','tabManga','tabCraft','tabLib','tabRoul'].forEach(id => { const el = $(id); if (el) el.classList.toggle('on', TOP[which] === id); });
+  const TOP = { lora:'tabLora', cat:'tabLora', models:'tabLora', reverse:'tabLora', preset:'tabLora', char:'tabData', prompt:'tabData', tag:'tabData', cost:'tabData', pose:'tabData', scene:'tabData', comp:'tabData', gen:'tabData', manga:'tabManga', craft:'tabCraft', lib:'tabLib', roul:'tabRoul', whisper:'tabWhisper' };
+  ['tabLora','tabData','tabManga','tabCraft','tabLib','tabRoul','tabWhisper'].forEach(id => { const el = $(id); if (el) el.classList.toggle('on', TOP[which] === id); });
+  if(which==='whisper') $('tabWhisper').scrollIntoView({block:'nearest',inline:'nearest'});
   // 第二行子导航：LoRA 出「挂载选图/分类整理/画风预设」，资料库出六个统一子库
   const isData = which === 'char' || which === 'prompt' || which === 'tag' || which === 'cost' || which === 'pose' || which === 'scene' || which === 'comp' || which === 'gen';
-  const isLora = which === 'models' || which === 'lora' || which === 'cat' || which === 'preset';
+  const isLora = which === 'models' || which === 'reverse' || which === 'lora' || which === 'cat' || which === 'preset';
   const sbEl = $('subbar'), sgL = $('segLora'), sgD = $('segData');
   if (sbEl) sbEl.hidden = !(isLora || isData);
   if (sgL) sgL.hidden = !isLora;
   if (sgD) sgD.hidden = !isData;
   $('segModels').classList.toggle('on',which==='models'||which==='lora');
   $('segModels').textContent=window.__SERAPH_REMOTE_RESTRICTED__?'挂载选图':'模型管理';
+  $('segReverse').hidden=!!window.__SERAPH_REMOTE_RESTRICTED__;
+  $('segReverse').classList.toggle('on',which==='reverse');
   if ($('segCats')) $('segCats').classList.toggle('on', which === 'cat');
   if ($('segPresets')) $('segPresets').classList.toggle('on', which === 'preset');
   if ($('libAdminBtn')) $('libAdminBtn').style.display = isLora ? '' : 'none';
@@ -6771,7 +7417,7 @@ function showPage(which, noHash, fromRestore){
     ['tabChar','tabCost','tabPose','tabScene','tabComp','tabTag'].forEach(id => { const el = $(id); if (el) el.classList.toggle('on', id === key); });
   }
   const wasLibInited = typeof LIB !== 'undefined' && LIB && LIB.inited;
-  [['lpage','lora'],['kpage','cat'],['modelPage','models'],['pspage','preset'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['chpage','char'],['scpage','scene'],['cppage','comp'],['gpage','gen'],['mpage','manga'],['pcpage','craft'],['libpage','lib'],['rpage','roul']]
+  [['lpage','lora'],['kpage','cat'],['modelPage','models'],['reversePage','reverse'],['pspage','preset'],['ppage','prompt'],['tpage','tag'],['cpage','cost'],['opage','pose'],['chpage','char'],['scpage','scene'],['cppage','comp'],['gpage','gen'],['mpage','manga'],['pcpage','craft'],['libpage','lib'],['rpage','roul'],['wpage','whisper']]
     .forEach(([id, k]) => { const el = $(id); if (el) el.classList.toggle('hidden', which !== k); });
   if (which === 'lib') {
     if (!wasLibInited && typeof libEnsure === 'function') libEnsure();
@@ -6785,6 +7431,7 @@ function showPage(which, noHash, fromRestore){
   qEl.placeholder = {
     lora: '搜名字、分类、说明…（比如 丝袜 / 平涂 / 加速）',
     models: '搜文件名、作者、触发词、底模…',
+    reverse: '搜索反查列表中的文件名、模型或状态…',
     cat: '搜名字、目录…（在这堆 lora 里找人）',
     preset: '搜预设名、备注、或包含的 LoRA…（比如 画风4 / moss）',
     char: '搜角色…中/日/英/作品名（比如 芙莉莲 / miku / 原神）',
@@ -6801,6 +7448,7 @@ function showPage(which, noHash, fromRestore){
   $('clear').style.display = (which === 'lora' || which === 'cat') ? '' : 'none';
   if (which === 'lora') { modelUI.restoreLegacy(); q = ''; renderGrid(); }
   else if (which === 'models') modelUI.open();
+  else if (which === 'reverse') reverseUI.open();
   else if (which === 'cat') { KQ = ''; kRender(); }
   else if (which === 'preset') { PS_Q = ''; psRender(); }
   else if (which === 'char') { CHQ = ''; chGo(); }
@@ -6814,11 +7462,13 @@ function showPage(which, noHash, fromRestore){
   else if (which === 'manga') { mInit(); }
   else if (which === 'craft') { pcInit(); }
   else if (which === 'roul') { roulInit(); }
+  else if (which === 'whisper') { wInit(); }
 }
 
 $('tabLora').onclick = () => showPage('lora');
 $('tabData').onclick = () => showPage(window.__SERAPH_STANDALONE__ ? 'cost' : 'char');  // 第五轮：standalone 默认避开被禁的 char
 $('segModels').onclick = () => showPage('models');
+$('segReverse').onclick=()=>showPage('reverse');
 $('segCats').onclick = () => showPage('cat');
 if ($('segPresets')) $('segPresets').onclick = () => showPage('preset');
 $('libAdminBtn').onclick = () => { if (typeof libAdminOpen === 'function') libAdminOpen(); };
@@ -6836,6 +7486,7 @@ $('tabManga').onclick = () => showPage('manga');
 $('tabCraft').onclick = () => showPage('craft');
 $('tabLib').onclick = () => showPage('lib');
 if ($('tabRoul')) $('tabRoul').onclick = () => showPage('roul');
+if ($('tabWhisper')) $('tabWhisper').onclick = () => showPage('whisper');
 
 // 底模分段 / 仅看已选 / 画廊紧凑 / 库管理
 document.querySelectorAll('#bmSeg button').forEach(b => {
@@ -6959,7 +7610,7 @@ const diskUI = (()=>{
         state('重新核对文件…');
         const j=await task(request);
         $('diskResult').textContent='已移入 _trash '+j.moved+' 个副本，更新了 '+j.remapped+' 处挂载或预设引用。';
-        await load();
+        await load(j);
         await rmLoad();
       }
       state('正在读取模型目录…');
@@ -7051,7 +7702,7 @@ async function dedupRun(){
     });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || '去重失败');
-    await load();
+    await load(j);
     if ($('rmList') && !$('rmList').classList.contains('hidden')) await rmLoad();
     await dedupPreview(true);
     if (!j.removed) {
@@ -7190,8 +7841,8 @@ async function pcInit(){
 }
 const pcRoutes = {
   GET: new Set('state ai-providers ui-state artist-search char-search local-draw character cover-layout wf-meta cloud-status mat-list mat-chars mat-scenes-legacy mat-img'.split(' ')),
-  POST: new Set(('ui-state character character/delete cover-save cover-delete cover-lint cover-compile cover-preview ' +
-    'fetch-image probe genre-save genre-delete genre-analyze genre-diff-fix cover-analyze translate cover-texts-ai ' +
+  POST: new Set(('ui-state character character/delete character-image cover-save cover-delete cover-lint cover-compile cover-preview ' +
+    'fetch-image probe genre-save genre-delete genre-analyze genre-diff-fix cover-analyze translate cover-ai-edit cover-texts-ai ' +
     'refine-prompt brain-resolve wf-import cloud-switch comfy-free comfy-cancel').split(' '))
 };
 function pcRequestAllowed(method,path) {
@@ -7338,6 +7989,85 @@ async function mInit(){
   }
 }
 
+// Secret Chat runs in an opaque sandbox. Only the current frame gets a private reply port.
+let WREADY=false, WLOADING=false, wPort=null, wRefresh=null, wGeneration=0;
+const wBlocked=()=>!!(window.__SERAPH_STANDALONE__ || window.__SERAPH_FULL_STUDIO__ || window.__SERAPH_REMOTE_RESTRICTED__);
+function wSync(){
+  wPort?.postMessage({type:'state', active:MODE==='whisper' && !document.hidden && !wBlocked(),
+    night:document.body.classList.contains('amane-night')});
+}
+function wAccess(){
+  $('tabWhisper').style.display=wBlocked()?'none':'';
+  if(!wBlocked())return;
+  if(MODE==='whisper'||location.hash==='#whisper')showPage('lora',false,true);
+  wGeneration++;
+  wPort?.close(); wPort=null; WREADY=WLOADING=false;
+  $('wframe').removeAttribute('srcdoc');
+}
+window.addEventListener('seraph-session',wAccess);
+document.addEventListener('visibilitychange',wSync);
+wAccess();
+async function wInit(){
+  if(wBlocked()||WLOADING||WREADY)return;
+  const fr=$('wframe'),wait=$('wwait'),msg=$('wmsg'),retry=$('wretry');
+  const generation=++wGeneration;
+  retry.onclick=wInit;
+  WLOADING=true;
+  wait.classList.add('on');
+  msg.textContent='';
+  retry.style.display='none';
+  let timer,handshake;
+  try {
+    const load=async()=>{
+      const res=await fetch('/api/secret-chat/html');
+      const j=await res.json();
+      if(!res.ok||!j.html)throw Error(j.error||'无法读取悄悄话页面，请重载插件');
+      if(generation!==wGeneration||wBlocked())return;
+      await new Promise((resolve,reject)=>{
+        handshake=ev=>{
+          if(ev.source!==fr.contentWindow||ev.data?.whisper!==String(generation)||!ev.ports[0]||wBlocked())return;
+          window.removeEventListener('message',handshake);
+          const port=wPort=ev.ports[0];
+          port.onmessage=async({data:d})=>{
+            if(wPort!==port||wBlocked())return;
+            if(d.type==='ready')return d.error?reject(Error(d.error)):resolve();
+            if(d.type==='refreshed')return wRefresh?.(d.error);
+            if(d.type!=='request'||!/^\/api\/[a-z-]+(?:\/[a-z-]+)?(?:\?|$)/.test(d.url))return;
+            try {
+              const init=d.method==='POST'?{method:'POST',headers:{'Content-Type':'application/json'},body:d.body}:{};
+              const r=await fetch('/api/secret-chat/'+d.url.slice(5),init);
+              const result=await r.json();
+              if(!r.ok)throw Error(result.error||'代理请求失败');
+              port.postMessage({id:d.id,result});
+            }catch(e){port.postMessage({id:d.id,error:e.message||String(e)});}
+          };
+          wSync();
+        };
+        window.addEventListener('message',handshake);
+        fr.srcdoc=j.html.replace('<html ', '<html data-whisper="'+generation+'" ');
+      });
+    };
+    await Promise.race([load(),new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('悄悄话初始化超时，请检查服务并重试')),25000);
+    })]);
+    if(generation!==wGeneration)return;
+    wait.classList.remove('on');
+    WREADY=true;
+  } catch(e) {
+    if(generation!==wGeneration)return;
+    ++wGeneration;
+    WLOADING=false;
+    wPort?.close(); wPort=null;
+    fr.removeAttribute('srcdoc');
+    msg.textContent=e.message||String(e);
+    retry.style.display='';
+  } finally {
+    clearTimeout(timer);
+    if(handshake)window.removeEventListener('message',handshake);
+    if(generation===wGeneration)WLOADING=false;
+  }
+}
+
 // —— 出图：直接敲 ComfyUI，勾好的链一起带上 ——
 let GREADY = false, GINIT_PROMISE = null, GPID = '', GTP = null;
 function seraphApplyRemoteGenDraft(){
@@ -7441,6 +8171,9 @@ function gHint(){
   const base = parts.join('|');
   $('gstat').textContent = (wf ? '走工作流：' + wf : '内置模板（勾选链一起上）') + (base ? ' · ' + base.split('\\').pop() : '');
 }
+let gStepsEdited = false;
+$('gsteps').addEventListener('input', () => { gStepsEdited = true; });
+$('gWf').addEventListener('change', () => { gStepsEdited = false; });
 let G_SUBMIT_LOCK = false;
 async function gRun(){
   if (G_SUBMIT_LOCK) return;
@@ -7480,8 +8213,8 @@ async function gRun(){
     const r = await fetch('/api/gen', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        pos, neg: $('gneg').value, loras,
-        params: gparams
+        asyncQueue: true, pos, neg: $('gneg').value, loras,
+        params: gparams, stepsForce: !!gwf && gStepsEdited
       })
     });
     const t = await r.text();
@@ -7512,18 +8245,24 @@ async function gPoll(){
   try {
     const r=await fetch('/api/gen?pid='+encodeURIComponent(pid));
     let jj=null; try { jj=await r.json(); } catch (e) {}
-    if (r.status===404 && jj && jj.code==='GEN_NOT_FOUND') {
+    if (jj && jj.code==='GEN_NOT_FOUND') {
       clearInterval(GTP); GTP=null; GPID=''; $('gRun').disabled=false; gFailures=0;
       $('gstat').textContent='插件 Node 服务已重启：这个任务记录已失效（ComfyUI 单独重启不会丢记录）。请重新提交。';
       return;
     }
     if (!r.ok) throw Error('HTTP '+r.status);
     j=jj;
-    if (!j?.ok || !j.state) throw Error((j&&j.error)||'查询失败');
+    if (!j?.ok || !['done','error','pending','running','unknown'].includes(j.state)) throw Error(j?.error || '查询失败');
     gFailures=0;
   } catch (e) {
-    gFailures++;
-    $('gstat').textContent='查询任务状态失败（第 '+gFailures+' 次，自动重试）';
+    if (pid !== GPID) return;
+    if (++gFailures >= 10) {
+      clearInterval(GTP); GTP=null; GPID=''; $('gRun').disabled=false;
+      $('gstat').textContent='连续 10 次查询失败，已停止自动刷新。任务 '+pid+' 可能仍在运行。';
+    } else {
+      $('gstat').textContent='查询任务状态失败（第 '+gFailures+' 次，自动重试）';
+    }
+    return;
   } finally {gBusy=false;}
   if (pid!==GPID) return;
   if (!j) return;
@@ -9686,7 +10425,7 @@ window.addEventListener('hashchange', _hashGo);
 </div>
 
 <script>
-/* ===== 图库（绘图终端） ===== */
+/* ===== 图库（绘图终端 · 记忆/绘图） ===== */
 const LIB = { items: [], dirs: [], dir: '', fav: false, q: '', sort: 'new', model: '', sampler: '', root: '', cur: null, inited: false, busy: false, sel: new Set(), selOn: false, lastIdx: -1, nsfwMode: 'blur', nsfwThreshold: 0.6, nsfwSt: null, nsfwPoll: null, scrolls: {}, _stateLoaded: false, _pendingRestore: null, _restoring: false, _saveT: null, _clearRestoreT: null, _switchReset: false, _inLoad: false };
 const LIB_VS_KEY = 'loraMenu:libViewState';
 function libViewKey() {
@@ -10492,7 +11231,7 @@ function libStepDetail(delta) {
 }
 
 async function libLoad(opts) {
-  if (LIB.busy) return; LIB.busy = true;
+  if (LIB.busy) { if(opts?.manual)throw Error('图库正在读取，请稍后再试'); return; } LIB.busy = true;
   const boot = !!(opts && opts.boot);
   const keepSaved = !!(opts && opts.keepSavedScroll);
   const keepCur = (!LIB._switchReset && !boot && !keepSaved) ? libMeasureScroll() : null;
@@ -10524,6 +11263,7 @@ async function libLoad(opts) {
     libScheduleRestore(restoreSt);
     if (!boot) libFlushViewState(false);
   } catch (e) {
+    if(opts?.manual){$('libStat').textContent='刷新失败';throw e;}
     $('libStat').textContent = '读取失败：' + e.message;
     $('libGrid').innerHTML = '<div class="libempty">读不到图库：' + libEsc(e.message) + '</div>';
   } finally { LIB.busy = false; }
@@ -11109,6 +11849,7 @@ function libPushToGen() {
     '光影跟构图我都陪你一起看哦。'
   ];
   function syncFrames(isNight){
+    wSync();
     try { localStorage.setItem('moss.theme', isNight ? 'dark' : 'light'); } catch {}
     ['pcframe', 'mframe', 'rframe'].forEach(fid => {
       const fr = document.getElementById(fid);
@@ -11153,6 +11894,23 @@ function libPushToGen() {
   #genLightbox.on{display:flex}
   #genLightbox img{max-width:92vw;max-height:78vh;object-fit:contain;border-radius:6px}
   #genLightbox .glbar{display:flex;gap:8px;padding:10px;flex-wrap:wrap;justify-content:center;align-items:center;color:#cbd5e1;font-size:12px}
+  header .row > .tabs{min-width:0;flex:0 1 auto;overflow-x:auto;scrollbar-width:thin}
+  header .row > .tabs button,header .row > h1,header #amNightBtn{flex:none;white-space:nowrap}
+  header .row > #q{min-width:155px}
+  @media(max-width:1370px){
+    body.amane header .row > .tabs button{padding-inline:9px!important}
+    header .row{gap:8px}
+  }
+  @media(max-width:1150px){
+    header .row{flex-wrap:wrap}
+    header .row > .tabs{order:5;flex:0 0 100%;max-width:100%;scrollbar-width:none}
+  }
+  @media(max-width:768px){
+    body:has(#wpage:not(.hidden)){display:flex;height:100dvh!important;min-height:0;overflow:hidden!important;padding:0}
+    body:has(#wpage:not(.hidden)) #mobileActionBar{display:none}
+    body #wpage:not(.hidden){flex:1 1 0;min-height:0}
+    header .row > #q{flex:1 1 145px;min-width:120px}
+  }
   @media (max-width: 768px) {
     html,body{height:auto!important;min-height:100%;max-width:100vw;overflow-x:hidden;overflow-y:auto!important;-webkit-overflow-scrolling:touch}
     body{padding-bottom:76px;display:block}
@@ -11168,7 +11926,7 @@ function libPushToGen() {
     #seraphLogoutBtn{position:static!important;margin:12px auto 0;right:auto!important;bottom:auto!important}
     #q{flex:1 1 100%;min-width:0;font-size:16px;min-height:44px}
     .count{font-size:12px}
-    main,#lpage,#kpage,#pspage,#ppage,#tpage,#cpage,#opage,#chpage,#scpage,#cppage,#gpage,#libpage,#pcpage,#mpage,#rpage{grid-template-columns:1fr!important;height:auto!important;min-height:0}
+    main,#lpage,#kpage,#pspage,#ppage,#tpage,#cpage,#opage,#chpage,#scpage,#cppage,#gpage,#libpage,#pcpage,#mpage,#rpage,#wpage{grid-template-columns:1fr!important;height:auto!important;min-height:0}
     .left{padding:12px 12px 112px!important}
     .right{max-height:none!important;height:auto!important;border-left:0!important;border-top:1px solid var(--line)}
     .grid{grid-template-columns:1fr!important}

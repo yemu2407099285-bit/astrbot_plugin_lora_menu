@@ -29,20 +29,30 @@ MOSS 原生格式的完整字段白名单、`canvas` / `tags` / `palette` 用法
 
 ```jsonc
 {
-    "id": "proj-muct8m",
-    "slug": "proj-muct8m",        // 目录名，ASCII
+    "id": "proj-example",
+    "slug": "proj-example",       // 目录名，ASCII
     "name": "推しが、家にいる",     // 只作显示
     "size": "page",               // 画布档位：page | page-hd | square | wide
     "canvas": [896, 1152],        // 实际像素，16 的倍数；新页继承它
     "defaults": { "style": "mono", "vertical": true },
-    "characters": [               // 角色表：一个角色 = 基础外貌 + 任意多个变种
+    "useRefs": true,              // 人物参考开关：页面有可用参考图时走 SnapRef 工作流
+    "params": { "lora_data": "<lora:...:0.4>" },  // 可选：项目级工作流参数覆盖（由 project set --params 写入，例如 lora_data）
+    "characters": [               // 角色表：一个角色 = 基础外貌 + 任意多个变种 + 参考人设图
         {
             "id": "mio",
             "name": "CHARACTER ONE - MIO",
             "note": "母亲",        // 中文备注，只给人看
             "look": "40 years old, 1girl, long straight black brown hair, pale skin",
+            "ref": {               // 可选：基础参考人设图（半身 + 三视图，代码自动拼 completely nude）
+                "file": "<sha256>.png", "source": "generated",
+                "seed": 20261224, "workflow": "default.json", "createdAt": "…"
+            },
             "variants": [
-                { "id": "home", "name": "HOME", "note": "在家", "look": "a beige cardigan over a white blouse, a long skirt" }
+                {
+                    "id": "home", "name": "HOME", "note": "在家",
+                    "look": "a beige cardigan over a white blouse, a long skirt",
+                    "ref": { "file": "<sha>.png", "source": "generated" }  // 可选变种参考图
+                }
             ]
         }
     ],
@@ -53,15 +63,30 @@ MOSS 原生格式的完整字段白名单、`canvas` / `tags` / `palette` 用法
 
 ### characters[]（角色表）
 
-**一个角色只建一次**：`look` 写永远不变的东西，会变的（年龄阶段、服装、裸体、道具）写进 `variants`。
+**一个角色只建一次**：`look` 写永远不变的东西，会变的（服装、裸体、道具）写进 `variants`。
 
 | 字段 | 值 |
 | --- | --- |
 | `id` | ASCII，页面里用 `ref` 引用它。网页里新建时自动生成，不用手填 |
 | `name` | **必须写成 `CHARACTER ONE - MIO`**：`角色 N - 名字`，编译器靠这个格式把它拼进 summary 的角色表 |
-| `look` | 基础外貌（脸、五官、发型、肤色、体型基准）。**不要写汉字名**——汉字会被模型当成要渲染的字画到画面上 |
+| `look` | 基础外貌（脸、五官、发型、肤色、体型基准）；已知动漫/游戏角色 tag 也直接写在这里。**不要写汉字名**——汉字会被模型当成要渲染的字画到画面上 |
 | `note` | 中文备注，**只给人看**，不进提示词。写「主角 / 她妈妈 / 15 岁回忆里的样子」这种一眼能认的话 |
-| `variants` | 变种数组，可省略。`[{ id, name, look, note }]`：`look` 是**差分**，会拼在基础 `look` 后面；`name` 是进提示词的英文短标（`NUDE 15`），角色表里显示成 `CHARACTER TWO - HIKARI (NUDE 15)` |
+| `ref` | 可选。基础参考人设图元数据：`{ file, source: "generated"\|"uploaded", seed?, workflow?, createdAt?, note? }`。基础图由代码自动拼 `completely nude`。图片本体存在项目 `images/` |
+| `variants` | 变种数组，可省略。`[{ id, name, look, note, ref? }]`：`look` 是**差分**，会拼在基础 `look` 后面；`name` 是进提示词的英文短标（`NUDE 15`），角色表里显示成 `CHARACTER TWO - HIKARI (NUDE 15)`；`ref` 是该变种的参考人设图（生成时自动参考角色基础图） |
+
+**参考图提示词**直接由 `look` 原文拼成：基础图 = 基础 `look` + 代码自动拼的 `completely nude`；变种图 = 基础 `look` + 变种 `look`（不拼 `completely nude`）。
+
+- `look` **只写人物永久外貌**（脸、五官、发型、肤色、体型基准），不要写衣服、裸体、内衣——这些会跟着基础 `look` 进到每一张图里
+- 基础参考图由代码自动拼一个 `completely nude`，避免参考图里的衣服把后续换装锁死
+- 变种图只拼基础 `look` + 变种 `look`，所以变种 `look` 写衣服 / 裸体等差分
+
+**参考图在渲染时怎么选**（`project.useRefs` 不为 `false` 且页面有可用参考图时自动启用 SnapRef 工作流）：
+- 页面 `cast` 里配了角色 + 变种、变种有 `ref` → 用变种的图
+- 否则角色有基础 `ref` → 回退基础图
+- 都没有 → 该角色不注入参考图，只靠 `look` 文本
+- 同一角色同页出现多个变种 → 参考图取第一次出现的变种，并给一条 warning
+- 多个不同角色分别带参考图 → 自动 `multi_character=true`，每个角色占一张参考卡（最多 8 张）
+- 整页没有可用参考图 → 仍用普通工作流，不上传参考图
 
 ```jsonc
 {
@@ -77,8 +102,7 @@ MOSS 原生格式的完整字段白名单、`canvas` / `tags` / `palette` 用法
 ```
 
 - 变种 `id` 规则同角色 `id`；同一角色内不许重复；**没有 `look` 的变种会被丢掉**
-- 变种顺序 = 界面里的顺序，**第一个是默认值**（勾选角色、`page add-character` 不写 `--variant` 时用它）
-- 年龄也是可变的：13 / 15 / 18 岁写成三个变种，不要建三个角色
+- 变种顺序 = 界面里的顺序，**第一个是默认值**（勾选本页角色、`page cast add` 不写 `--variant` 时用它）
 
 改角色表用 CLI 或网页顶栏「角色表」，别手改 `project.json`：
 
@@ -86,6 +110,9 @@ MOSS 原生格式的完整字段白名单、`canvas` / `tags` / `palette` 用法
 node manga.mjs character add --id mio --name "CHARACTER ONE - MIO" --look "24, long silver-grey hair"
 node manga.mjs character set --id mio --look "…"
 node manga.mjs character variant set --id mio --variant topless --name TOPLESS --look "completely topless, a long skirt"
+node manga.mjs character ref generate --id mio
+node manga.mjs character ref generate --id mio --variant topless
+node manga.mjs character ref set --id mio --file ./mio.png
 node manga.mjs character list
 ```
 
@@ -93,7 +120,7 @@ node manga.mjs character list
 
 ## 2. page.json
 
-页面只有一个数组 `items`：所有元素放一起，用 `type` 区分。
+页面内容元素都在 `items` 里，用 `type` 区分；本页角色单独放在 `cast` 里（独立于角色框）。
 
 ```jsonc
 {
@@ -109,6 +136,10 @@ node manga.mjs character list
     "note": "",            // 整页备注，只给人看，不进 summary（和 item 的 note 一个意思）
     "summaryMeta": [],     // summary.meta，留空 = 用画风自带的
     "summaryCaption": "",  // ⚠️ 整段覆盖，填了格数/文字锁/角色表全部失效。留空
+    "fidelity": 0.9,       // 可选：本页 SnapRef 参考保真度（0–1），不填跟随项目 / 全局 / 工作流默认
+    "cast": [              // 本页角色（页面级独立配置，不受 character 框绑定）
+        { "ref": "mio", "variant": "home", "weight": 1.2 } // weight 可选：0–2，本页覆盖该参考图权重
+    ],
     "items": [],
 }
 ```
@@ -121,6 +152,8 @@ node manga.mjs character list
 | `vertical` | bool | 全局文字竖排，默认 `true` |
 | `scene` | longtext | 整页场景 + 版式。**这是剧情和构图唯一的入口**，格式见 TECHNIQUES |
 | `note` | longtext | 整页备注，**只给人看，不进提示词**（和 item 的 note 一样） |
+| `fidelity` | number? | 页面级 SnapRef 参考保真度（0–1），只在本页有参考图时生效。不填 = 跟随项目 / 全局 / 工作流默认。网页右栏「本页角色」底部滑块 |
+| `cast` | array | 本页角色：`[{ ref, variant?, weight? }]`。独立于角色框，决定 summary 的 `CHARACTERS IN THIS PAGE` 角色表和参考图注入；`weight`（0–2）覆盖该参考图标权重，不填跟随参考图自身 `weight` / 1。网页右栏「本页角色」里勾选角色、选变种、调权重 |
 | `summaryMeta` | tags | `summary.meta`，留空 = 用画风自带的 `meta` |
 | `summaryCaption` | longtext | **整段覆盖**。填了它，`scene`、格数、文字锁、角色表全都不进提示词。**保持空** |
 
@@ -162,9 +195,9 @@ node manga.mjs character list
 | 字段 | 值 |
 | --- | --- |
 | `bbox` | `[x1,y1,x2,y2]`，左上原点、绝对像素、整数 |
-| `shape` | `rect` 矩形 / `slant-top` 斜切上边 / `slant-side` 斜切侧边 / `bleed-top` `bleed-bottom` `bleed-left` `bleed-right` 出血 / `bleed-all` 满版 / `circle` 圆形 |
-| `frame` | `border` 描边（默认）/ `none` 无边 / `thick` 粗边。**出血形状自动丢掉边框**，写了也没用 |
-| `camera` | `eye` 平视 / `high` 俯视 / `low` 仰视 / `wide` 全景 / `medium` 中景 / `close` 特写 / `xclose` 大特写 / `ots` 过肩 / `dutch` 荷兰角 |
+| `shape` | `rect` 矩形 / `slant-top` 斜切上边 / `slant-side` 斜切侧边 / `bleed-top` `bleed-bottom` `bleed-left` `bleed-right` 出血 / `bleed-all` 满版 / `circle` 圆形。不写默认 `rect`；写 `""` 表示清空，不拼形状 |
+| `frame` | `border` 描边（默认）/ `none` 无边 / `thick` 粗边。**出血形状自动丢掉边框**，写了也没用；写 `""` 表示清空，不拼边框 |
+| `camera` | `eye` 平视 / `high` 俯视 / `low` 仰视 / `wide` 全景 / `medium` 中景（默认）/ `close` 特写 / `xclose` 大特写 / `ots` 过肩 / `dutch` 荷兰角。写 `""` 表示清空，不拼机位 |
 | `desc` | 必填。这一格**看得见什么**，开头自己写 `PANEL 编号` |
 
 编译产物 = 形状 + 边框 + 机位 + `desc` + 收尾约束，用逗号连起来。`shape`/`frame`/`camera`
@@ -194,27 +227,27 @@ PANEL TWO, the RIGHT panel of the middle row, to the RIGHT of PANEL THREE — cl
 | `ref` | 必填，项目 `characters[].id` |
 | `variant` | 选填，该项目角色的 `variants[].id`。选完角色再选变种，summary 里的外貌 = 基础 + 这个差分 |
 | `desc` | 必填，这一格的完整画面：`编号 + 名字 + 位置 + 姿势` |
-| `castAt` | `summary`（默认）/ `item` / `both`。`summary` = 外貌写进本页角色表，几格共用一份；`item` = 外貌直接拼进这一格的 caption，不占角色表；`both` = 两边都写一份 |
+| `castAt` | 角色提示词位置：`summary`（默认，页面级：外貌进整页 summary 角色表，多个按 `ref\|variant` 去重）/ `item`（当前：外貌拼进这一格的 caption）。**和 `page.cast`（本页角色）互相独立：本页角色也单独往 summary 加外貌，两者只做去重** |
 
 编译产物**就是 `desc` 原文**（补一个句号），再加收尾的画风约束。
-没有编号补全、没有位置推断、没有外貌注入——**除非**这一格把「角色信息位置」选成了 `当前 Item` 或 `两者都加`：那时外貌会拼在 `desc` 后面。
+没有编号补全、没有位置推断、没有外貌注入——**除非**「角色提示词位置」选了「当前」（`item`）：那时外貌会拼在 `desc` 后面。
 
 ```jsonc
 { "type": "character", "id": "c1", "ref": "hikari", "variant": "15_nude", "bbox": [560, 900, 740, 1200],
   "desc": "CHARACTER TWO - HIKARI (NUDE 15), inside PANEL ONE only, filling the CENTRE of PANEL ONE, kneeling" }
 
-// 一次性特例：外貌拼进这一格，不占本页角色表
+// 一次性特例：外貌拼进这一格（不影响本页角色表）
 { "type": "character", "id": "c2", "ref": "mio", "variant": "home", "castAt": "item", "bbox": [80, 200, 420, 700],
   "desc": "CHARACTER THREE - MIO (HOME), inside PANEL ONE only, kneeling, badly bruised on one cheek" }
 // → caption = "CHARACTER THREE - MIO (HOME), inside PANEL ONE only, kneeling, badly bruised on one cheek.
 //              40 years old, 1girl, mature female, …, a beige cardigan over a white blouse, a long skirt."
 ```
 
-- **外貌不写在格子里**，只在角色表里。summary 末尾的 `CHARACTERS IN THIS PAGE` 会自动带上
-- 同一个角色一页出现两次 → 放两个 character 项，各自写 `inside PANEL ONE only`；两个项用了不同变种时，角色表会占两行、名字带变种标
+- **外貌不写在格子里**：summary 末尾的 `CHARACTERS IN THIS PAGE` 来自两个独立来源——页面 `cast`（右栏「本页角色」）和 `castAt` 为页面级的 character 框；合并后按 `ref|variant` 去重，每个占一行
+- 同一个角色一页出现两次 → 放两个 character 项，各自写 `inside PANEL ONE only`；配了不同变种时，角色表占两行、名字带变种标
 - 名字用罗马音；台词里叫名字用中文
 - 换装 / 裸体 / 长大或变小 → **建变种**，别新建角色
-- **一次性外貌**（只有这一个镜头特殊：受伤、湿发、临时造型）→ 把「角色信息位置」选成 `当前 Item`，外貌会拼进这一格，`desc` 里只写姿势和这份特例（「badly bruised on one cheek」）。拿不准模型会不会漏看时选 `两者都加`：格子自带一份，角色表也留一行。跟项目角色表完全无关的临时人物（路人、回忆里的人），拉 `native` + `label: "character"` 的框更省事
+- **一次性外貌**（只有这一个镜头特殊：受伤、湿发、临时造型）→ 把「角色提示词位置」选成「当前」，外貌会拼进这一格，`desc` 里只写姿势和这份特例（「badly bruised on one cheek」）。跟项目角色表完全无关的临时人物（路人、回忆里的人），拉 `native` + `label: "character"` 的框更省事
 
 ---
 
@@ -222,8 +255,8 @@ PANEL TWO, the RIGHT panel of the middle row, to the RIGHT of PANEL THREE — cl
 
 | 字段 | 值 |
 | --- | --- |
-| `bbox` | 同上。气泡要做成**窄而高**，尺寸和字号见 `TECHNIQUES.md`「文字」 |
-| `kind` | 见下表，默认 `speech` |
+| `bbox` | 同上。气泡通常做成**窄而高**，尺寸与位置见 `TECHNIQUES.md`「文字与气泡」 |
+| `kind` | 见下表，默认 `speech`；写 `""` 表示清空，不拼气泡形态 |
 | `text` | 要渲染的字，原样。换行用 `\n` |
 | `desc` | **位置 + 说话人**，自己写 |
 | `vertical` | 不写就跟随页面 `vertical`；写 `true`/`false` 单独覆盖（不在表单里，手写页面才用） |
@@ -232,16 +265,18 @@ PANEL TWO, the RIGHT panel of the middle row, to the RIGHT of PANEL THREE — cl
 
 | 值 | 界面名 | 拼进去的措辞 | 什么时候用 |
 | --- | --- | --- | --- |
-| `speech` | 对话 | white oval speech bubble, thin black outline | 默认 |
-| `speech-notail` | 对话·无指向 | …no tail, no point, round bubbles | **说话人不在画面里**（POV、画外音） |
-| `shout` | 喊叫 | jagged spiky speech bubble | 2–6 字的短促喊叫 |
-| `whisper` | 小声 | small round white speech bubble, tail of tiny circles | 耳语、不敢出声 |
-| `tremble` | 颤抖 | white speech bubble with a shaky wavy outline | 哭腔、发抖 |
-| `thought` | 内心 | white cloud-shaped thought bubble, scalloped edge | 内心独白（要有虚线小圆指向本人，见 TECHNIQUES） |
-| `heart` | 心之声 | speech bubble with a dashed outline | 心动、撒娇的声音 |
-| `narration` | 旁白·白框 | narration in a plain white rectangular box with a thin black border | 描述性旁白，压在复杂画面上也能读清 |
-| `narration-bare` | 旁白·裸字 | narration printed directly on the artwork, no box, thin white outline | 无框旁白，靠白色描边浮起来 |
-| `sfx` | 拟声词 | hand-lettered sound effect, bold brush strokes, no bubble | 拟声词，字号调大 |
+| `speech` | 对话 | white oval speech bubble, thin black outline, single pointed tail | 默认，普通台词 |
+| `speech-notail` | 对话·无指向 | white oval speech bubble, thin black outline, no tail, no point | **说话人不在画面里**（POV、画外音） |
+| `shout` | 喊叫 | jagged explosion speech bubble, sharp triangular spikes, loud shout bubble, single tail, white fill, black outline | 2–6 字的短促喊叫 |
+| `burst` | 毛刺爆裂 | radial spiky speech bubble, dense short black spikes around the edge, sharp emphasis, white fill, black outline | 震惊、大怒、强烈强调 |
+| `tremble` | 颤抖 | wavy irregular speech bubble, shaky trembling outline, uneven edges, white fill, black outline | 哭腔、发抖 |
+| `thought` | 内心 | cloud-shaped thought bubble, scalloped edges, small circle chain, no pointed tail, white fill, black outline | 内心独白（要有虚线小圆指向本人，见 TECHNIQUES） |
+| `cracked` | 破碎气泡 | cracked broken speech bubble, fractured outline, broken pieces, weak voice, white fill, black outline | 虚弱、濒临崩溃、断断续续的声音 |
+| `robot` | 机械多边形 | angular polygonal speech bubble, geometric edges, robot voice bubble, sharp corners, no rounded curves, white fill, black outline | 机器人、机械音、系统语音 |
+| `electronic` | 电子音 | rectangular speech bubble with small spikes, electronic voice bubble, noisy electric effect, square corners, white fill, black outline | 电子设备、通讯器、广播、电波感声音 |
+| `narration` | 旁白·白框 | plain white rectangular narration box, thin black border, no tail | 描述性旁白，压在复杂画面上也能读清 |
+| `narration-bare` | 旁白·裸字 | narration printed directly on artwork, no box, thin white outline | 无框旁白，靠白色描边浮起来 |
+| `sfx` | 拟声词 | manga sound effect, hand-lettered | 拟声词，手写感 |
 
 **气泡没有「尾巴方向」字段**：形态只由 `kind` 决定，谁说的写进 `desc`。
 
@@ -313,8 +348,8 @@ text 项可以用它标文字性质（`ui_text`、`calligraphy`）。只标「�
 
 `size` 是 `[宽, 高]`，**都必须是 16 的倍数**（要保证 `W/2`、`H/2` 是整数）。
 
-项目档位 `size`：`page` 768×1280 / `page-hd` 1152×1920 / `square` 1024×1024 / `wide` 1536×1024。
-新建项目用 `--canvas` 直接给像素。**尺寸怎么挑见 `TECHNIQUES.md`「尺寸」**。
+项目档位 `size`：`page` 896×1152（默认）/ `page-hd` 1152×1920 / `square` 1024×1024 / `wide` 1536×1024。
+新建项目用 `--canvas` 直接给像素。画布尺寸是项目级设置，建项后整本项目固定，说明见 `TECHNIQUES.md`「尺寸」。
 
 ## 10. 校验不变量
 
@@ -350,7 +385,13 @@ text 项可以用它标文字性质（`ui_text`、`calligraphy`）。只标「�
         { "id": "v003", "page": "p01", "image": "/media/<slug>/<sha>.png",
           "kind": "render", "seed": 909507867, "width": 768, "height": 1280,
           "steps": 11, "cfg": 2, "sampler": "euler", "scheduler": "sgm_uniform",
-          "workflow": "moss-user.json", "ms": 18183 },
+          "workflow": "moss-user.json", "ms": 18183,
+          "snapref": {
+              "enabled": true, "workflow": "snapref.json", "mode": "Character",
+              "multiCharacter": false, "fidelity": 0.85, "strength": 1,
+              "refs": [ { "slot": 1, "charId": "mio", "variant": "home", "from": "variant",
+                          "file": "<sha>.png", "weight": 1 } ]
+          } },
 
         { "id": "v004", "page": "p01", "image": "/media/<slug>/<sha>.png",
           "kind": "edit", "base": "v003",
@@ -364,7 +405,7 @@ text 项可以用它标文字性质（`ui_text`、`calligraphy`）。只标「�
 - `base`：修图出发的那一版，可能是 `render` 也可能是 `edit`（界面上会推荐从渲染版改，连续编辑容易偏移）
 - `overlay` + `marks`：修图时圈过区域才有——画好标记的整页图（存在 `images/`）和标记清单（`[{tool,color}]`）
 - 历史只读。切 `currentByPage` 只影响预览用哪一版，改不动已生成的图
-- `versions/<id>.json` 存着当次完整提示词（渲染是 `promptJson`，修图是 `editPrompt` + 包好的 `prompt`）
+- `versions/<id>.json` 存着当次完整提示词（渲染是 `promptJson`，修图是 `editPrompt` + 包好的 `prompt`）；走人物参考的渲染还会存 `snapref` 快照（用了哪些参考图、模式、强度）
 
 ## 13. journal.jsonl
 
@@ -446,7 +487,7 @@ export const CAMERAS = [
 
 `compile` 拿到 `{ item, page, resolveCharacter }`：
 `resolveCharacter(ref, variant)` 返回**已经合并好基础 + 变种**的角色（`{ name, look, … }`，找不到返回 `null`），
-只有 `character` 那种要把外貌拼进格子的类型才用得上它（「角色信息位置」= `当前 Item`）。
+`character` 把外貌拼进格子时用得上它（「角色提示词位置」选「当前」），`buildSummary` 用它拼 summary 角色表（本页角色 + 页面级 character 框）。
 同文件里的辅助函数只有 `textLayoutOf`（竖排/横排）和 `panelsOf`（数格数）。
 **编号、定位、九宫格一概不计算**——版式由作者写在 `desc` 里。
 
@@ -461,8 +502,8 @@ export const CAMERAS = [
 
 1. **前半段**：填了 `page.summaryCaption` 就整段用它；没填就用自动骨架
    （画风 → 格数 → 文字锁 → `page.scene`；`page.note` 是备注，不进这里）
-2. **后半段**：`<|character_list|>` 角色表，从本页 character 项按 **`ref` + `variant`** 去重自动生成
-   （同一个人同页用了两个变种就占两行，名字各带各的变种标；「角色信息位置」是 `当前 Item` 的格子不进）。
+2. **后半段**：`<|character_list|>` 角色表，从页面 `cast`（本页角色，独立于角色框）按 **`ref` + `variant`** 去重自动生成
+   （同一个人同页用了两个变种就占两行，名字各带各的变种标）。
    手写 `summaryCaption` 时**整段覆盖，连角色表也不追加**
 
 ### 14.6 画布标签

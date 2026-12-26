@@ -9,7 +9,7 @@ import json
 import math
 import os
 import re
-import urllib.request
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -50,46 +50,60 @@ async def _dispatch_hub(
     return status, data
 
 
-async def _read_image_ref_bytes(ref: str) -> bytes | None:
+_IMAGE_LIMIT = 15 * 1024**2
+
+
+async def _read_image_ref_bytes(ref: str, *, hub: Any, attachment: bool = False) -> bytes | None:
+    """显式参数只能提供公网图片或图片数据，本地文件只接受消息附件。"""
     s = (ref or "").strip()
     if not s:
         return None
-    if s.startswith("file:///"):
-        local = s[len("file:///"):].replace("/", os.sep)
-        p = Path(local)
-        if not p.is_file():
-            # Unix style path after file:///
-            p = Path("/" + s[len("file:///"):])
-        if p.is_file():
-            return await asyncio.to_thread(p.read_bytes)
-    p = Path(s)
-    if p.is_file():
-        return await asyncio.to_thread(p.read_bytes)
-    if s.startswith(("http://", "https://")):
-        def _dl() -> bytes:
-            req = urllib.request.Request(s, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.read()
-        return await asyncio.to_thread(_dl)
-    if s.startswith("base64://"):
-        return base64.b64decode(s[len("base64://"):])
-    return None
+
+    def _read():
+        if s.startswith("base64://"):
+            encoded = s[len("base64://"):]
+            if len(encoded) > 4 * ((_IMAGE_LIMIT + 2) // 3):
+                raise ValueError("图片超过 15 MB")
+            data = base64.b64decode(encoded, validate=True)
+        elif s.lower().startswith(("http://", "https://")):
+            return hub._public_image(urllib.parse.urlsplit(s), limit=_IMAGE_LIMIT)[1]
+        elif attachment:
+            path = s
+            if s.startswith("file:///"):
+                path = urllib.parse.unquote(s[len("file://"):])
+                if os.name == "nt":
+                    path = path.lstrip("/")
+            file = Path(path)
+            if not file.is_file():
+                return None
+            with file.open("rb") as stream:
+                data = stream.read(_IMAGE_LIMIT + 1)
+        else:
+            raise ValueError("不支持本地图片路径，请发送或引用图片")
+        if len(data) > _IMAGE_LIMIT:
+            raise ValueError("图片超过 15 MB")
+        hub._verify_image(data)
+        return data
+
+    return await asyncio.to_thread(_read)
 
 
-async def _image_comp_to_bytes(comp: Any) -> bytes | None:
+async def _image_comp_to_bytes(comp: Any, hub: Any) -> bytes | None:
     conv = getattr(comp, "convert_to_file_path", None)
     if callable(conv):
         try:
             fp = await conv()
-            if fp and os.path.isfile(fp):
-                return await asyncio.to_thread(Path(fp).read_bytes)
+            if fp:
+                got = await _read_image_ref_bytes(str(fp), hub=hub, attachment=True)
+                if got:
+                    return got
         except Exception:
             pass
     for attr in ("file", "path", "url"):
         val = str(getattr(comp, attr, "") or "").strip()
         if val:
             try:
-                got = await _read_image_ref_bytes(val)
+                got = await _read_image_ref_bytes(val, hub=hub, attachment=attr != "url")
                 if got:
                     return got
             except Exception:
@@ -101,6 +115,7 @@ async def collect_event_images_b64(
     event: Any,
     explicit_refs: list[str] | None = None,
     limit: int = 2,
+    *, hub: Any,
 ) -> list[str]:
     """Collect image bytes as base64 strings, prioritizing explicit refs, quoted images, then message images."""
     out: list[str] = []
@@ -118,9 +133,9 @@ async def collect_event_images_b64(
     for ref in explicit_refs or []:
         if (ref or "").strip():
             try:
-                _add_bytes(await _read_image_ref_bytes(ref))
+                _add_bytes(await _read_image_ref_bytes(ref, hub=hub))
             except Exception:
-                pass
+                return []
             if len(out) >= limit:
                 return out
 
@@ -130,13 +145,13 @@ async def collect_event_images_b64(
         if type(comp).__name__ == "Reply":
             for sub in getattr(comp, "chain", None) or []:
                 if type(sub).__name__ == "Image":
-                    _add_bytes(await _image_comp_to_bytes(sub))
+                    _add_bytes(await _image_comp_to_bytes(sub, hub))
                     if len(out) >= limit:
                         return out
 
     for comp in chain:
         if type(comp).__name__ == "Image":
-            _add_bytes(await _image_comp_to_bytes(comp))
+            _add_bytes(await _image_comp_to_bytes(comp, hub))
             if len(out) >= limit:
                 return out
 
@@ -419,7 +434,7 @@ async def run_genre_probe_and_save(
     if save and not can_write:
         return "仅主人/管理员可将测图结果写入 genres.md（如需只读测图，请设 save=false）。"
 
-    imgs = await collect_event_images_b64(event, [image_ref] if image_ref else None, limit=1)
+    imgs = await collect_event_images_b64(event, [image_ref] if image_ref else None, limit=1, hub=hub)
     if not imgs:
         return "没有拿到图片。请在发送或引用一条带图片的消息后再让我测图。"
     b64 = imgs[0]
@@ -595,7 +610,7 @@ async def run_genre_diff_fix(
         return "仅主人/管理员可修改并写入 genres.md（如需只做对比诊断，请设 save=false）。"
 
     explicit = [r for r in (orig_ref, gen_ref) if (r or "").strip()]
-    imgs = await collect_event_images_b64(event, explicit or None, limit=2)
+    imgs = await collect_event_images_b64(event, explicit or None, limit=2, hub=hub)
     if len(imgs) < 2:
         return "双图对比需要 2 张图片（图1=原图参考，图2=当前生成的图）。请同时发送两张图，或引用原图并在消息里附上生成图。"
     orig_b64, gen_b64 = imgs[0], imgs[1]

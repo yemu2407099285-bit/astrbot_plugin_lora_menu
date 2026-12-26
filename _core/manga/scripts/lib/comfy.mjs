@@ -209,7 +209,7 @@ export function collectImages(outputs = {}) {
       out.push({ nodeId, filename: image.filename, subfolder: image.subfolder || '', type: image.type || 'output' });
     }
   }
-  return out;
+  return out.sort((a,b) => Number(b.type === 'output') - Number(a.type === 'output'));
 }
 
 export function comfyFromSettings(settings) {

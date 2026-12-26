@@ -23,9 +23,9 @@ JSON，`render` 发给 ComfyUI 出图；出完可以在网页里拖、在历史�
 | 文档 | 管什么 | 什么时候读 |
 | --- | --- | --- |
 | `references/FORMAT.md` | **格式**：存档目录、`project.json` / `page.json` 每个字段的可用值、坐标、尺寸、校验规则 | 写或改页面 JSON 之前 |
-| `references/TECHNIQUES.md` | **生成经验**：`scene` 怎么搭、`desc` 怎么写、版式、语序、文字、画错了怎么调 | 想分镜、写提示词时（主力文档） |
+| `references/TECHNIQUES.md` | **生成技巧**：`scene` 怎么搭、`desc` 怎么写、版式与构图、叙事与台词、文字气泡、画错了怎么调 | 想分镜、写提示词时（主力文档） |
 | `references/HAIR.md` | **发型 tag 词库**：131 个发型词按用途分组 + A–Z + 别名对照 | 定角色 `look`、要「同一个人」跨页一致时 |
-| `references/R18-MANGA.md` | 成人向专章：满版、嵌格、同格双视角、体位与 **tag 词库** | 画 R18 页面时先读这份 |
+| `references/R18-MANGA.md` | 成人向专章：动作编排、R18 构图侧重、体位与 **tag 词库**、提示词模板 | 画 R18 页面时先读这份 |
 | `references/CLI.md` | 命令参数、返回结构、退出码 | 不确定命令怎么用时查 |
 | `references/WORKFLOW.md` | 接入 / 更换 ComfyUI 工作流、占位符、报错对照 | 换工作流或出图报错时 |
 | `INSTALL.md` | 从零安装，可整份交给 AI 执行 | 首次配置 |
@@ -50,7 +50,7 @@ JSON，`render` 发给 ComfyUI 出图；出完可以在网页里拖、在历史�
 
 ## 4. 画一页的流程
 
-### 第 0 步：开工前——**先把网页跑起来**，再问两件事
+### 第 0 步：开工前——**先把网页跑起来**，再问用户
 
 开工前确认两样东西能跑：`node manga.mjs doctor`（ComfyUI 通不通，未配置就转 `INSTALL.md`）和网页。
 
@@ -66,10 +66,12 @@ node manga.mjs serve --port 5123
 - 返回 `预览已启动：…` 或 `预览服务已经在跑：…` → 记下 `http://127.0.0.1:5123`
 - 启动失败（端口被占、报错）→ 换端口 `--port 5124` 再试，仍不行就先修这个，别往下走
 
-**拿到地址之后，一次性把两件事问掉：**
+**拿到地址之后，一次性把要问的问掉：**
 
-> 1. （新项目才问）这个项目想用什么画风：黑白网点 / 彩色 / 线稿？画布用 768×1280 还是别的（16 的倍数）？
-> 2. 怎么开始：**我直接开始构思**，还是**你先在网页里看看、自己排**？
+> 1. （新项目才问）这个项目想用什么画风：黑白网点 / 彩色 / 线稿？画布默认 896×1152，要换别的尺寸也行（宽高需为 16 的倍数，建项后整本项目固定）？
+> 2. （新项目才问）排版用**日本漫画风格**（右→左、竖排）还是**普通漫画分格**（左→右、横排）？
+> 3. （新项目才问）要不要启用**人物参考（SnapRef）**来提高跨页人物一致性？需要的话我会先建角色表、生成参考图，再写页面。
+> 4. 怎么开始：**我直接开始构思**，还是**你先在网页里看看、自己排**？
 
 - 他选「我先看看」→ 跑 `node manga.mjs open` 把浏览器打开，然后**停在这里等他回话**，
   不要自己开始想分镜，也不要偷偷建项目
@@ -77,22 +79,44 @@ node manga.mjs serve --port 5123
 
 **没得到回答就停住——不要建项目、不要写页面、不要开始想分镜。**
 
-画布尺寸怎么挑见 `TECHNIQUES.md`「尺寸」。
+画布尺寸是项目级设置：建项目时确定（默认 896×1152），之后整本项目固定；尺寸说明见 `TECHNIQUES.md`「尺寸」。
 
 ### 第 1 步：构思
 
 定人物、场景、这页要推进什么。先把「分几格、每格画什么、谁说什么」写成一句话清单**给用户确认**，
-别直接开画。分镜怎么排见 `TECHNIQUES.md`「版式」「节奏」。
+别直接开画。分镜怎么排见 `TECHNIQUES.md`「版式」「叙事与台词」。
 
 ### 第 2–3 步：建项目和页
 
 ```bash
-node manga.mjs project new --name "项目名" --canvas 768x1280   # 本项目第一次画时
+node manga.mjs project new --name "项目名" --canvas 896x1152 --style color [--refs]   # 本项目第一次画时；启用人物参考加 --refs
+node manga.mjs project set --params '{"lora_data":"<lora:...:0.8>"}'   # 工作流参数（如 LoRA）建项目后在项目设置里覆盖
 node manga.mjs page new --title "第 1 页"
 ```
 
-画风是项目级默认值，建项目时带过去，之后每页仍可单独改。`page new` 默认给**一个占满整页的框**；
-要重排就先清掉它，别在它上面叠。
+`--style` 就是画风（`defaults.style`：`mono` / `color` / `sketch` / `real` / `3d`），和网页项目设置里的「默认画风」是同一个字段，之后每页仍可单独改。LoRA 等参数属于工作流自己的 `{{占位符}}`，不是项目字段；建项目后在「项目设置 → 模型设置」里填，CLI 用 `project set --params '{"lora_data":"..."}'`（`--config` 同义）覆盖，值写 `null` 清除覆盖、回退全局。
+
+**要查当前工作流有哪些参数可配**：直接跑 `node manga.mjs workflow check --json`（普通生图）、`workflow check --snapref --json`（SnapRef）、`workflow list --json`（全部工作流），或 `doctor --json` 一次看三份工作流。**不要读源码或翻工作流 JSON 找参数**——`prompt` / `width` / `height` / `seed` / `image` 和 SnapRef 自动占位符由代码填，其余占位符才是可配参数。`page new` 默认给**一个占满整页的框**；要重排就先清掉它，别在它上面叠。
+
+### 第 3.5 步：角色参考图（仅启用人物参考时）
+
+用户在第 0 步选了「启用人物参考」时，**写页面前**先建角色表、生成参考图：
+
+```bash
+node manga.mjs character add --id rin --name "CHARACTER ONE - RIN" --look "永久外貌（发/眼/痣/体型；不要写衣服/裸体/内衣）"
+node manga.mjs character ref generate --id rin          # 基础图：半身 + 三视图，代码自动拼 completely nude
+node manga.mjs character variant set --id rin --variant coat --name "WINTER COAT" --look "服装差分"
+node manga.mjs character ref generate --id rin --variant coat   # 变种人设图；默认参考基础图
+node manga.mjs character ref list
+```
+
+- 参考图按项目默认画风生成；黑白项目会自动把颜色词换成明度词
+- `look` 只写人物永久外貌，不要写衣服/裸体/内衣；基础图由代码自动拼 `completely nude`，变种图只拼基础 `look` + 变种 `look`
+- 变种没生成参考图时，页面渲染会**回退角色基础图**
+- 页面用 `cast` 配置本页角色和变种（网页右栏「本页角色」/ `page cast add`），独立于角色框；渲染时按 `cast` 自动带上对应参考图，没有参考图的角色按普通文本出图
+- 每张参考图的权重（`cast[].weight` 0–2）和本页 `fidelity`（0–1）可在网页右栏「本页角色」用滑块按页微调，不填跟随默认；CLI 用 `page cast weight --weight` 或 `page set --patch '{"fidelity":0.9}'`
+- 需要 SnapRef 工作流；`doctor` 里「人物参考：」显示未配置时，先按提示安装并导入 `snapref.json`（见 `INSTALL.md`）
+- 不想用参考图对比效果时：`node manga.mjs render --page 1 --no-ref`
 
 ### 第 4 步：写页面 JSON
 
@@ -103,6 +127,10 @@ node manga.mjs page new --title "第 1 页"
 - **成人向页面** → 再读 `R18-MANGA.md`
 - 每个格子都写**中文 `note`**（一句话说明这格在干什么）。它不进提示词，只给人看，
   写法和理由见 `TECHNIQUES.md`「中文备注」
+- **本页角色**：在页面 `cast` 里配置，和角色框无关。CLI 用
+  `node manga.mjs page cast add --page 1 --ref rin [--variant coat]`，或在网页右栏「本页角色」勾选角色 / 变种（另见 `FORMAT.md`）
+- **角色框的「角色提示词位置」默认用页面级**（`castAt: "summary"`）：外貌进整页角色表统一去重，不放进单个格子
+- 页面里的分镜格数、气泡密度、背景详略按用户偏好和叙事需要来定，拿不准就先问用户
 
 ### 第 5 步：校验
 
@@ -158,11 +186,17 @@ node manga.mjs edit --page 1 --prompt "把左上角气泡的尾巴删掉"
 
 ```bash
 node manga.mjs doctor                                # 检查配置、ComfyUI、有没有新版本
+node manga.mjs workflow check --json                 # 当前普通工作流有哪些占位符参数
+node manga.mjs workflow check --snapref --json       # SnapRef 工作流有哪些占位符参数
+node manga.mjs workflow list --json                  # 所有工作流及参数名
 node manga.mjs project list
 node manga.mjs page list
 node manga.mjs page show --page 1 --summary          # 紧凑大纲，给 AI 看用这个
 node manga.mjs compile --page 1                      # 只编译，不出图
-node manga.mjs render --page 1 [--seed 42]
+node manga.mjs character ref generate --id rin [--variant coat]
+node manga.mjs character ref set --id rin [--variant coat] --file ./ref.png
+node manga.mjs character ref list
+node manga.mjs render --page 1 [--seed 42] [--no-ref]
 node manga.mjs edit --page 1 --prompt "…"            # 修图
 node manga.mjs page set --page 1 --file patch.json   # 只改一条
 node manga.mjs serve [--port 5123]                   # 幂等：在跑就只回报地址
@@ -178,8 +212,8 @@ node manga.mjs stop
 | --- | --- |
 | `compile` 报 `error` | 报错文字本身 + `FORMAT.md`「校验不变量」 |
 | 画面不对：多一个人、格位错、尾巴指错人、人物跨格 | `TECHNIQUES.md`「排查」 |
-| 字糊了、竖排乱码、气泡位置不对 | `TECHNIQUES.md`「文字」 |
-| 版式没想法，或者画出来很平庸 | `TECHNIQUES.md`「版式」「节奏」 |
+| 字糊了、竖排乱码、气泡位置不对 | `TECHNIQUES.md`「文字与气泡」 |
+| 版式没想法，或者画出来很平庸 | `TECHNIQUES.md`「版式」「叙事与台词」 |
 | 成人向画面怎么排、tag 怎么写 | `R18-MANGA.md` |
 | 连不上 ComfyUI、渲染报错 | `CLI.md`「doctor」+ `WORKFLOW.md`「报错对照」 |
 | 没装好 | `INSTALL.md` |

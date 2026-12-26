@@ -88,7 +88,7 @@ export async function saveProject(dir, project) {
   return project;
 }
 
-export async function createProject(dir, { name, size = 'page', canvas, defaults } = {}) {
+export async function createProject(dir, { name, size = 'page', canvas, defaults, useRefs = false, params } = {}) {
   const base = slugify(name);
   let slug = base;
   let n = 2;
@@ -100,9 +100,11 @@ export async function createProject(dir, { name, size = 'page', canvas, defaults
     size,
     canvas: Array.isArray(canvas) ? canvas : [768, 1280],
     defaults: defaults || { style: 'mono', vertical: true },
+    useRefs: Boolean(useRefs),
     characters: [],
     pages: [],
     createdAt: now(),
+    ...(params && Object.keys(params).length ? { params: { ...params } } : {}),
   };
   await saveProject(dir, project);
   await mkdir(imagesDir(dir, slug), { recursive: true });
@@ -156,7 +158,11 @@ export async function resolvePageId(dir, slug, ref) {
 }
 
 async function nextPageId(dir, slug) {
-  const pages = await listPages(dir, slug);
+  // 历史版本保留用于恢复，已归档的页码不能重新分配。
+  const saved = await getVersions(dir, slug);
+  const pages = [...await listPages(dir, slug),
+    ...saved.items.map(v => ({id:v.page})),
+    ...Object.keys(saved.currentByPage).map(id => ({id}))];
   const max = pages.reduce((acc, p) => {
     const n = Number(String(p.id).replace(/\D/g, ''));
     return Number.isFinite(n) ? Math.max(acc, n) : acc;
@@ -184,7 +190,7 @@ export async function createPage(dir, slug, { title = '', size, items } = {}) {
   const page = normalizePage(
     makePage({
       id,
-      index: pages.length + 1,
+      index: pages.reduce((max, p) => Math.max(max, Number(p.index) || 0), 0) + 1,
       title,
       size: pageSize,
       items: initialItems,
@@ -324,6 +330,7 @@ export async function addVersion(dir, slug, version) {
         overlay: version.overlay,
         marks: version.marks,
         seed: version.seed,
+        ...(version.snapref ? { snapref: version.snapref } : {}),
       });
     }
     return item;

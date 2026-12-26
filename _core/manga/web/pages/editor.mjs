@@ -3,6 +3,7 @@
 
 import {
   html,
+  Fragment,
   api,
   apiPost,
   apiPut,
@@ -25,6 +26,7 @@ import ItemForm from '../components/item-form.mjs';
 import { TYPES, itemType } from '../../config/manga.mjs';
 import { PromptPanel, HistoryPanel, ChangesPanel } from '../components/workbench.mjs';
 import EditModal from '../components/edit-modal.mjs';
+import { Button, FormField, Icon, IconButton, Modal, PanelHead, Select } from '../components/ui.mjs';
 import { exportLongImage, exportPdf, exportZip, pagesInRange } from '../components/export.mjs';
 import { compilePage } from '../../core/compile.mjs';
 import { useLivePage } from '../realtime.mjs';
@@ -95,6 +97,9 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
   const stageRef = useRef(null);
   const pageRef = useRef(null);
   const saveTimer = useRef(null);
+  const writeQueue = useRef(Promise.resolve());
+  const revisions = useRef(new Map());
+  const pageKey = id => projectId + '/' + id;
   const dirtyRef = useRef(false);
   const savingRef = useRef(false);
   // 页面文件的 mtime：直接改 JSON 时 rev 不变，靠它判断「是不是新的」
@@ -207,6 +212,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     api(`/api/projects/${projectId}/pages/${pageId}`)
       .then((data) => {
         if (!alive) return;
+        revisions.current.set(pageKey(data.page.id), data.page.rev);
         setPage(data.page);
         pageRef.current = data.page;
         setVersions(data.versions || []);
@@ -222,6 +228,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
       .catch((err) => toast(err.message, 'bad'));
     return () => {
       alive = false;
+      if (saveTimer.current && pageRef.current?.id === pageId) void saveNow();
     };
   }, [projectId, pageId]);
 
@@ -296,6 +303,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
   function reloadVersions(id) {
     return api(`/api/projects/${projectId}/pages/${id}`)
       .then((data) => {
+        if (pageRef.current?.id !== id) return;
         setVersions(data.versions || []);
         setCurrent(data.current || '');
         setEditBase(data.editBase || null);
@@ -313,6 +321,8 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
   function reloadPage(id) {
     api(`/api/projects/${projectId}/pages/${id}`)
       .then((data) => {
+        if (pageRef.current?.id !== id || dirtyRef.current || savingRef.current) return;
+        revisions.current.set(pageKey(id), data.page.rev);
         setPage(data.page);
         pageRef.current = data.page;
         setVersions(data.versions || []);
@@ -371,7 +381,8 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     pageRef.current = prev;
     setPage(prev);
     setSelection(null);
-    saveNow();
+    dirtyRef.current = true;
+    void saveNow();
   }
 
   function copySelected() {
@@ -397,7 +408,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     });
     mutate((cur) => ({ ...cur, items: [...cur.items, ...created] }));
     select({ kind: created[0].type, id: created[created.length - 1].id, ids: created.map((it) => it.id) });
-    setTimeout(saveNow, 60);
+    scheduleSave(60);
   }
 
   /** 当前选中的 id 列表（单选也返回单元素数组） */
@@ -407,32 +418,56 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     return selection.id ? [selection.id] : [];
   }
 
-  function scheduleSave() {
+  function scheduleSave(delay = 600) {
     dirtyRef.current = true;
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(saveNow, 600);
+    const snapshot = pageRef.current;
+    saveTimer.current = setTimeout(() => saveNow(snapshot), delay);
   }
 
-  async function saveNow() {
-    const cur = pageRef.current;
-    if (!cur) return;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = null;
-    savingRef.current = true;
-    try {
-      const saved = await apiPut(`/api/projects/${projectId}/pages/${cur.id}`, { ...cur, replaceItems: true });
-      pageRef.current = saved;
-      pageMtimeRef.current = Number(saved.mtime || pageMtimeRef.current || 0);
-      dirtyRef.current = false;
-      setPage((prev) => (prev && prev.id === saved.id ? { ...prev, rev: saved.rev } : prev));
-      refreshPages();
-    } catch (err) {
-      toast(err.message, 'bad');
-    } finally {
-      savingRef.current = false;
-      // 保存期间攒下的外部更新，现在可以取了
-      flushLive();
+  function saveNow(snapshot = pageRef.current) {
+    // onCommit 也可能收到 DOM 事件。延迟保存必须使用排队时的页面。
+    const cur = snapshot?.items && snapshot.id ? snapshot : pageRef.current;
+    if (!cur) return Promise.resolve(false);
+    if (cur === pageRef.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
     }
+    const key = pageKey(cur.id);
+    const write = async () => {
+      savingRef.current = true;
+      try {
+        const expectedRev = revisions.current.get(key) ?? cur.rev;
+        const saved = await apiPut('/api/projects/' + projectId + '/pages/' + cur.id,
+          { ...cur, expectedRev, replaceItems: true });
+        revisions.current.set(key, saved.rev);
+        if (pageRef.current === cur) {
+          pageRef.current = saved;
+          pageMtimeRef.current = Number(saved.mtime || pageMtimeRef.current || 0);
+          dirtyRef.current = false;
+          setPage(prev => prev === cur ? saved : prev);
+        }
+        refreshPages();
+        return true;
+      } catch (err) {
+        if (pageRef.current === cur) dirtyRef.current = true;
+        toast('页面 ' + cur.id + ' 保存失败：' + err.message, 'bad');
+        return false;
+      } finally {
+        savingRef.current = false;
+        flushLive();
+      }
+    };
+    writeQueue.current = writeQueue.current.then(write, write);
+    return writeQueue.current;
+  }
+
+  async function flushPage() {
+    const id = pageRef.current?.id;
+    await writeQueue.current;
+    if (!id || pageRef.current?.id !== id) return false;
+    if (dirtyRef.current && !await saveNow()) return false;
+    return !dirtyRef.current && pageRef.current?.id === id;
   }
 
   const compiled = useMemo(() => {
@@ -452,7 +487,8 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
       return;
     }
     try {
-      const res = await apiPost(`/api/projects/${projectId}/pages/${page.id}/render`, {});
+      if (!await flushPage() || pageRef.current.id !== page.id) return;
+      const res = await apiPost(`/api/projects/${projectId}/pages/${page.id}/render`, {expectedRev: pageRef.current.rev});
       trackTask(res.task);
       openDock();
       toast(`已提交生成任务 · 第 ${page.index} 页`);
@@ -465,7 +501,9 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
   async function startEdit({ prompt: request, overlay, marks }) {
     if (!page || !request || generating) return;
     try {
+      if (!await flushPage() || pageRef.current.id !== page.id) return;
       const res = await apiPost(`/api/projects/${projectId}/pages/${page.id}/edit`, {
+        expectedRev: pageRef.current.rev,
         prompt: request,
         ...(overlay ? { overlay, marks } : {}),
       });
@@ -480,6 +518,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
 
   async function addPage() {
     try {
+      if (pageRef.current && !await flushPage()) return;
       const doc = await apiPost(`/api/projects/${projectId}/pages`, {});
       refreshPages();
       go(`/p/${projectId}/p/${doc.id}`);
@@ -490,7 +529,8 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
 
   async function removePage() {
     if (!page) return;
-    if (!confirm(`删除第 ${page.index} 页？这一页的历史图会一起删掉。`)) return;
+    if (!confirm(`删除第 ${page.index} 页？历史图仍保留在存档中。`)) return;
+    if (!await flushPage() || pageRef.current.id !== page.id) return;
     try {
       await apiDelete(`/api/projects/${projectId}/pages/${page.id}`);
       const rest = pages.filter((p) => p.id !== page.id);
@@ -611,7 +651,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     mutate((cur) => ({ ...cur, items: [...cur.items, item] }));
     select({ kind: item.type, id: item.id });
     if (type === 'character') toast('在右栏选一下这是谁');
-    setTimeout(saveNow, 60);
+    scheduleSave(60);
   }
 
   function removeItems(ids) {
@@ -619,7 +659,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     if (!drop.size) return;
     mutate((cur) => ({ ...cur, items: cur.items.filter((it) => !drop.has(it.id)) }));
     setSelection(null);
-    setTimeout(saveNow, 60);
+    scheduleSave(60);
   }
 
   function removeItem(id) {
@@ -656,7 +696,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
 
   const workbenchBody =
     tab === 'prompt'
-      ? html`<${PromptPanel} compiled=${compiled} warnings=${warnings} />`
+      ? html`<${PromptPanel} compiled=${compiled} warnings=${warnings} page=${page} />`
       : tab === 'history'
         ? html`<${HistoryPanel} versions=${versions} current=${current} onPick=${pickVersion} />`
         : html`<${ChangesPanel} changes=${changes} onReload=${loadChanges} onAck=${confirmChanges} />`;
@@ -671,13 +711,17 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     : exportPicked.length
       ? '这段页码里还没有图'
       : '这个范围里没有页面';
+  const exportPageOptions = exportSorted.map((p) => ({
+    value: p.index,
+    label: `第 ${p.index} 页${p.title ? ` · ${p.title}` : ''}`,
+  }));
 
   return html`<div class="editor">
     <aside class="rail">
-      <div class="rail-head">PAGES<div class="spacer"></div>${pages.length}</div>
+      <${PanelHead} class="rail-head" title="页面" count=${pages.length} />
       <div class="rail-list" ref=${railListRef}>
         ${pages.map(
-          (p) => html`<div class=${cls('pg', p.id === page.id && 'on')} key=${p.id} onClick=${() => go(`/p/${projectId}/p/${p.id}`)}>
+          (p) => html`<div class=${cls('pg', p.id === page.id && 'on')} key=${p.id} onClick=${async () => (await flushPage()) && go(`/p/${projectId}/p/${p.id}`)}>
             <span class="n">${String(p.index).padStart(2, '0')}</span>
             <div class="thumb">
               ${p.cover ? html`<img src=${p.cover} alt="" loading="lazy" />` : html`<span class="ghost">${p.items}项</span>`}
@@ -686,14 +730,16 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
         )}
       </div>
       <div class="rail-foot">
-        <button class="btn sm grow" onClick=${addPage}>＋ 新页</button>
-        <button class="btn sm ghost" onClick=${removePage}>删</button>
+        <${Button} size="sm" class="grow" icon="plus" onClick=${addPage}>新页</${Button}>
+        <${IconButton} icon="trash" label="删除当前页" variant="danger" size="sm" onClick=${removePage} />
       </div>
     </aside>
 
     ${dockCollapsed
       ? html`<aside class="wb collapsed">
-          <button class="wb-expand" title="展开工作台" onClick=${() => setDockCollapsed(false)}>›</button>
+          <button class="wb-expand" title="展开工作台" aria-label="展开工作台" onClick=${() => setDockCollapsed(false)}>
+            <${Icon} name="chevron-right" size=${16} />
+          </button>
           ${TABS.map(
             ([key, label]) => html`<div
               class=${cls('wb-vtab', tab === key && 'on')}
@@ -714,46 +760,53 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
               </div>`
             )}
             <div class="spacer"></div>
-            <button class="wb-fold" title="收起工作台" onClick=${() => setDockCollapsed(true)}>‹</button>
+            <button class="wb-fold" title="收起工作台" aria-label="收起工作台" onClick=${() => setDockCollapsed(true)}>
+              <${Icon} name="chevron-left" size=${16} />
+            </button>
           </div>
           <div class="wb-body">${workbenchBody}</div>
-          <div class="wb-foot" title=${version ? `${version.id} · seed ${version.seed}` : '还没有生成过'}>
-            ${version ? `${version.id} · seed ${version.seed}` : '还没有生成过'}
+          <div class="wb-foot" title=${version ? version.id : '还没有生成过'}>
+            ${version ? `当前 ${version.id}` : '还没有生成过'}
           </div>
         </aside>`}
 
     <section class="work">
       <div class="work-head">
         <input
-          class="input"
-          style="width:160px;border-color:var(--line);padding:2px 6px;font-size:12px"
+          class="input page-title"
           value=${page.title || ''}
           placeholder=${`第 ${page.index} 页`}
           onInput=${(e) => mutate({ title: e.currentTarget.value })}
         />
         <span class="meta">${page.size[0]}×${page.size[1]} · ${page.items.length} 项 · rev ${page.rev}</span>
         ${errors.length
-          ? html`<span class="tag" style="background:var(--danger);color:#fff">${errors.length} 个错误</span>`
+          ? html`<span class="tag bad">${errors.length} 个错误</span>`
           : warns.length
             ? html`<span class="tag">${warns.length} 个提醒</span>`
             : null}
         <div class="spacer"></div>
         <div class="head-group actions">
-          <button class="btn ghost" onClick=${undo} title="Ctrl+Z">撤销</button>
-          <button class="btn ghost" onClick=${openExport}>导出</button>
+          <${IconButton} icon="undo" label="撤销" title="撤销 (Ctrl+Z)" variant="ghost" onClick=${undo} />
+          <${Button} variant="ghost" icon="download" onClick=${openExport}>导出</${Button}>
           ${canEdit
-            ? html`<button
-                class="btn accent"
+            ? html`<${Button}
+                class="edit-cta"
+                icon="wand"
                 disabled=${generating || !editBase}
                 title=${editBase ? `修 v${String(editBase.id).replace(/^v/, '')} 这一版（弹出涂鸦框选）` : '这一页还没有渲染图'}
                 onClick=${openEdit}
               >
                 ${editing ? '修图中…' : '修图'}
-              </button>`
+              </${Button}>`
             : null}
-          <button class="btn inv" disabled=${errors.length > 0 || generating} onClick=${generate}>
+          <${Button}
+            variant="primary"
+            icon="sparkles"
+            disabled=${errors.length > 0 || generating}
+            onClick=${generate}
+          >
             ${generating && !editing ? (queuedHere ? '排队中' : '生成中…') : '生成'}
-          </button>
+          </${Button}>
         </div>
       </div>
 
@@ -806,7 +859,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
           >${showBoxes ? '隐藏布局信息' : '展示布局信息'}</button>
           <span class="tools-sep"></span>
           <div class="view-menu" onPointerEnter=${openView} onPointerLeave=${scheduleCloseView}>
-            <span class="view-trigger">视图<span class="caret">▾</span></span>
+            <span class="view-trigger">视图<${Icon} name="chevron-down" size=${12} /></span>
             ${viewOpen
               ? html`<div class="head-pop">
                   <label class="pop-row">
@@ -822,9 +875,13 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
                   </label>
                   <label class="pop-row">
                     <span>网格</span>
-                    <select class="select" style="width:76px;padding:2px 18px 2px 6px;font-size:11px" value=${grid} onChange=${(e) => setGrid(Number(e.currentTarget.value))}>
-                      ${[1, 2, 4, 8, 16].map((n) => html`<option value=${n}>${n}px</option>`)}
-                    </select>
+                    <${Select}
+                      class="view-grid-select"
+                      size="sm"
+                      value=${grid}
+                      options=${[1, 2, 4, 8, 16].map((n) => ({ value: n, label: `${n}px` }))}
+                      onChange=${(v) => setGrid(Number(v))}
+                    />
                   </label>
                 </div>`
               : null}
@@ -833,10 +890,7 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
 
         <div class="canvas-ctrl bottom">
           ${TYPES.map(
-            (t) => html`<button class="btn" onClick=${() => addItem(t.key)}>
-              <svg class="plus" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M5 1v8M1 5h8" /></svg>
-              ${t.label}
-            </button>`
+            (t) => html`<${Button} icon="plus" onClick=${() => addItem(t.key)}>${t.label}</${Button}>`
           )}
         </div>
 
@@ -851,23 +905,30 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     </section>
 
     <aside class="inspect">
-      <div class="inspect-head">${multi ? `已选 ${selectedIds.length} 项` : selected ? `${itemType(selected.type)?.label || selected.type}属性` : '页面属性'}</div>
+      <${PanelHead}
+        class="inspect-head"
+        title=${multi ? `已选 ${selectedIds.length} 项` : selected ? `${itemType(selected.type)?.label || selected.type}属性` : '页面属性'}
+      />
       <div class="inspect-body">${multi
-        ? html`<div class="col">
-            <div class="hint">多选：可以直接在画布上整体拖动，右侧不提供逐项编辑。Shift + 点击可加减选。</div>
-            <div class="col" style="gap:3px">
+        ? html`<div class="inspect-card">
+            <div class="inspect-card-title">
+              已选 ${selectedIds.length} 项
+              <span class="count">可整体拖动</span>
+            </div>
+            <div class="hint">直接在画布上拖动即可移动；Shift + 点击加减选，右侧不逐项编辑。</div>
+            <div class="col" style="gap:4px">
               ${selectedIds.map((id) => {
                 const it = page.items.find((one) => one.id === id);
                 if (!it) return null;
-                return html`<div class="rowitem" onClick=${() => select({ kind: it.type, id })}>
-                  <span class="mono small">${itemType(it.type)?.label || it.type}</span>
+                return html`<div class=${cls('rowitem', `type-${it.type}`)} key=${id} onClick=${() => select({ kind: it.type, id })}>
+                  <span class="row-type">${itemType(it.type)?.label || it.type}</span>
                   <span class="grow ellipsis">${(it.note || it.text || it.desc || it.caption || '（空）').slice(0, 40)}</span>
                 </div>`;
               })}
             </div>
             <div class="row">
-              <button class="btn sm ghost grow" onClick=${() => setSelection(null)}>取消选择</button>
-              <button class="btn sm ghost" onClick=${() => removeItems(selectedIds)}>删除</button>
+              <${Button} size="sm" variant="ghost" icon="x" class="grow" onClick=${() => setSelection(null)}>取消选择</${Button}>
+              <${Button} size="sm" variant="danger" icon="trash" onClick=${() => removeItems(selectedIds)}>删除</${Button}>
             </div>
           </div>`
         : selected
@@ -879,77 +940,84 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
               onBack=${() => setSelection(null)}
               onCopy=${copySelected}
             />`
-          : html`<${PagePanel} page=${page} mutate=${mutate} setSelection=${select} characters=${characters} />`}</div>
+          : html`<${PagePanel}
+              slug=${projectId}
+              page=${page}
+              mutate=${mutate}
+              setSelection=${select}
+              characters=${characters}
+              project=${currentProject}
+              config=${config}
+              selection=${selection}
+            />`}</div>
     </aside>
 
-    ${showExport
-      ? html`<div class="modal-mask" onClick=${(e) => e.target === e.currentTarget && !exporting && setShowExport(false)}>
-          <div class="modal export-modal">
-            <header>导出</header>
-            <div class="body">
-              <div class="export-range">
-                <div class="field">
-                  <label>起始页</label>
-                  <select
-                    class="select"
-                    value=${exportRange.from}
-                    onChange=${(e) => {
-                      const from = Number(e.currentTarget.value);
-                      setExportRange({ from, to: Math.max(from, exportRange.to) });
-                    }}
-                  >
-                    ${exportSorted.map((p) => html`<option value=${p.index}>${`第 ${p.index} 页${p.title ? ` · ${p.title}` : ''}`}</option>`)}
-                  </select>
-                </div>
-                <div class="field">
-                  <label>结束页</label>
-                  <select
-                    class="select"
-                    value=${exportRange.to}
-                    onChange=${(e) => {
-                      const to = Number(e.currentTarget.value);
-                      setExportRange({ from: Math.min(exportRange.from, to), to });
-                    }}
-                  >
-                    ${exportSorted.map((p) => html`<option value=${p.index}>${`第 ${p.index} 页${p.title ? ` · ${p.title}` : ''}`}</option>`)}
-                  </select>
-                </div>
-              </div>
+    <${Modal}
+      open=${showExport}
+      title="导出"
+      onClose=${() => setShowExport(false)}
+      closeDisabled=${exporting}
+      class="export-modal"
+      footer=${html`<${Fragment}>
+        <${Button} variant="ghost" disabled=${exporting} onClick=${() => setShowExport(false)}>取消</${Button}>
+        <${Button}
+          variant="primary"
+          icon="download"
+          disabled=${exporting || !exportWithImage}
+          onClick=${() => doExport()}
+        >
+          ${exporting ? '导出中…' : '导出'}
+        </${Button}>
+      </${Fragment}>`}
+    >
+      <div class="export-range">
+        <${FormField} label="起始页">
+          <${Select}
+            value=${exportRange.from}
+            options=${exportPageOptions}
+            onChange=${(v) => {
+              const from = Number(v);
+              setExportRange({ from, to: Math.max(from, exportRange.to) });
+            }}
+          />
+        </${FormField}>
+        <${FormField} label="结束页">
+          <${Select}
+            value=${exportRange.to}
+            options=${exportPageOptions}
+            onChange=${(v) => {
+              const to = Number(v);
+              setExportRange({ from: Math.min(exportRange.from, to), to });
+            }}
+          />
+        </${FormField}>
+      </div>
 
-              <div class="field">
-                <label>导出方式</label>
-                <div class="seg">
-                  <button class=${cls('seg-item', exportKind === 'pdf' && 'on')} onClick=${() => setExportKind('pdf')}>PDF 每页一张</button>
-                  <button class=${cls('seg-item', exportKind === 'long' && 'on')} onClick=${() => setExportKind('long')}>单张长图 PNG</button>
-                  <button class=${cls('seg-item', exportKind === 'zip' && 'on')} onClick=${() => setExportKind('zip')}>ZIP 图片包</button>
-                </div>
-              </div>
+      <div class="field">
+        <label>导出方式</label>
+        <div class="seg">
+          <button class=${cls('seg-item', exportKind === 'pdf' && 'on')} onClick=${() => setExportKind('pdf')}>PDF 每页一张</button>
+          <button class=${cls('seg-item', exportKind === 'long' && 'on')} onClick=${() => setExportKind('long')}>单张长图 PNG</button>
+          <button class=${cls('seg-item', exportKind === 'zip' && 'on')} onClick=${() => setExportKind('zip')}>ZIP 图片包</button>
+        </div>
+      </div>
 
-              ${exportKind === 'pdf'
-                ? html`<div class="field">
-                    <label>打开密码（可留空）</label>
-                    <input
-                      class="input"
-                      type="password"
-                      autocomplete="new-password"
-                      value=${exportPassword}
-                      placeholder="留空 = 不加密"
-                      onInput=${(e) => setExportPassword(e.currentTarget.value)}
-                    />
-                  </div>`
-                : null}
+      ${exportKind === 'pdf'
+        ? html`<div class="field">
+            <label>打开密码（可留空）</label>
+            <input
+              class="input"
+              type="password"
+              autocomplete="new-password"
+              value=${exportPassword}
+              placeholder="留空 = 不加密"
+              onInput=${(e) => setExportPassword(e.currentTarget.value)}
+            />
+          </div>`
+        : null}
 
-              <div class="hint">${exportSummary}</div>
-            </div>
-            <footer>
-              <button class="btn ghost" disabled=${exporting} onClick=${() => setShowExport(false)}>取消</button>
-              <button class="btn inv" disabled=${exporting || !exportWithImage} onClick=${() => doExport()}>
-                ${exporting ? '导出中…' : '导出'}
-              </button>
-            </footer>
-          </div>
-        </div>`
-      : null}
+      <div class="hint">${exportSummary}</div>
+    </${Modal}>
 
     <${EditModal}
       open=${editOpen}

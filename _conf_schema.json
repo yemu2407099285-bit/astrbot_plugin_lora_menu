@@ -88,6 +88,11 @@
     "type": "string",
     "default": ""
   },
+  "chat_out_retention_days": {
+    "description": "聊天回图和发送压缩副本保留天数，0 表示不自动删除。仅清理插件 out 目录中按聊天回图格式命名的文件",
+    "type": "int",
+    "default": 0
+  },
   "negative": {
     "description": "负向词（留空则用你管理器 forge.json 里存的那串）",
     "type": "string",

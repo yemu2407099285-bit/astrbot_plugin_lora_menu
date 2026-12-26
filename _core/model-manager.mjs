@@ -12,6 +12,9 @@ const stem=s=>path.basename(s,path.extname(s));
 const weight=/\.(safetensors|ckpt|pt)$/i;
 const sides=['.json','.info','.metadata.json','.safetensors.weilin-info.json','.info.json','.civitai.info','.civitai.json','.txt','.preview.png','.preview.jpg','.preview.jpeg','.preview.webp','.png','.jpg','.jpeg','.webp','.gif','.images','.preview'];
 const clean=s=>String(s??'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim().slice(0,16000);
+const populated=v=>Array.isArray(v)?v.length>0:v!==''&&v!=null;
+const nonempty=o=>Object.fromEntries(Object.entries(o||{}).filter(([,v])=>populated(v)));
+const family=base=>/^(moss|krea2|anima)/.exec(String(base||'').toLowerCase().replace(/[\s_-]/g,''))?.[1]||'';
 const words=a=>(Array.isArray(a)?a:String(a||'').split('\n')).map(clean).filter(Boolean);
 const number=n=>/^\d{1,15}$/.test(String(n))?Number(n):0;
 function read(p,fallback){
@@ -28,6 +31,23 @@ function leaf(s){
 }
 function safeName(s){return leaf(String(s||'').replace(/[\\/:*?"<>|,\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().replace(/\.+$/,'').trim());}
 function stamp(p){const s=stat(p);return s&&[s.dev,s.ino,s.size,s.mtimeMs].join(':');}
+function sideMark(file){
+  const st=stat(file);
+  if(st?.isDirectory())return JSON.stringify(fs.readdirSync(file).sort().map(n=>[n,stamp(path.join(file,n))]));
+  if(st?.isFile()&&st.size<=16*1024**2)return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  return stamp(file);
+}
+function updateSideNames(file,source,target){
+  const obj=side(file);
+  let dirty=false;
+  for(const k of ['file_name','fileName','filename','file_path','filePath']){
+    if(typeof obj[k]!=='string')continue;
+    if(/path/i.test(k))obj[k]=target;
+    else obj[k]=path.basename(target);
+    dirty=true;
+  }
+  if(dirty)atomic(file,JSON.stringify(obj,null,2),'utf8');
+}
 function pack(j,file){
   if(!j||typeof j!=='object')return {};
   if(j.civitai&&typeof j.civitai==='object')j={...j,...j.civitai};
@@ -90,23 +110,28 @@ function tensorHeader(file){
     return h.__metadata__||{};
   }finally{fs.closeSync(fd);}
 }
-async function digest(file,signal){
+async function digest(file,signal,progress){
   const h=createHash('sha256');
-  for await(const chunk of fs.createReadStream(file,{signal,highWaterMark:1024**2}))h.update(chunk);
+  let bytes=0;
+  for await(const chunk of fs.createReadStream(file,{signal,highWaterMark:1024**2})){
+    h.update(chunk);bytes+=chunk.length;
+    if(progress)await progress(bytes);
+  }
   return h.digest('hex').toUpperCase();
 }
 
 export function createModelManager({root,data,paths,reload,authorized,findThumb,findCftThumb,loadCftThumbIndex,isAccelName,limited}){
   const db=path.join(data,'model-manager.json'),logs=path.join(data,'model-manager-log');
-  let job,controller,preview;
+  let job,controller,preview,scanning=false,installedRows;
+  const observed=new Map();
   const state=()=>read(db,{records:{},history:[]});
   const write=(file,value)=>atomic(file,JSON.stringify(value,null,1),'utf8');
   function snapshot(){
     const docs={items:read(paths.items,[]),accel:read(paths.accel,[]),sel:read(paths.sel,{chain:[]}),presets:read(paths.presets,{presets:[]}),manager:state()};
     return {docs,all:docs.items.concat(docs.accel)};
   }
-  function commit(docs,moves=[],label=''){
-    const files={...paths,manager:db},before=[],done=[];
+  function commit(docs,moves=[],label='',changes=[]){
+    const files={...paths,manager:db},before=[],done=[],sideBackups=[];
     let log;
     try{
       if(moves.length||label){
@@ -120,6 +145,19 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
         fs.renameSync(src,dst);
         done.push([src,dst]);
       }
+      for(const row of changes){
+        const [src,dst]=moves.find(([,to])=>key(to)===key(resolveLoader(row.to,mounts())));
+        for(const suffix of Object.keys(row.sides)){
+          const file=dst.slice(0,-path.extname(dst).length)+suffix;
+          if(/\.(info|json)$/i.test(suffix)&&stat(file).size<=16*1024**2){
+            const buf=fs.readFileSync(file);
+            sideBackups.push([file,buf]);
+            fs.writeFileSync(log+'.'+sideBackups.length+'.bak',buf,{flag:'wx'});
+            updateSideNames(file,src,dst);
+          }
+          row.sides[suffix]=sideMark(file);
+        }
+      }
       for(const [k,v] of Object.entries(docs)){
         const p=files[k];
         before.push([p,exists(p)?fs.readFileSync(p):null]);
@@ -129,6 +167,7 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       if(log)write(log,{...read(log),status:'done'});
     }catch(e){
       const errors=[];
+      for(const [p,buf] of sideBackups.reverse())try{atomic(p,buf);}catch(x){errors.push(x.message);}
       for(const [a,b] of done.reverse())try{if(stat(a))throw Error(a);fs.renameSync(b,a);}catch(x){errors.push(x.message);}
       for(const [p,buf] of before.reverse())try{if(buf)atomic(p,buf);else if(stat(p))fs.unlinkSync(p);}catch(x){errors.push(x.message);}
       reload();
@@ -154,60 +193,142 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     let file,info={},s;
     try{file=resolveLoader(it.loader,m);s=stat(file);if(s?.isFile())info=metadata(file);}catch{}
     const rec=records[it.id]||{};
-    const meta={...info,...rec.remote,...rec.edit};
+    if(s?.isFile())observed.set(it.id,stamp(file));
+    const valid=s?.isFile()&&rec.stamp===observed.get(it.id);
+    const meta={...info,...(valid?nonempty(rec.remote):{}),...rec.edit};
     const images=[...(meta.images||[])];
     if(detail&&s?.isFile())images.push(...pictures(file));
     delete meta.images;
-    const valid=s?.isFile()&&rec.stamp===stamp(file);
     const up=valid?rec.update:null;
+    let cover;
+    try{if(it.thumb)cover=stat(it.thumb);}catch{}
     return {id:it.id,loader:it.loader,file:path.basename(it.loader),folder:path.dirname(it.loader),cat:it.cat,
-      desc:it.desc,thumb:!!(it.thumb&&exists(it.thumb)),v:it.thumb_v||0,accel:it.cat?.startsWith('加速器'),
+      desc:it.desc,thumb:!!cover?.isFile(),v:cover?.isFile()?Math.trunc(Math.max(cover.mtimeMs,cover.ctimeMs)*1000):0,accel:it.cat?.startsWith('加速器'),
+      modified:s?.mtimeMs||0,
       size:s?.size||0,date:s?.birthtimeMs||0,missing:!s?.isFile(),...meta,type:meta.type||'LoRA',
       base:meta.base||(/·(moss|krea2|anima)$/i.exec(it.cat)?.[1]||''),favorite:!!rec.favorite,ignore:!!rec.ignore,
       status:rec.ignore?'已忽略':up?.id?'有更新':up?.state||'未检查',latest:up?.name,verification:valid?rec.verification:'',
-      imageCount:images.length,...(detail?{images,sha:valid?rec.sha:'',absolute:file}:{description:meta.description?.slice(0,220),translated:meta.translated?.slice(0,220)})};
+      imageCount:images.length,...(detail?{images,sha:valid?rec.sha:'',absolute:file}:{description:meta.description,translated:meta.translated})};
   }
-  function scan(){
-    const {docs,all}=snapshot(),m=mounts(),known=new Set(),ids=new Set(all.map(i=>i.id));
-    const skipped=[],visited=new Set(),idx=loadCftThumbIndex();
-    let added=0,filled=0;
-    for(const loader of [...all.map(i=>i.loader),...read(paths.removed,{loaders:[]}).loaders]){
-      try{known.add(key(resolveLoader(loader,m)));}catch{}
-    }
-    function fill(i,file){
-      if(i.thumb&&exists(i.thumb))return;
-      const d=path.dirname(file),n=stem(file),p=findThumb(d,n)||findCftThumb(d,n,i.id,idx);
-      if(p&&stat(p)?.isFile()){i.thumb=p;i.thumb_v=Date.now();filled++;}
-    }
-    for(const i of all)try{const p=resolveLoader(i.loader,m);if(stat(p)?.isFile())fill(i,p);}catch{}
-    function walk(dir,prefix){
-      if(visited.has(key(dir)))return;
-      visited.add(key(dir));
-      let entries;
-      try{entries=fs.readdirSync(dir,{withFileTypes:true});}catch{skipped.push(prefix);return;}
-      for(const e of entries){
-        if(e.isSymbolicLink()||/^(\.|_trash$)/i.test(e.name))continue;
-        const p=path.join(dir,e.name),loader=path.join(prefix,e.name);
-        if(e.isDirectory()){walk(p,loader);continue;}
-        if(!e.isFile()||!weight.test(e.name)||known.has(key(p)))continue;
-        const info=metadata(p),n=stem(p),accel=isAccelName(n);
+  // Compare by size first. Only read full payloads for plausible matches.
+  async function scan(){
+    if(scanning)throw Error('已在扫描模型');
+    scanning=true;
+    try{
+      const {docs,all}=snapshot(),m=mounts(),idx=loadCftThumbIndex();
+      const revisions=Object.values(paths).concat(db).map(stamp);
+      const known=new Set(),seen=new Set(),skipped=[],found=[],missing=[],bySize=new Map();
+      const ids=new Set([...all.map(i=>i.id),...Object.keys(docs.manager.records)]);
+      const changes=[],duplicates=[],memo=new Map();
+      const identity=docs.manager.identities??={};
+      const originalIds=JSON.stringify(identity);
+      let added=0,filled=0;
+      function remember(p){
+        const n=stat(p).size;
+        if(!bySize.has(n))bySize.set(n,[]);
+        bySize.get(n).push(p);
+      }
+      function fill(i,p){
+        if(i.thumb&&exists(i.thumb))return;
+        const d=path.dirname(p),n=stem(p),t=findThumb(d,n)||findCftThumb(d,n,i.id,idx);
+        if(t&&stat(t)?.isFile()){i.thumb=t;i.thumb_v=Date.now();filled++;}
+      }
+      for(const loader of read(paths.removed,{loaders:[]}).loaders){
+        try{known.add(key(resolveLoader(loader,m)));}catch{}
+      }
+      for(const i of all)try{
+        const p=resolveLoader(i.loader,m);known.add(key(p));
+        if(stat(p)?.isFile()){
+          remember(p);fill(i,p);identity[i.id]=stamp(p);
+        }else{
+          const rec=docs.manager.records[i.id];
+          missing.push({i,s:observed.get(i.id)||identity[i.id]||rec?.stamp,sha:rec?.sha||metadata(p).expected});
+        }
+      }catch{skipped.push(i.loader);}
+      function walk(dir,prefix){
+        if(seen.has(key(dir)))return;
+        seen.add(key(dir));
+        let entries;
+        try{entries=fs.readdirSync(dir,{withFileTypes:true});}catch{skipped.push(prefix);return;}
+        for(const e of entries){
+          if(e.isSymbolicLink()||/^(\.|_trash$)/i.test(e.name))continue;
+          const p=path.join(dir,e.name),loader=path.join(prefix,e.name);
+          if(e.isDirectory()){walk(p,loader);continue;}
+          if(!e.isFile()||!weight.test(e.name)||known.has(key(p)))continue;
+          try{if(key(resolveLoader(loader,m))!==key(p))throw Error();found.push({p,loader,s:stamp(p),size:stat(p).size});}
+          catch{skipped.push(loader);}
+        }
+      }
+      for(const [prefix,dir] of m)walk(dir,prefix);
+      const samples=new Map();
+      const sample=p=>{
+        if(!samples.has(p)){
+          const fd=fs.openSync(p,'r'),size=fs.fstatSync(fd).size,buf=Buffer.alloc(32768),hash=createHash('sha256');
+          try{for(const pos of [0,Math.floor(size/2),Math.max(0,size-buf.length)]){
+            const n=fs.readSync(fd,buf,0,buf.length,pos);
+            hash.update(buf.subarray(0,n));
+          }}finally{fs.closeSync(fd);}
+          samples.set(p,hash.digest('hex'));
+        }
+        return samples.get(p);
+      };
+      const sha=async p=>{
+        if(!memo.has(p)){
+          const before=stamp(p),sum=await digest(p,new AbortController().signal);
+          if(stamp(p)!==before)throw Error('文件已变化，请重新扫描');
+          memo.set(p,sum);
+        }
+        return memo.get(p);
+      };
+      // Match an external move only with a unique file identity or a known digest.
+      for(const f of found){
+        const same=missing.filter(x=>x.s===f.s&&x.s);
+        if(same.length===1&&found.filter(x=>x.s===f.s).length===1)f.match=same[0];
+        else if(missing.some(x=>x.sha&&(!x.s||Number(x.s.split(':')[2])===f.size))){
+          const sum=await sha(f.p),matches=missing.filter(x=>x.sha===sum);
+          if(matches.length===1)f.match=matches[0];
+        }
+      }
+      for(const f of found){
+        if(!f.match||found.filter(x=>x.match===f.match).length!==1)continue;
+        const {i}=f.match;
+        changes.push({from:i.loader,to:f.loader,id:i.id});
+        Object.assign(i,{loader:f.loader,file:path.basename(f.loader),stem:stem(f.p),folder:path.dirname(f.loader)==='.'?'根目录':path.dirname(f.loader),size_mb:+(f.size/1048576).toFixed(1)});
+        remember(f.p);fill(i,f.p);identity[i.id]=f.s;f.used=true;
+      }
+      for(const {p,loader,s,size,used} of found){
+        if(used)continue;
+        let twin=false;
+        for(const prev of bySize.get(size)||[]){
+          if(sample(p)===sample(prev)&&await sha(p)===await sha(prev)){twin=true;break;}
+        }
+        if(twin){duplicates.push(loader);continue;}
+        const info=metadata(p),n=stem(p),accel=isAccelName(n),bm=family(info.base);
         let id=createHash('md5').update(loader).digest('hex').slice(0,12);
         if(ids.has(id))id=randomUUID().replaceAll('-','').slice(0,12);
-        const i={id,loader,file:e.name,stem:n,folder:prefix||'根目录',src:'custom',cat:accel?'加速器·外部':'未分类',
-          desc:info.description?.slice(0,180)||info.name||n,desc_full:info.description||'',size_mb:+(stat(p).size/1048576).toFixed(1)};
-        fill(i,p);docs[accel?'accel':'items'].push(i);known.add(key(p));ids.add(id);added++;
+        const i={id,loader,file:path.basename(p),stem:n,folder:path.dirname(loader)==='.'?'根目录':path.dirname(loader),src:'custom',
+          cat:accel?'加速器·外部':'未分类'+(bm?'·'+bm:''),desc:info.description?.slice(0,180)||info.name||n,desc_full:info.description||'',size_mb:+(size/1048576).toFixed(1)};
+        fill(i,p);docs[accel?'accel':'items'].push(i);identity[id]=s;remember(p);ids.add(id);added++;
       }
-    }
-    for(const [prefix,dir] of m)walk(dir,prefix);
-    if(added||filled)commit({items:docs.items,accel:docs.accel});
-    return {message:'新增 '+added+' 个模型，补齐 '+filled+' 张封面'+(skipped.length?'，无法读取 '+skipped.join('、'):'')};
+      for(const chain of [docs.sel.chain,...docs.presets.presets.map(x=>x.chain)])for(const c of chain||[]){
+        let old;try{old=key(resolveLoader(c.loader,m));}catch{continue;}
+        const move=changes.find(x=>key(resolveLoader(x.from,m))===old);
+        if(move)c.loader=move.to;
+      }
+      if(found.some(x=>stamp(x.p)!==x.s)||Object.values(paths).concat(db).some((p,i)=>stamp(p)!==revisions[i]))throw Error('扫描期间模型库有变化，请重新扫描');
+      if(changes.length||added||filled||JSON.stringify(identity)!==originalIds)
+        commit(changes.length?docs:{...(added||filled?{items:docs.items,accel:docs.accel}:{}),manager:docs.manager},[],changes.length?'scan':'');
+      else reload();
+      const unresolved=missing.length-changes.length;
+      return {changes,duplicates,skipped:skipped.length,message:'新增 '+added+' 个，更新路径 '+changes.length+' 个，补封面 '+filled+' 张，跳过重复 '+duplicates.length+' 个'+
+        (unresolved?'，有 '+unresolved+' 个缺失项无法确认身份，已保留':'')+(skipped.length?'，未读取 '+skipped.length+' 项':'')};
+    }finally{scanning=false;}
   }
-
   function plan(j){
     const {docs,all}=snapshot(),m=mounts(),history=docs.manager.history;
     const undo=j.action==='undo'?history.at(-1):null;
     if(j.action==='undo'&&!undo)throw Error('没有可恢复的操作');
-    const rows=[],moves=[],targets=new Set(),sources=new Set(),map=new Map();
+    const rows=[],moves=[],targets=new Set(),sources=new Set(),map=new Map(),conflicts=[];
     const ids=undo?undo.rows.map(x=>x.id):[...new Set(j.ids)];
     const list=ids.map(id=>all.find(i=>i.id===id));
     if(!list.length||list.some(i=>!i))throw Error('条目已变化，请刷新列表');
@@ -216,7 +337,10 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       if(stat(src).isSymbolicLink())throw Error('不能移动链接：'+src);
       targets.add(key(dst));sources.add(key(src));moves.push([src,dst,stamp(src)]);
     };
-    const removed=read(paths.removed,{loaders:[]}).loaders;
+    const reserved=new Set();
+    for(const l of [...read(paths.removed,{loaders:[]}).loaders,...all.map(x=>x.loader)])try{reserved.add(key(resolveLoader(l,m)));}catch{}
+    const collision=p=>!!(stat(p)||targets.has(key(p))||reserved.has(key(p)));
+    const policy=undo?'abort':j.conflict||'abort';
     for(const [index,it] of list.entries()){
       const old=it.loader,source=resolveLoader(old,m),from=path.dirname(source),base=stem(old),ext=path.extname(old);
       if(!stat(source)?.isFile())throw Error('文件不存在：'+old);
@@ -244,29 +368,49 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
         dest=path.join(rootName,...folder,r.file);
       }else if(['rename','cname','localize'].includes(j.action)){
         let name=j.action==='cname'?r.name:j.action==='localize'?docs.manager.records[it.id]?.zhName:String(j.pattern||'')
-          .replace(/\{(name|n|version|author|base)\}/g,(_,k)=>({name:base,n:String(index+1).padStart(2,'0'),version:r.version,author:r.author,base:r.base}[k]||''));
+          .replace(/\{(name|n|version|author|base)\}/g,(_,k)=>({name:base,n:String(index+1).padStart(2,'0'),version:r.version&&safeName(r.version),author:r.author&&safeName(r.author),base:r.base&&safeName(r.base)}[k]||''));
         if(!name)throw Error('缺少名称，请先识别或翻译：'+old);
         name=name.replace(weight,'');
-        if(j.includeVersion&&r.version)name+='-'+r.version;
+        if(j.includeVersion&&r.version&&!(j.action==='rename'&&String(j.pattern).includes('{version}')))name+='-'+safeName(r.version);
         dest=path.join(path.dirname(old),(j.action==='rename'?leaf(name):safeName(name))+ext);
       }else throw Error('未知操作');
-      const target=resolveLoader(dest,m);
+      let target=resolveLoader(dest,m);
       if(key(source)===key(target))continue;
-      if(removed.some(l=>key(l)===key(dest))||all.some(x=>key(x.loader)===key(dest)))throw Error('库中已用过目标路径：'+dest);
-      const to=path.dirname(target),next=stem(target);
+      const wanted=dest;
+      const occupied=p=>collision(p)||sides.some(suffix=>collision(p.slice(0,-ext.length)+suffix));
+      if(occupied(target)){
+        if(policy==='abort')throw Error('目标已存在或同批重名：'+dest);
+        if(policy==='number'){
+          let n=2;
+          do{
+            dest=path.join(path.dirname(wanted),stem(wanted)+' ('+(n++)+')'+ext);
+            target=resolveLoader(dest,m);
+          }while(occupied(target));
+          conflicts.push({from:old,wanted,to:dest});
+        }else{conflicts.push({from:old,wanted});continue;}
+      }
+      const to=path.dirname(target),next=stem(target),attached={};
+      const previous=undo?.rows[index].sides;
+      if(undo&&!previous)throw Error('旧记录缺少附属文件清单，无法安全撤销');
       add(source,target);
+      const shared=['.safetensors','.pt','.ckpt'].some(e=>e!==ext.toLowerCase()&&stat(path.join(from,base+e)));
       for(const suffix of sides){
         const src=path.join(from,base+suffix),dst=path.join(to,next+suffix);
         const s=stat(src);
+        if(undo){
+          if(!Object.hasOwn(previous,suffix))continue;
+          if(!s||s.isSymbolicLink()||sideMark(src)!==previous[suffix])throw Error('附属文件已变化，未撤销：'+src);
+        }
         if(s&&(s.isFile()||s.isSymbolicLink()||['.images','.preview'].includes(suffix))){
+          if(shared)throw Error('同名权重可能共用附属文件，未移动：'+src);
           if(s.isDirectory()&&fs.readdirSync(src,{withFileTypes:true}).some(e=>!e.isFile()||weight.test(e.name)))throw Error('附属目录含子目录或模型：'+src);
-          add(src,dst);
-        }else if(stat(dst))throw Error('目标已有同名附属文件：'+dst);
+          attached[suffix]=sideMark(src);add(src,dst);
+        }
       }
-      rows.push({id:it.id,from:old,to:dest,stamp:stamp(source)});
+      rows.push({id:it.id,from:old,to:dest,stamp:stamp(source),sides:attached});
       map.set(key(source),dest);
     }
-    if(!rows.length)throw Error('没有需要更改的文件');
+    if(!rows.length&&!conflicts.length)throw Error('没有需要更改的文件');
     const byName=new Map();
     for(const i of all){
       const n=stem(i.loader).toLowerCase();
@@ -275,6 +419,7 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     function replacement(loader){
       if(!loader)return;
       try{const exact=map.get(key(resolveLoader(loader,m)));if(exact)return exact;}catch{}
+      if(/[\\/]/.test(loader))return;
       const unique=byName.get(path.basename(loader).replace(weight,'').toLowerCase());
       return rows.find(x=>x.from===unique)?.to;
     }
@@ -291,7 +436,7 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     }
     if(undo)history.pop();
     else history.push({rows,time:Date.now()});
-    return {docs,rows,moves};
+    return {docs,rows,moves,conflicts};
   }
   function cleanup(j){
     const {all}=snapshot(),m=mounts(),moves=[],rows=[];
@@ -318,6 +463,7 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     const {docs,all}=snapshot(),i=all.find(x=>x.id===id);
     if(!i)throw Error('模型已移除');
     const records=docs.manager.records;
+    if(fields.stamp&&records[id]?.stamp!==fields.stamp)delete records[id]?.remote;
     records[id]={...records[id],...fields};
     if(patch){
       Object.assign(i,patch);
@@ -328,9 +474,14 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     const {docs,all}=snapshot(),m=mounts(),moves=[];
     const removed=read(paths.removed,{loaders:[]}),items=all.filter(i=>ids.includes(i.id));
     if(!items.length||items.length!==ids.length)throw Error('选择已变化，请刷新');
-    const used=new Set([docs.sel.chain,...docs.presets.presets.map(x=>x.chain)].flat().filter(Boolean).map(c=>path.basename(c.loader||'').replace(weight,'').toLowerCase()));
+    const used=new Set(),bare=new Set();
+    for(const c of [docs.sel.chain,...docs.presets.presets.map(x=>x.chain)].flat().filter(Boolean)){
+      const loader=c.loader||'';
+      if(!/[\\/]/.test(loader))bare.add(loader.replace(weight,'').toLowerCase());
+      try{used.add(key(resolveLoader(weight.test(loader)?loader:loader+'.safetensors',m)));}catch{}
+    }
     for(const i of items){
-      if(used.has(stem(i.loader).toLowerCase()))throw Error('挂载链或预设仍在使用：'+i.file);
+      if(used.has(key(resolveLoader(i.loader,m)))||bare.has(stem(i.loader).toLowerCase()))throw Error('挂载链或预设仍在使用：'+i.file);
       const src=resolveLoader(i.loader,m);
       if(!stat(src)?.isFile()||!i.loader.toLowerCase().endsWith('.safetensors'))throw Error('仅支持回收 safetensors 文件');
       const dst=childPath(path.dirname(src),'_trash/'+path.basename(src));
@@ -365,13 +516,15 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     if(stat(p)&&!stat(p).isFile())throw Error('不能写入链接');
     const prev=read(p,{});
     if(!prev||Array.isArray(prev)||typeof prev!=='object')throw Error('已有 JSON 格式不兼容，已跳过');
-    saveSide(p,{...prev,name:r.name||stem(file),version:r.version,type:r.type,base_model:r.base,author:r.author,
+    saveSide(p,{...prev,file_name:path.basename(file),trigger_words:words(r.triggers),name:r.name||stem(file),version:r.version,type:r.type,base_model:r.base,author:r.author,
       model_id:r.modelId,version_id:r.versionId,description:r.description||r.desc,tags:r.tags?.split(/,\s*/),
       trainedWords:words(r.triggers),trained_words:words(r.triggers),activation_text:words(r.triggers).join(', '),'activation text':words(r.triggers).join(', ')});
   }
 
   const apiKey=()=>process.env.CIVITAI_API_KEY||'';
-  const canTranslate=()=>!!(process.env.BAIDU_TRANSLATE_APPID&&process.env.BAIDU_TRANSLATE_KEY);
+  let translator=null;
+  const credentials=()=>translator||{appid:process.env.BAIDU_TRANSLATE_APPID,key:process.env.BAIDU_TRANSLATE_KEY};
+  const canTranslate=()=>!!(credentials().appid&&credentials().key);
   async function request(url,signal,download=false){
     const timeout=AbortSignal.any([signal,AbortSignal.timeout(download?1800000:35000)]);
     for(let n=0;n<5;n++){
@@ -394,8 +547,20 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
   async function translate(q,signal){
     if(!canTranslate())throw Error('请配置百度翻译 APPID 和 KEY');
     if(!q)throw Error('没有可翻译的内容');
-    const appid=process.env.BAIDU_TRANSLATE_APPID,salt=randomUUID();
-    const sign=createHash('md5').update(appid+q+salt+process.env.BAIDU_TRANSLATE_KEY).digest('hex');
+    if(Buffer.byteLength(q)>5400){
+      const chunks=[];let t='';
+      for(const ch of q){if(t.length>=1550){chunks.push(t);t='';}t+=ch;}
+      if(t)chunks.push(t);
+      const out=[];
+      for(const part of chunks){
+        signal.throwIfAborted();
+        if(out.length)await new Promise(resolve=>setTimeout(resolve,1050));
+        out.push(await translate(part,signal));
+      }
+      return out.join('\n');
+    }
+    const {appid,key}=credentials(),salt=randomUUID();
+    const sign=createHash('md5').update(appid+q+salt+key).digest('hex');
     const res=await fetch('https://fanyi-api.baidu.com/api/trans/vip/translate',{method:'POST',redirect:'error',
       body:new URLSearchParams({q,appid,salt,sign,from:'auto',to:'zh'}),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
     const j=await res.json();
@@ -408,16 +573,39 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     if(!ext)throw Error('示例图不是支持的图片格式');
     return {buf,ext};
   }
+  async function installed(version,signal){
+    const files=(version.files||[]).filter(f=>f.type==='Model'&&/\.safetensors$/i.test(f.name));
+    const f=files.find(f=>f.primary)||files[0],expected=f?.hashes?.SHA256?.toUpperCase();
+    const m=mounts();
+    if(!installedRows){
+      const {docs,all}=snapshot();
+      installedRows=all.map(it=>row(it,m,docs.manager.records));
+    }
+    for(const rowData of installedRows){
+      if(rowData.missing)continue;
+      if(expected&&rowData.expected!==expected&&rowData.versionId!==version.id&&rowData.file!==f.name)continue;
+      if(!expected&&rowData.versionId!==version.id)continue;
+      const p=resolveLoader(rowData.loader,m);
+      if(!stat(p)?.isFile())continue;
+      if(!expected||await digest(p,signal)===expected)return true;
+    }
+    return false;
+  }
   async function downloadVersion(file,id,signal){
     const v=await civ('model-versions/'+number(id),signal);
     const candidates=v.files?.filter(x=>x.type==='Model'&&/\.safetensors$/i.test(x.name))||[];
     const f=candidates.find(x=>x.primary)||candidates[0];
     const expected=f?.hashes?.SHA256?.toUpperCase();
     if(!/^[0-9A-F]{64}$/.test(expected||''))throw Error('缺少可校验的 safetensors 文件');
+    if(await installed(v,signal))return '该版本已在库中，已跳过';
     const dir=path.dirname(file),name=leaf(f.name);
     let target=childPath(dir,name);
-    if(stat(target))target=childPath(dir,leaf(stem(name)+'-v'+id+'.safetensors'));
-    if(stat(target))throw Error('目标版本已存在');
+    const busy=p=>stat(p)||sides.some(s=>stat(p.slice(0,-path.extname(p).length)+s));
+    for(const p of [target,childPath(dir,leaf(stem(name)+'-v'+id+'.safetensors'))]){
+      if(stat(p)?.isFile()&&await digest(p,signal)===expected)return '该版本已下载，已跳过';
+    }
+    if(busy(target))target=childPath(dir,leaf(stem(name)+'-v'+id+'.safetensors'));
+    if(busy(target))throw Error('目标路径已有其他文件');
     const tmp=target+'.'+randomUUID()+'.part';
     const res=await request(f.downloadUrl,signal,true),h=createHash('sha256');
     const fd=await fs.promises.open(tmp,'wx');
@@ -434,7 +622,8 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       tensorHeader(tmp);signal.throwIfAborted();
       fs.linkSync(tmp,target);
       const info=target.slice(0,-path.extname(target).length)+'.civitai.info';
-      if(!stat(info))saveSide(info,v);
+      try{if(stat(info))throw Error('版本信息已存在');saveSide(info,v);}
+      catch(e){if(stat(tmp)?.ino===stat(target)?.ino)fs.unlinkSync(target);throw e;}
     }finally{if(stat(tmp))fs.unlinkSync(tmp);}
     return '已保留旧版，新增 '+path.basename(target);
   }
@@ -448,6 +637,7 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       signal.throwIfAborted();
       if(before!==stamp(file))throw Error('文件已变化，请刷新后重试');
     };
+    if(j.action==='check'&&r.ignore)return '已忽略';
     if(j.action==='json'){makeSD(r,file);return '已生成 SD JSON';}
     if(['translate','zhName'].includes(j.action)){
       const name=j.action==='zhName',text=await translate(name?stem(file):r.description||r.desc,signal);
@@ -482,8 +672,9 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       const result=await downloadVersion(file,rec.update.id,signal);
       persist(id,{update:{state:'已下载'}});return result;
     }
-    const sha=rec.stamp===before&&rec.sha&&j.action!=='verify'?rec.sha:await digest(file,signal);
+    const sha=rec.stamp===before&&rec.sha&&j.action!=='verify'?rec.sha:await digest(file,signal,j.reverse?.progress);
     check();
+    if(j.reverse)await j.reverse.stage('查询版本',sha);
     const fields={stamp:before,sha,...(rec.stamp!==before?{update:null,verification:''}:{})};
     if(j.action==='verify'){
       let result;
@@ -495,23 +686,39 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       }catch(e){persist(id,{...fields,verification:'异常：'+e.message});throw e;}
       persist(id,{...fields,verification:result});return result;
     }
-    if(j.action==='check'&&r.ignore)return '已忽略';
-    const v=await civ('model-versions/by-hash/'+sha,signal);
-    if(!number(v.modelId)||!number(v.id))throw Error('未匹配到模型');
+    let v;
+    try{v=await civ('model-versions/by-hash/'+sha,signal);}
+    catch(e){if(/^Civitai HTTP 404\b/.test(e.message))throw Object.assign(Error('Civitai 没有收录此文件的 SHA256'),{unmatched:true});throw e;}
+    if(!number(v.modelId)||!number(v.id))throw Object.assign(Error('未匹配到模型'),{unmatched:true});
+    if(j.reverse)await j.reverse.stage('读取模型信息');
     const model=await civ('models/'+number(v.modelId),signal);
+    if(j.reverse)await j.reverse.stage('保存识别结果');
     check();
     const full={...v,model:{name:model.name,type:model.type},tags:model.tags,creator:model.creator,description:model.description||v.description};
-    const remote=pack(full,r.file);
+    const remote=nonempty(pack(full,r.file));
     remote.expected=sha;
+    if(j.reverse)j.reverse.result={name:remote.name,version:remote.version,author:remote.author,base:remote.base,
+      type:remote.type,tags:remote.tags,triggers:remote.triggers,description:remote.description,
+      modelId:number(v.modelId),versionId:number(v.id),stamp:before};
     if(j.action==='check'){
       const versions=model.modelVersions||[],pos=versions.findIndex(x=>x.id===v.id);
       const newer=versions.filter((x,k)=>x.id!==v.id&&(pos>=0?k<pos:Date.parse(x.publishedAt)>Date.parse(v.publishedAt)));
       const latest=newer.find(x=>x.baseModel===v.baseModel);
       if(pos<0&&!newer.length)throw Error('当前版本未列出，无法判断');
-      fields.update=latest?{id:number(latest.id),name:clean(latest.name)}:{state:newer.length?'其他底模':'已是最新'};
-    }else if(j.action==='sync'||!exists(base+'.civitai.info'))saveSide(base+'.civitai.info',full);
+      fields.update=latest?(await installed(latest,signal)?{state:'已下载'}:{id:number(latest.id),name:clean(latest.name)||String(latest.id)}):{state:newer.length?'其他底模':'已是最新'};
+      check();persist(id,fields);
+      return fields.update.name?'有更新：'+fields.update.name:fields.update.state;
+    }else if(j.action==='sync'){
+      const previous=side(base+'.civitai.info');
+      const merged={...previous,...nonempty(full),model:{...previous.model,...nonempty(full.model)}};
+      saveSide(base+'.civitai.info',merged);
+    }else if(!exists(base+'.civitai.info')&&!Object.keys(metadata(file)).length)saveSide(base+'.civitai.info',full);
     const patch=(!i.desc||i.desc===i.stem||i.desc.endsWith('里的 '+i.stem))&&remote.description?{desc:remote.description.slice(0,180),desc_full:remote.description}:null;
-    persist(id,{...fields,remote},patch);
+    const oldRemote=rec.stamp===before?rec.remote:{};
+    if(j.action==='identify')for(const k of Object.keys(remote)){
+      if(k!=='expected'&&populated(r[k]))delete remote[k];
+    }
+    persist(id,{...fields,remote:{...oldRemote,...remote}},patch);
     return fields.update?.name?'有更新：'+fields.update.name:fields.update?.state||'已识别 '+remote.name;
   }
   async function run(j,signal){
@@ -520,20 +727,140 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
         if(signal.aborted)break;
         job.current=id;job.bytes=0;
         try{job.results.push({id,text:await runOne(j,id,signal)});}
-        catch(e){job.results.push({id,error:signal.aborted?'已停止':e.message});}
+        catch(e){
+          if(j.action==='check')try{persist(id,{update:{state:signal.aborted?'已停止':'检查失败'}});}catch{}
+          job.results.push({id,error:signal.aborted?'已停止':e.message});
+        }
         if(j.ids.length>1&&['translate','zhName'].includes(j.action))await new Promise(r=>setTimeout(r,1050));
       }
-      if(j.action==='download'&&job.results.some(x=>!x.error))scan();
+      if(j.action==='download'&&job.results.some(x=>!x.error))job.scan=await scan();
     }catch(e){job.error=e.message;}
-    finally{job.busy=false;job.cancelled=signal.aborted;}
+    finally{installedRows=null;job.busy=false;job.cancelled=signal.aborted;}
+  }
+  // The persisted queue is independent of model selections, mount drafts and preset files.
+  const queueFile=path.join(data,'model-identify-queue.json');
+  let queue,task,abortReverse,wake;
+  function queueRows(){
+    if(!queue){
+      const saved=read(queueFile,[]);
+      if(!Array.isArray(saved))throw Error('反查队列格式错误，未覆盖原记录');
+      queue=saved.map(x=>x.state==='running'?{...x,state:'pending',note:'服务已重启，可继续反查'}:x);
+    }
+    return queue;
+  }
+  const saveQueue=()=>write(queueFile,queue);
+  function refreshQueueFiles(rows){
+    const map=new Map(snapshot().all.map(it=>[it.id,it])),m=mounts();
+    for(const item of rows){
+      const it=map.get(item.id);
+      let file;
+      try{if(it)file=resolveLoader(it.loader,m);}catch{}
+      if(it){item.loader=it.loader;item.file=path.basename(it.loader);}
+      const s=file&&stat(file);
+      if(!s?.isFile()){
+        Object.assign(item,{state:'unmatched',failed:true,sha:'',result:null,note:'本地模型已移除或文件缺失'});
+      }else{
+        item.size=s.size;
+        if(item.sourceStamp&&item.sourceStamp!==stamp(file)||item.note==='本地模型已移除或文件缺失')
+          Object.assign(item,{state:'pending',failed:false,sha:'',result:null,time:0,note:'文件有变化，请重新反查'});
+        item.sourceStamp=stamp(file);
+      }
+    }
+  }
+  const release=()=>{const next=wake;wake=null;next?.();};
+  async function processQueue(selected,signal){
+    const checkpoint=async()=>{
+      signal.throwIfAborted();
+      if(task.paused)await new Promise(resolve=>{wake=resolve;});
+      signal.throwIfAborted();
+    };
+    try{
+      for(const item of selected){
+        await checkpoint();
+        const reverse={
+          progress:async bytes=>{task.bytes=bytes;await checkpoint();},
+          stage:async (label,sha)=>{
+            await checkpoint();task.stage=label;
+            if(sha)item.sha=sha;
+          }
+        };
+        Object.assign(task,{current:item.id,bytes:0,stage:'计算 SHA256'});
+        Object.assign(item,{state:'running',note:'',failed:false,sha:'',result:null,time:0});
+        try{
+          await runOne({action:'identify',reverse},item.id,signal);
+          Object.assign(item,{state:'matched',result:reverse.result,note:'已匹配，已补齐缺少的信息'});
+        }catch(e){
+          if(signal.aborted){
+            Object.assign(item,{state:'pending',note:'已停止，可重新反查'});break;
+          }
+          Object.assign(item,{state:'unmatched',failed:!e.unmatched,note:e.message||'查询失败'});
+        }
+        item.time=Date.now();task.done++;saveQueue();
+      }
+    }catch(e){if(!signal.aborted)task.error=e.message;}
+    finally{
+      task.busy=false;task.paused=false;task.current=null;task.stopped=signal.aborted;task.stage='';
+      try{saveQueue();}catch(e){task.error=e.message;}
+    }
+  }
+  function reverseApi(j){
+    const rows=queueRows(),cmd=j.cmd||'get';
+    if(!task?.busy&&rows.length&&['get','start','add'].includes(cmd))refreshQueueFiles(rows);
+    const response=(extra={})=>({task,rows:rows.map(({result,...x})=>({...x,name:result?.name,version:result?.version})),...extra});
+    if(cmd==='get')return response();
+    if(cmd==='result'){
+      const item=rows.find(x=>x.id===j.id);
+      if(!item)throw Error('该记录已移除');
+      return {item};
+    }
+    if(['pause','resume','stop'].includes(cmd)){
+      if(!task?.busy||j.token!==task.token)throw Error('反查任务已结束或已切换，请刷新');
+      task.paused=cmd==='pause';
+      if(cmd==='stop'){task.stopping=true;abortReverse.abort();}
+      if(!task.paused)release();
+      return response();
+    }
+    if(task?.busy)throw Error('请等待反查任务完成或先停止');
+    const ids=new Set(Array.isArray(j.ids)?j.ids:[]);
+    if(cmd==='add'){
+      if(!ids.size)throw Error('请先在模型管理中勾选模型');
+      const {all}=snapshot(),map=new Map(all.map(x=>[x.id,x]));
+      if([...ids].some(id=>!map.has(id)))throw Error('模型已变化，请刷新后重新选择');
+      const existing=new Set(rows.map(x=>x.id));
+      const old=rows.length;
+      for(const id of ids)if(!existing.has(id)){
+        const it=map.get(id);
+        rows.push({id,loader:it.loader,file:path.basename(it.loader),size:Math.round((it.size_mb||0)*1048576),state:'pending'});
+      }
+      refreshQueueFiles(rows);saveQueue();return response({added:rows.length-old});
+    }
+    if(cmd==='remove'||cmd==='clear'){
+      if(cmd==='remove'&&!ids.size)throw Error('请选择要移除的记录');
+      for(let n=rows.length-1;n>=0;n--)if(cmd==='clear'||ids.has(rows[n].id))rows.splice(n,1);
+      task=null;saveQueue();return response();
+    }
+    if(cmd!=='start')throw Error('未知反查操作');
+    if(job?.busy||scanning)throw Error('模型管理正在处理任务，请稍后再试');
+    const selected=rows.filter(x=>j.selected?ids.has(x.id):j.failed?x.failed:x.state!=='matched');
+    if(!selected.length)throw Error(j.selected?'请勾选待反查的项目':'没有待处理项，已匹配的模型可以勾选后重新反查');
+    abortReverse=new AbortController();
+    task={token:randomUUID(),busy:true,total:selected.length,done:0,paused:false,stage:'准备反查'};
+    void processQueue(selected,abortReverse.signal);
+    return response();
   }
   return async j=>{
+    if(j.op==='reverse')return reverseApi(j);
     if(j.op==='status')return {job};
     if(j.op==='stop'){if(job?.id===j.id)controller.abort();return {job};}
+    if(j.op==='refresh'){
+      // Reading while a task is active is fine; never run a second directory scan.
+      if(task?.busy||job?.busy||scanning)return {readOnly:true};
+      return scan();
+    }
     const {docs,all}=snapshot(),dbState=docs.manager;
     if(j.op==='list'){
       const m=mounts();
-      return {rows:all.map(x=>row(x,m,dbState.records)),roots:Object.fromEntries(m),prefs:dbState.prefs||{},
+      return {revision:4,reverseBusy:!!task?.busy,rows:all.map(x=>row(x,m,dbState.records)),roots:Object.fromEntries(m),prefs:dbState.prefs||{},
         trash:Object.values(dbState.trash||{}).filter(x=>!all.some(y=>y.id===x.id)).map(x=>({id:x.id,loader:x.loader})),
         canTranslate:canTranslate(),hasToken:!!apiKey(),undo:dbState.history.length,job:job?.busy?job:null};
     }
@@ -545,7 +872,23 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
       return {src:'data:image/'+(ext==='.jpg'?'jpeg':ext.slice(1))+';base64,'+buf.toString('base64')};
     }
     if(j.op==='prefs'){dbState.prefs=j.prefs;write(db,dbState);return {};}
-    if(job?.busy)throw Error('请等待当前任务完成');
+    if(task?.busy)throw Error('反向解析正在运行，请先停止或等待完成');
+    if(job?.busy||scanning)throw Error('请等待当前任务完成');
+    if(j.op==='credentials'){
+      if(j.clear)translator=null;
+      else{
+        const appid=String(j.appid||'').trim(),key=String(j.key||'').trim();
+        if(!/^\d{5,32}$/.test(appid)||!key||key.length>256)throw Error('请填写有效的百度翻译 APPID 和密钥');
+        translator={appid,key};
+      }
+      return {canTranslate:canTranslate()};
+    }
+    if(j.op==='translated'&&it){
+      const text=String(j.text||'').trim().slice(0,16000);
+      if(!text||it.loader!==j.loader)throw Error('模型已变化或译文为空');
+      persist(it.id,j.name?{zhName:text}:{edit:{...dbState.records[it.id]?.edit,translated:text}});
+      return {};
+    }
     if(j.op==='scan')return scan();
     if(j.op==='trash')return trash(j.ids);
     if(j.op==='restore')return restore(j.id);
@@ -559,20 +902,27 @@ export function createModelManager({root,data,paths,reload,authorized,findThumb,
     }
     if(j.op==='edit'&&it){
       const edit={...dbState.records[j.id]?.edit};
-      for(const k of ['name','version','type','base','author','tags','description','triggers'])edit[k]=String(j.fields[k]||'').trim().slice(0,16000);
-      persist(it.id,{edit},j.syncDesc?{desc:edit.description.slice(0,180),desc_full:edit.description}:null);return {};
+      const current=row(it,mounts(),dbState.records,true);
+      for(const k of ['name','version','type','base','author','tags','description','triggers']){
+        if(j.reset){delete edit[k];continue;}
+        if(!Object.hasOwn(j.fields,k))continue;
+        const value=String(j.fields[k]??'').trim().slice(0,16000);
+        if(value!==String(current[k]??''))edit[k]=value;
+      }
+      persist(it.id,{edit},j.syncDesc&&typeof j.fields.description==='string'?{desc:j.fields.description.slice(0,180),desc_full:j.fields.description}:null);return {};
     }
     if(j.op==='preview'){
-      const {rows,moves}=prepare(j);
-      preview={id:randomUUID(),j,signature:JSON.stringify(moves),time:Date.now()};
-      return {id:preview.id,rows,count:moves.length};
+      const {rows,moves,conflicts=[]}=prepare(j);
+      preview={id:randomUUID(),j,signature:JSON.stringify([moves,rows,conflicts]),time:Date.now()};
+      return {id:preview.id,rows,count:moves.length,conflicts};
     }
     if(j.op==='apply'){
       if(!preview||j.id!==preview.id||Date.now()-preview.time>300000)throw Error('请重新预览');
       const p=preview;preview=null;
-      const {rows,moves,docs}=prepare(p.j);
-      if(JSON.stringify(moves)!==p.signature)throw Error('文件已变化，请重新预览');
-      commit(docs,moves,p.j.action);return {rows};
+      const {rows,moves,docs,conflicts=[]}=prepare(p.j);
+      if(!rows.length||p.j.conflict==='report'&&conflicts.length)throw Error('请先选择冲突处理方式');
+      if(JSON.stringify([moves,rows,conflicts])!==p.signature)throw Error('文件已变化，请重新预览');
+      commit(docs,moves,p.j.action,p.j.action==='cleanup'?[]:rows);return {rows};
     }
     if(j.op==='run'&&['verify','check','identify','sync','cover','images','json','translate','zhName','download'].includes(j.action)){
       if(!Array.isArray(j.ids)||!j.ids.length||j.ids.length>all.length||j.ids.some(id=>!all.some(i=>i.id===id)))throw Error('选择无效');

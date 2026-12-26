@@ -1,6 +1,7 @@
 """绘图终端 ⇄ AstrBot 桥
 
-将内置 LoRA 管理器与绘图终端面板（LoRA / 资料库 / 漫画工作台 / 构图工坊 / 图库 / LoRA轮盘）接入 AstrBot。
+把本机那个 lora 管理器（127.0.0.1:5178）
+挂到聊天上，管理器本身一行不动。
 
     /lora 画风                        看有哪些画风预设
     /lora 现在                        看当前挂着哪几条 lora、权重多少
@@ -14,6 +15,7 @@ LLM 也能直接调 lora_draw / lora_presets / lora_selected 三个工具。
 
 from __future__ import annotations
 
+import base64
 import asyncio
 import importlib
 import json
@@ -64,9 +66,11 @@ import functools
 import importlib.util
 _hub_lock = threading.RLock()
 
-def _get_pc_hub():
+def _get_pc_hub(base, comfy_root):
     with _hub_lock:
-        return _reload_hub()
+        hub = _reload_hub()
+        hub.configure_runtime(base, comfy_root)
+        return hub
 
 def _reload_hub():
     global _pc_hub, _PC_HUB_MTIME
@@ -109,24 +113,19 @@ def _load_cloudstudio_profiles() -> dict[str, dict[str, Any]]:
         return {}
 
 
-CLOUDSTUDIO_PROFILES: dict[str, dict[str, Any]] = _load_cloudstudio_profiles()
-ACTIVE_CLOUD_FILE = Path(
-    os.getenv("LORA_MENU_ACTIVE_CLOUD_FILE")
-    or str(Path(tempfile.gettempdir()) / f"{PLUGIN_NAME}_active_cloud.txt")
-)
-_env_proxy = os.getenv("LORA_MENU_CLOUD_PROXY_SCRIPT", "").strip()
-CLOUD_PROXY_SCRIPT = Path(_env_proxy) if _env_proxy else None
-_env_colab_py = os.getenv("LORA_MENU_COLAB_PYTHON", "").strip()
-COLAB_PYTHON = Path(_env_colab_py) if _env_colab_py else None
-_env_colab_script = os.getenv("LORA_MENU_COLAB_SCRIPT", "").strip()
-COLAB_SCRIPT = Path(_env_colab_script) if _env_colab_script else None
-
-
 def _env_path(key: str) -> Path | None:
     v = os.getenv(key, "").strip()
     return Path(v) if v else None
 
 
+CLOUDSTUDIO_PROFILES: dict[str, dict[str, Any]] = _load_cloudstudio_profiles()
+ACTIVE_CLOUD_FILE = Path(
+    os.getenv("LORA_MENU_ACTIVE_CLOUD_FILE")
+    or str(Path(tempfile.gettempdir()) / f"{PLUGIN_NAME}_active_cloud.txt")
+)
+CLOUD_PROXY_SCRIPT = _env_path("LORA_MENU_CLOUD_PROXY_SCRIPT")
+COLAB_PYTHON = _env_path("LORA_MENU_COLAB_PYTHON")
+COLAB_SCRIPT = _env_path("LORA_MENU_COLAB_SCRIPT")
 LOCAL_COMFY_PY = _env_path("LORA_MENU_LOCAL_COMFY_PY")
 LOCAL_COMFY_MAIN = _env_path("LORA_MENU_LOCAL_COMFY_MAIN")
 LOCAL_COMFY_DIR = _env_path("LORA_MENU_LOCAL_COMFY_DIR")
@@ -135,28 +134,6 @@ LOCAL_COMFY_LOG = Path(
     or str(Path(tempfile.gettempdir()) / f"{PLUGIN_NAME}_comfy_local.log")
 )
 LOCAL_COMFY_ARGS = ["--preview-method", "auto", "--use-sage-attention", "--cuda-malloc"]
-
-
-def _resolve_local_comfy(comfy_root_hint: str = "") -> tuple[Path | None, Path | None, Path | None]:
-    c_main = LOCAL_COMFY_MAIN
-    c_dir = LOCAL_COMFY_DIR
-    c_py = LOCAL_COMFY_PY
-    if not c_main and comfy_root_hint:
-        root_p = Path(comfy_root_hint)
-        cand_main = root_p / "main.py"
-        if cand_main.is_file():
-            c_main = cand_main
-            c_dir = c_dir or root_p
-    if not c_py and c_dir:
-        for cand_py in (
-            c_dir.parent / "python" / "python.exe",
-            c_dir.parent / "python_embeded" / "python.exe",
-            c_dir / ".venv" / "Scripts" / "python.exe",
-        ):
-            if cand_py.is_file():
-                c_py = cand_py
-                break
-    return c_py, c_main, c_dir
 
 
 def _is_local_comfy_up(timeout: float = 2.0) -> bool:
@@ -190,13 +167,12 @@ def _is_local_comfy_process_running() -> bool:
         return False
 
 
-def _ensure_local_comfy(wait_s: int = 90, comfy_root_hint: str = "") -> tuple[bool, str]:
+def _ensure_local_comfy(wait_s: int = 90) -> tuple[bool, str]:
     """Ensure local 127.0.0.1:8188 ComfyUI is reachable; start it detached if stopped."""
     if _is_local_comfy_up():
         return True, "本机 ComfyUI (8188) 在线 ✅"
-    c_py, c_main, c_dir = _resolve_local_comfy(comfy_root_hint)
-    if not c_py or not c_main or not c_py.is_file() or not c_main.is_file():
-        return False, "本机 ComfyUI (8188) 未启动；如使用自动拉起请先确认 ComfyUI 已运行或在配置中填写 comfy_root"
+    if not LOCAL_COMFY_PY.is_file() or not LOCAL_COMFY_MAIN.is_file():
+        return False, f"未找到本机 ComfyUI 启动文件（{LOCAL_COMFY_MAIN}）"
 
     spawned: subprocess.Popen | None = None
     if not _is_local_comfy_process_running():
@@ -207,8 +183,8 @@ def _ensure_local_comfy(wait_s: int = 90, comfy_root_hint: str = "") -> tuple[bo
                 fh.write(f"\n===== lora_menu 自动拉起本机 ComfyUI {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n".encode("utf-8"))
                 fh.flush()
                 spawned = subprocess.Popen(
-                    [str(c_py), str(c_main), *LOCAL_COMFY_ARGS],
-                    cwd=str(c_dir or c_main.parent),
+                    [str(LOCAL_COMFY_PY), str(LOCAL_COMFY_MAIN), *LOCAL_COMFY_ARGS],
+                    cwd=str(LOCAL_COMFY_DIR),
                     stdin=subprocess.DEVNULL,
                     stdout=fh,
                     stderr=subprocess.STDOUT,
@@ -230,8 +206,8 @@ def _ensure_local_comfy(wait_s: int = 90, comfy_root_hint: str = "") -> tuple[bo
 
 def _colab_call(cmd: str, timeout: int = 320) -> dict[str, Any]:
     """Invoke colab_cloud.py in colab-monitor's venv and parse its JSON response."""
-    if not COLAB_PYTHON or not COLAB_SCRIPT or not COLAB_PYTHON.exists() or not COLAB_SCRIPT.exists():
-        return {"ok": False, "msg": "未配置 Colab 云端脚本（可选环境变量 LORA_MENU_COLAB_PYTHON / LORA_MENU_COLAB_SCRIPT）"}
+    if not COLAB_PYTHON.exists() or not COLAB_SCRIPT.exists():
+        return {"ok": False, "msg": "未找到 colab_cloud.py 或 colab-monitor 运行环境"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         proc = subprocess.run(
@@ -266,7 +242,7 @@ def _ensure_cloud_proxy(cloud_url: str | None = None) -> None:
     except OSError:
         listening = False
 
-    if not listening and CLOUD_PROXY_SCRIPT and CLOUD_PROXY_SCRIPT.exists():
+    if not listening and CLOUD_PROXY_SCRIPT.exists():
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
         try:
             subprocess.Popen(
@@ -498,16 +474,14 @@ def _cloudstudio_stop_all() -> str:
     for cid in sorted(CLOUDSTUDIO_PROFILES.keys()):
         lines.append(f"· {CLOUDSTUDIO_PROFILES[cid]['name']}：{_cloudstudio_power(False, cid)}")
     cres = _colab_call("stop", timeout=60)
-    lines.append(f"· 云端4 (Colab L4)：{cres.get('msg', '已停止')}")
+    lines.append(f"· 云端4 (Colab L4)：{cres.get('msg') or ('已停止' if cres.get('ok') else '未确认停机')}")
     return "云端一键全停结果：\n" + "\n".join(lines)
 
 
 def _cloudstudio_power(start: bool, profile_id: str | None = None) -> str:
     """Start or stop a specific Cloud Studio GPU workspace using its saved session cookie/cURL."""
     cid = profile_id if profile_id in CLOUDSTUDIO_PROFILES else _get_active_cloud_id()
-    prof = CLOUDSTUDIO_PROFILES.get(cid)
-    if not prof:
-        return "未配置 CloudStudio 云端实例"
+    prof = CLOUDSTUDIO_PROFILES[cid]
     cookie_file: Path = prof["cookie_file"]
     app_id: str = prof["app_id"]
     space_key: str = prof["space_key"]
@@ -544,6 +518,8 @@ def _cloudstudio_power(start: bool, profile_id: str | None = None) -> str:
                 )
                 with urllib.request.urlopen(req_tok, timeout=10) as r_tok:
                     tok = ((json.loads(r_tok.read().decode("utf-8", "ignore")) or {}).get("data") or {}).get("token") or ""
+                if not tok:
+                    return f"{label} 未取得唤醒令牌，未确认开机"
                 if tok:
                     ws_host = prof["comfy_url"].replace("https://", "").replace("http://", "").split("/")[0].replace("--8188.", "--code.")
                     ctx = _ssl.create_default_context()
@@ -560,7 +536,9 @@ def _cloudstudio_power(start: bool, profile_id: str | None = None) -> str:
                                 f"Origin: https://cloudstudio.net\r\n\r\n"
                             )
                             ss.sendall(ws_req.encode())
-                            ss.recv(512)
+                            response = ss.recv(512).split(b"\r\n", 1)[0].split()
+                            if len(response) < 2 or response[1] != b"101":
+                                return f"{label} 未完成唤醒握手，请检查实例状态"
             except Exception as wake_exc:
                 return f"{label} 已允许自启，但唤醒连接异常（{wake_exc}）"
             return f"{label} GPU A10 已唤醒开机（约需 15–25 秒 8188 就绪）"
@@ -575,7 +553,6 @@ def _cloudstudio_power(start: bool, profile_id: str | None = None) -> str:
 DEFAULT_CONFIG = {
     # 这个端口是插件自己起的，外面那个 5178 关掉也不影响
     "base_url": "http://127.0.0.1:5179",
-    "owner_qq": "",
     "comfy_url": "http://127.0.0.1:8188",
     # 留空 = 用插件自带的 _core/server.mjs；要指别处就填绝对路径
     "server_script": "",
@@ -628,7 +605,7 @@ def _allowed_target(target, media=False):
         return False
     if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+|prompt-craft/mat-img|roulette/img/.+)", raw):
         return True
-    return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|roulette|models|comfy)(?:/.*)?",raw))
+    return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|roulette|secret-chat|models|comfy)(?:/.*)?",raw))
 
 def _weight(value):
     w = float(1 if value is None else value)
@@ -679,7 +656,9 @@ def _http(method: str, url: str, body: Any = None, timeout: float = 60) -> Any:
                         err_msg = f"{err_msg}（{d_msg}）" if err_msg else d_msg
             except Exception:
                 err_msg = err_txt[:300]
-        raise BridgeError(err_msg or f"HTTP {exc.code}: {exc.reason}") from exc
+        failure = BridgeError(err_msg or f"HTTP {exc.code}: {exc.reason}")
+        failure.status = exc.code
+        raise failure from exc
     if not raw:
         return {}
     return json.loads(raw.decode("utf-8", "replace"))
@@ -708,15 +687,18 @@ def _shrink(src: Path, limit: int = 900 * 1024) -> Path:
         if dst.exists() and dst.stat().st_size < src.stat().st_size:
             logger.info(f"[{PLUGIN_NAME}] 发送前压缩 {src.name} {src.stat().st_size // 1024}KB -> {dst.stat().st_size // 1024}KB")
             return dst
+        dst.unlink(missing_ok=True)
         return src
     except Exception as e:
         logger.warning(f"[{PLUGIN_NAME}] 压缩失败，按原图发: {e}")
         return src
 
 
-def _raw(method: str, url: str, data: bytes | None = None, ctype: str = "", timeout: float = 60):
-    """原样转发：返回 (状态码, Content-Type, 字节)。给面板当代理用，不解析 JSON。"""
+def _raw(method: str, url: str, data: bytes | None = None, ctype: str = "", timeout: float = 60, *, token: str = ""):
+    """Forward a local request without following redirects."""
     headers = {"Accept": "*/*"}
+    if token:
+        headers["X-Fairy-Token"] = token
     if data is not None:
         headers["Content-Type"] = ctype or "application/json"
     url = urllib.parse.quote(url, safe="%:/?&=+,@!$'()*;~")
@@ -744,7 +726,7 @@ def _match_one(hay: str, needle: str) -> float:
     return 0.0
 
 
-@register(PLUGIN_NAME, "xixi", "绘图终端：聊天里换画风、调权重、直接出图", "1.0.0")
+@register(PLUGIN_NAME, "xixi", "绘图终端：聊天里换画风、调权重、直接出图", "1.2.1")
 class LoraMenuPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
         super().__init__(context)
@@ -764,21 +746,29 @@ class LoraMenuPlugin(Star):
         self._owned = False  # 5178 是我们起的吗？是才许杀
         self._server_lock = asyncio.Lock()
         self._cloud_lock = asyncio.Lock()
+        self._closing = False
         self._submitting = 0
         self._roul_port = int(os.environ.get("LORA_ROULETTE_PORT") or 3010)
         self._roul_base = f"http://127.0.0.1:{self._roul_port}"
         self._roul_proc: asyncio.subprocess.Process | None = None
         self._roul_owned = False
         self._roul_lock = asyncio.Lock()
-
-    def _owner_qq(self) -> str:
-        return str(self.cfg.get("owner_qq") or OWNER_QQ or "").strip()
-
-    def _is_owner(self, event: AstrMessageEvent) -> bool:
-        if event.is_admin():
-            return True
-        oq = self._owner_qq()
-        return bool(oq and str(event.get_sender_id()) == oq)
+        script = self._secret_chat_script()
+        self._secret_chat_config = Path(os.environ.get("SECRET_CHAT_PLUGIN_CONFIG") or
+                                        (script or Path(__file__)).resolve().parents[1] / "config.json")
+        self._secret_chat_closing = False
+        self._secret_chat_port = 8765
+        try:
+            cfg = json.loads(self._secret_chat_config.read_text(encoding="utf-8-sig")) if self._secret_chat_config.is_file() else {}
+            port = int(os.environ.get("SECRET_CHAT_PORT") or cfg.get("port") or 8765)
+            if 0 < port <= 65535:
+                self._secret_chat_port = port
+        except (OSError, ValueError, TypeError, AttributeError):
+            logger.warning("Invalid Secret Chat configuration, using port 8765")
+        self._secret_chat_base = f"http://127.0.0.1:{self._secret_chat_port}"
+        self._secret_chat_proc: asyncio.subprocess.Process | None = None
+        self._secret_chat_owned = False
+        self._secret_chat_lock = asyncio.Lock()
 
     # ---------- 生命周期 ----------
 
@@ -810,6 +800,138 @@ class LoraMenuPlugin(Star):
             headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
         )
 
+    def _secret_chat_script(self) -> Path | None:
+        env_p = os.environ.get("SECRET_CHAT_SCRIPT")
+        if env_p:
+            p = Path(env_p)
+            if p.is_file():
+                return p
+        candidates = [
+            Path.home() / ".gemini" / "config" / "plugins" / "secret-chat-webui" / "app" / "server.js",
+            Path(__file__).resolve().parent / "_core" / "secret-chat-webui" / "app" / "server.js",
+        ]
+        for c in candidates:
+            if c.is_file():
+                return c
+        return None
+
+    async def _secret_chat_probe(self) -> int | None:
+        try:
+            code, _, raw = await asyncio.to_thread(
+                _raw, "GET", self._secret_chat_base + "/api/health", None, "", 3.5
+            )
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ConnectionRefusedError):
+                return None
+            raise BridgeError("悄悄话服务暂未响应，请检查端口") from exc
+        info = json.loads(raw) if code == 200 and raw.startswith(b"{") else {}
+        if info.get("service") != "secret-chat-webui" or info.get("protocol") != 1:
+            raise BridgeError(f"端口 {self._secret_chat_port} 已被占用或服务版本过旧，请先重启原悄悄话服务")
+        return int(info["pid"])
+
+    async def _ensure_secret_chat_server(self) -> None:
+        async with self._secret_chat_lock:
+            if self._secret_chat_closing:
+                raise BridgeError("插件正在卸载")
+            if await self._secret_chat_probe():
+                return
+            if self._secret_chat_owned and self._secret_chat_proc and self._secret_chat_proc.returncode is None:
+                raise BridgeError("悄悄话服务进程仍在运行，暂未响应")
+            script = self._secret_chat_script()
+            if not script:
+                raise BridgeError("未找到 secret-chat-webui 服务脚本（app/server.js）")
+            env = dict(os.environ, PORT=str(self._secret_chat_port), HOST="127.0.0.1",
+                       SECRET_CHAT_OWNER="astrbot", SECRET_CHAT_PARENT=str(os.getpid()),
+                       SECRET_CHAT_PLUGIN_CONFIG=str(self._secret_chat_config))
+            proc = await asyncio.create_subprocess_exec(
+                self._node(), str(script.resolve()), cwd=str(script.parent),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                env=env, creationflags=0x08000000 if os.name == "nt" else 0,
+            )
+            self._secret_chat_proc = proc
+            self._secret_chat_owned = True
+            try:
+                async with asyncio.timeout(12):
+                    await asyncio.sleep(0.25)
+                    while True:
+                        pid = await self._secret_chat_probe()
+                        if pid:
+                            if pid != proc.pid:
+                                await self._stop_owned_secret_chat()
+                            return
+                        if proc.returncode is not None:
+                            raise BridgeError(f"悄悄话启动失败（退出码 {proc.returncode}）")
+                        await asyncio.sleep(0.2)
+            except BaseException:
+                await self._stop_owned_secret_chat()
+                raise
+
+    async def _stop_owned_secret_chat(self) -> None:
+        proc = self._secret_chat_proc
+        if not self._secret_chat_owned or proc is None:
+            return
+        if proc.returncode is None:
+            try:
+                proc.terminate()
+                await asyncio.wait_for(proc.wait(), timeout=4)
+            except asyncio.TimeoutError:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        await proc.wait()
+        self._secret_chat_proc = None
+        self._secret_chat_owned = False
+        script = self._secret_chat_script()
+        if script:
+            pidfile = script.resolve().parents[1] / "runtime" / "webui.pid"
+            try:
+                if pidfile.read_text(encoding="utf-8-sig").strip() == str(proc.pid):
+                    pidfile.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                logger.warning("Cannot clean up Secret Chat PID file: %s", exc)
+
+    async def _secret_chat_proxy(self, method, target, data):
+        # AstrBot's sandbox bridge only carries JSON. Keep binary data nested.
+        route, _, query = target[len("/api/secret-chat/"):].partition("?")
+        allowed = {
+            "GET": {"html", "channels", "messages", "media", "export", "llm-config", "memos", "dependencies"},
+            "POST": {"create-channel", "append", "chat", "delete", "clear", "delete-channel",
+                     "llm-config", "memos/save", "memos/toggle-pin", "memos/delete", "memos/recall"},
+        }
+        if route not in allowed.get(method, set()) or "#" in target or any(ord(c) < 32 for c in target):
+            return Response('{"error":"Unsupported Secret Chat route"}', status=404, mimetype="application/json")
+        if data and len(data) > 2 * 1024**2:
+            return Response('{"error":"Request too large"}', status=413, mimetype="application/json")
+        await self._ensure_secret_chat_server()
+        cfg = {}
+        if self._secret_chat_config.is_file():
+            cfg = json.loads(self._secret_chat_config.read_text(encoding="utf-8-sig"))
+        token = str(os.environ.get("SECRET_CHAT_API_TOKEN") or cfg.get("api_token") or "").strip()
+        if route == "html":
+            script = self._secret_chat_script()
+            if not script:
+                raise BridgeError("未找到悄悄话页面目录")
+            html = await asyncio.to_thread((script.parent / "public" / "index.html").read_text, encoding="utf-8-sig")
+            result = {"ok": True, "html": html}
+        else:
+            url = self._secret_chat_base + "/api/" + route + ("?" + query if query else "")
+            code, ct, raw = await asyncio.to_thread(
+                _raw, method, url, data, "application/json", 130 if route == "chat" else 15, token=token
+            )
+            mime = ct.split(";")[0].lower()
+            if mime == "application/json":
+                result = {"status": code, "payload": json.loads(raw)}
+            elif code == 200 and route == "export" and mime == "text/markdown":
+                result = {"status": code, "markdown": raw.decode("utf-8-sig")}
+            elif code == 200 and route == "media" and re.fullmatch(r"image/(png|jpeg|webp|gif|bmp|avif)", mime):
+                result = {"status": code, "image": {"mime": mime, "b64": base64.b64encode(raw).decode("ascii")}}
+            else:
+                raise BridgeError(f"悄悄话响应类型异常（HTTP {code}）")
+        return Response(json.dumps(result, ensure_ascii=False), mimetype="application/json",
+                        headers={"Cache-Control": "no-store"})
+
     def _roulette_dir(self) -> Path:
         return Path(__file__).resolve().parent / "_core" / "roulette"
 
@@ -838,6 +960,8 @@ class LoraMenuPlugin(Star):
 
     async def _ensure_roulette_server(self) -> None:
         async with self._roul_lock:
+            if self._closing:
+                raise BridgeError("插件正在卸载")
             if await self._roulette_probe():
                 return
             if self._roul_owned and self._roul_proc and self._roul_proc.returncode is None:
@@ -1065,6 +1189,14 @@ class LoraMenuPlugin(Star):
                 json.dumps({"ok": False, "error": "p 参数要是以 / 开头的路径"}, ensure_ascii=False),
                 status=400, mimetype="application/json",
             )
+        if target.startswith("/api/secret-chat/"):
+            try:
+                return await self._secret_chat_proxy(req_method, target, data)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"悄悄话服务错误：{e}"}, ensure_ascii=False),
+                    status=502, mimetype="application/json",
+                )
         if target.startswith("/api/roulette/"):
             try:
                 sub_path = urllib.parse.urlsplit(target).path
@@ -1087,7 +1219,7 @@ class LoraMenuPlugin(Star):
                     json.dumps({"ok": False, "error": f"LoRA 轮盘接口错误：{e}"}, ensure_ascii=False),
                     status=502, mimetype="application/json",
                 )
-        if target.startswith("/api/prompt-craft/"):
+        if target.startswith("/api/prompt-craft/") and urllib.parse.urlsplit(target).path != "/api/prompt-craft/comfy-cancel":
             try:
                 _pc_path = urllib.parse.urlsplit(target).path
                 if _pc_path in ("/api/prompt-craft/cloud-status", "/api/prompt-craft/cloud-switch"):
@@ -1095,7 +1227,7 @@ class LoraMenuPlugin(Star):
                         quart_request.method, target, data
                     )
                     return Response(raw, status=code, content_type=ct)
-                hub = await asyncio.to_thread(_get_pc_hub)
+                hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
                 code, ct, raw = await hub.handle_proxy_request(
                     quart_request.method, target, data, context=self.context
                 )
@@ -1107,7 +1239,7 @@ class LoraMenuPlugin(Star):
                 )
         try:
             code, ct, raw = await asyncio.to_thread(
-                _raw, quart_request.method, self.base + target, data, ctype
+                _raw, quart_request.method, self.base + target, data, ctype, 180 if target == "/api/gen" else 60
             )
         except Exception as e:
             return Response(
@@ -1133,7 +1265,7 @@ class LoraMenuPlugin(Star):
 
         if target.startswith("/api/prompt-craft/mat-img"):
             try:
-                hub = await asyncio.to_thread(_get_pc_hub)
+                hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
                 code, ct, raw = await hub.handle_proxy_request("GET", target, None, context=self.context)
             except Exception as e:
                 return Response(
@@ -1186,7 +1318,7 @@ class LoraMenuPlugin(Star):
             return Response(status=403)
         if target.startswith("/api/prompt-craft/mat-img"):
             try:
-                hub = await asyncio.to_thread(_get_pc_hub)
+                hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
                 code, ct, raw = await hub.handle_proxy_request("GET", target, None, context=self.context)
                 return Response(raw, status=code, content_type=ct, headers={"Cache-Control": "public, max-age=86400"})
             except Exception as e:
@@ -1208,12 +1340,16 @@ class LoraMenuPlugin(Star):
         return Response(raw, status=code, mimetype=mime)
 
     async def terminate(self) -> None:
-        for t in list(self._watch_tasks):
-            t.cancel()
-        if self._pump_task:
-            self._pump_task.cancel()
-        await self.kill_server()
-        await self._kill_roulette()
+        self._closing = self._secret_chat_closing = True
+        async with self._secret_chat_lock:
+            await self._stop_owned_secret_chat()
+        watchers = list(self._watch_tasks)
+        for task in watchers:
+            task.cancel()
+        await asyncio.gather(*watchers, return_exceptions=True)
+        async with self._server_lock, self._cloud_lock:
+            await self.kill_server()
+            await self._kill_roulette()
 
     # ---------- 5178 ----------
 
@@ -1224,7 +1360,7 @@ class LoraMenuPlugin(Star):
             raise
         except Exception:
             # 5179 没响应：可能进程被外部清掉了，拉一次再试
-            if method.upper() != 'GET':
+            if method.upper() != 'GET' or self._cloud_lock.locked() or self._closing:
                 raise
             if getattr(self, "_reviving", False):
                 raise
@@ -1286,6 +1422,8 @@ class LoraMenuPlugin(Star):
 
     async def ensure_server(self) -> None:
         async with self._server_lock:
+            if self._closing:
+                raise BridgeError("插件正在卸载")
             await self._start_server()
 
     async def _restore_proxy(self):
@@ -1293,8 +1431,7 @@ class LoraMenuPlugin(Star):
         if cid == "4":
             status = await asyncio.to_thread(_colab_call,"status",30)
             if not status.get("ok") or not status.get("url"):
-                logger.warning("云端4 未返回在线地址，请手动启动")
-                return
+                raise BridgeError("云端4 未返回在线地址，请先启动 Colab")
             url = status["url"]
         else:
             url = CLOUDSTUDIO_PROFILES[cid]["comfy_url"]
@@ -1310,7 +1447,18 @@ class LoraMenuPlugin(Star):
             except Exception:
                 pass
             if "18188" in self.comfy_url:
-                await self._restore_proxy()
+                # 已运行的代理可能正在为其他任务服务，不能直接改写其上游。
+                try:
+                    await self._wait_comfy(self.comfy_url, 3)
+                except Exception:
+                    async with self._cloud_lock:
+                        lease = await self._begin_switch()
+                        try:
+                            if "18188" in self.comfy_url:
+                                await self._restore_proxy()
+                                await self._set_target(self.comfy_url, lease, changed=True)
+                        finally:
+                            await self._end_switch(lease)
             logger.info(f"[{PLUGIN_NAME}] {self.base} 已经在跑了，直接用 (ComfyUI={self.comfy_url})")
             return
         if self._owned and self._proc and self._proc.returncode is None:
@@ -1329,7 +1477,11 @@ class LoraMenuPlugin(Star):
         # 数据放插件目录外面：覆盖安装是整目录替换，_core\data 留不住
         await asyncio.to_thread(self._seed_data_dir)
         if "18188" in self.comfy_url:
-            await self._restore_proxy()
+            async with self._cloud_lock:
+                try:
+                    await self._restore_proxy()
+                except Exception as exc:
+                    logger.warning("云端代理恢复未确认，可从面板重新选择算力：%s", exc)
         env["LORA_MENU_DATA"] = str(self.data_dir)
         env["LORA_MENU_COMFY"] = self.comfy_url
         comfy_root = str(self.cfg.get("comfy_root") or "").strip()
@@ -1351,7 +1503,9 @@ class LoraMenuPlugin(Star):
             env["LORA_MENU_GALLERY"] = preset_gal
         if ffmpeg_path:
             env["LORA_MENU_FFMPEG"] = ffmpeg_path
-        self._proc = await asyncio.create_subprocess_exec(
+        if self._closing:
+            raise BridgeError("插件正在卸载")
+        launch = asyncio.create_task(asyncio.create_subprocess_exec(
             node,
             str(script),
             # cwd 必须在插件目录之外：Windows 不允许删除进程的当前工作目录，
@@ -1362,20 +1516,31 @@ class LoraMenuPlugin(Star):
             stderr=asyncio.subprocess.STDOUT,
             env=env,
             creationflags=flags,
-        )
+        ))
+        try:
+            self._proc = await asyncio.shield(launch)
+        except asyncio.CancelledError:
+            self._proc = await launch
+            self._owned = True
+            await self.kill_server()
+            raise
         self._owned = True
         self._pump_task = asyncio.create_task(self._pump())
-        for _ in range(40):
-            await asyncio.sleep(0.8)
-            if self._proc.returncode is not None:
-                tail = "\n".join(self._tail[-8:])
-                raise BridgeError(f"node 退了（code {self._proc.returncode}）\n{tail}")
-            if await self.probe():
-                logger.info(f"[{PLUGIN_NAME}] {self.base} 起来了 pid={self._proc.pid}")
-                return
-        await self.kill_server()
-        await self._kill_roulette()
-        raise BridgeError("30 秒还没就绪，看上面 node 的输出")
+        try:
+            for _ in range(40):
+                if self._closing:
+                    raise BridgeError("插件正在卸载")
+                await asyncio.sleep(0.8)
+                if self._proc.returncode is not None:
+                    tail = "\n".join(self._tail[-8:])
+                    raise BridgeError(f"node 退了（code {self._proc.returncode}）\n{tail}")
+                if await self.probe():
+                    logger.info(f"[{PLUGIN_NAME}] {self.base} 起来了 pid={self._proc.pid}")
+                    return
+            raise BridgeError("面板启动超时，请检查 Node 输出")
+        except BaseException:
+            await self.kill_server()
+            raise
 
     async def _pump(self) -> None:
         assert self._proc and self._proc.stdout
@@ -1399,9 +1564,11 @@ class LoraMenuPlugin(Star):
     async def kill_server(self) -> None:
         p = self._proc
 
-        if not p or not self._owned or p.returncode is not None:
+        if not p or not self._owned:
             return
         try:
+            if p.returncode is not None:
+                return
             if os.name == "nt":
                 killer = await asyncio.create_subprocess_exec(
                     "taskkill", "/F", "/T", "/PID", str(p.pid),
@@ -1427,17 +1594,17 @@ class LoraMenuPlugin(Star):
                 self._tail.clear()
 
     async def restart_server(self) -> None:
-        if self._server_lock.locked():
-            raise BridgeError("面板启动中")
-        if await self.probe():
-            if not self._owned:
-                raise BridgeError("这个端口的服务是外面起的、不是插件起的，去那边重起吧")
-        await self.kill_server()
-        await self._kill_roulette()
-        await asyncio.sleep(0.5)
-        if self._owned and self._proc and self._proc.returncode is None:
-            raise BridgeError('旧面板进程仍在运行')
-        await self.ensure_server()
+        async with self._server_lock:
+            if self._closing:
+                raise BridgeError("插件正在卸载")
+            async with self._cloud_lock:
+                if await self.probe() and not self._owned:
+                    raise BridgeError("面板由外部进程启动，请从原入口重启")
+                await self.kill_server()
+                await self._kill_roulette()
+                if self._owned and self._proc and self._proc.returncode is None:
+                    raise BridgeError("旧面板进程仍在运行")
+            await self._start_server()
 
     # ---------- 数据 ----------
 
@@ -1546,6 +1713,14 @@ class LoraMenuPlugin(Star):
                 out.append((nm, max(-2.0, min(2.0, w))))
         return out
 
+    def _workflow_params(self, name):
+        params = {"workflow": name, "base": "", "kind": ""}
+        for code, base in self.FLOW_BASE.items():
+            if name == self.FLOWS.get(code):
+                params.update(base=base, kind="unet")
+                break
+        return params
+
     # ---------- 出图 ----------
 
     @_limit_draw
@@ -1567,11 +1742,7 @@ class LoraMenuPlugin(Star):
         params: dict[str, Any] = {}
         wf = str(workflow or self.cfg.get("workflow") or "").strip()
         if wf:
-            params["workflow"] = wf
-            params.update(base="",kind="")
-            for code, base in self.FLOW_BASE.items():
-                if wf == self.FLOWS.get(code):
-                    params.update(base=base,kind="unet")
+            params.update(self._workflow_params(wf))
         # 只有显式给了值才写进去 —— 服务端对 w/h 是「显式才覆盖」，写 0 反而会把尺寸弄坏
         if width and width > 0:
             params["w"] = int(width)
@@ -1581,10 +1752,11 @@ class LoraMenuPlugin(Star):
         if not 0 <= eff_steps <= 150 or max(width or 0,height or 0)>4096:
             raise BridgeError('步数或尺寸超限')
         body: dict[str, Any] = {
-            "pos": prompt or "",
+            "asyncQueue": True, "pos": prompt or "",
             "params": params,
             "loras": loras,
             "stepsForce": bool(eff_steps > 0),
+            "workflowResolution": not (width and height),
         }
         # neg 故意不传：留空会让服务端把你管理器里存的负向词一起丢掉，
         # 不传它才会 fallback 到 forge.json 里的 negative。
@@ -1593,7 +1765,7 @@ class LoraMenuPlugin(Star):
             body["neg"] = neg
         if eff_steps > 0:
             body["params"]["steps"] = eff_steps
-        j = await self.api("POST", "/api/gen", body, timeout=90)
+        j = await self.api("POST", "/api/gen", body, timeout=180)
         if not (j or {}).get("ok"):
             raise BridgeError(f"提交失败：{j}")
         pid = str(j.get("pid") or "")
@@ -1620,6 +1792,9 @@ class LoraMenuPlugin(Star):
             try:
                 st = await self.gen_status(pid)
             except Exception as e:
+                if getattr(e, "status", None) in (403, 404):
+                    await self.say(umo, f"无法继续跟踪任务 {pid}：{e}")
+                    return
                 last = str(e)
                 continue
             state = st.get("state")
@@ -1636,7 +1811,22 @@ class LoraMenuPlugin(Star):
                 msg = st.get("error") or st.get("msg") or last or "服务端没说是啥"
                 await self.say(umo, f"出图失败：{msg}")
                 return
-        await self.say(umo, "等太久了，先不等了（服务那边可能还在跑，去管理器看一眼）")
+        detail = f"最近一次状态：{last[:180]}" if last else "仍可能在服务端执行"
+        await self.say(umo, f"等待超时，任务 {pid}。{detail}")
+
+    def _clean_chat_out(self, out_dir):
+        days = int(self.cfg.get("chat_out_retention_days") or 0)
+        if days <= 0 or not out_dir.is_dir() or out_dir.is_symlink():
+            return
+        cutoff = time.time() - days * 86400
+        for file in out_dir.iterdir():
+            if not re.fullmatch(r"\d{8}-\d{6}-[0-9a-f]{10}\.(?:send\.jpg|jpg|jpeg|webp|png)", file.name, re.I):
+                continue
+            try:
+                if not file.is_symlink() and file.is_file() and file.stat().st_mtime < cutoff:
+                    file.unlink()
+            except OSError:
+                logger.warning("聊天回图文件暂时无法清理：%s", file.name)
 
     async def _deliver(self, umo: str, st: dict) -> None:
         imgs = list(st.get("images") or [])
@@ -1645,6 +1835,12 @@ class LoraMenuPlugin(Star):
             return
         cap = max(1, int(self.cfg.get("max_images") or 2))
         out_dir = self.data_dir / "out"
+        if time.monotonic() >= getattr(self, "_next_cleanup", 0):
+            self._next_cleanup = time.monotonic() + 86400
+            try:
+                await asyncio.to_thread(self._clean_chat_out, out_dir)
+            except (OSError, ValueError, TypeError) as exc:
+                logger.warning("跳过聊天回图清理：%s", exc)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         sent = 0
         for i, im in enumerate(imgs[:cap]):
@@ -1702,7 +1898,7 @@ class LoraMenuPlugin(Star):
         rest = parts[1:]
         umo = event.unified_msg_origin
 
-        if sub in ("实例","实列","服务器","instances","目标","comfy","勾","设","权重","set","取消","去掉","删","unset") and not self._is_owner(event):
+        if sub in ("实例","实列","服务器","instances","目标","comfy","勾","设","权重","set","取消","去掉","删","unset") and str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
             yield event.plain_result("仅主人或管理员可用")
             return
         try:
@@ -1729,7 +1925,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("重起", "重启", "restart"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可使用该指令。")
                     return
                 await self.restart_server()
@@ -1737,7 +1933,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("切colab", "colab", "切云端", "切云端1", "切云端2", "切云端3", "切云端4"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 if sub == "切云端1" or (sub == "切云端" and rest and rest[0] == "1"):
@@ -1760,7 +1956,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("启动云端", "启动云端1", "启动云端2", "启动云端3", "启动云端4"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 if sub in ("启动云端1", "启动云端2", "启动云端3", "启动云端4"):
@@ -1768,11 +1964,12 @@ class LoraMenuPlugin(Star):
                 elif rest and (rest[0] in CLOUDSTUDIO_PROFILES or rest[0] == "4"):
                     cid = rest[0]
                 elif rest and rest[0] in ("全部", "所有", "all"):
-                    msgs = []
-                    for k in sorted(CLOUDSTUDIO_PROFILES.keys()):
-                        msgs.append(f"· {CLOUDSTUDIO_PROFILES[k]['name']}：{await asyncio.to_thread(_cloudstudio_power, True, k)}")
-                    cres = await asyncio.to_thread(_colab_call, "start", 540)
-                    msgs.append(f"· 云端4 (Colab L4)：{cres.get('msg', '')}")
+                    async with self._cloud_lock:
+                        msgs = []
+                        for k in sorted(CLOUDSTUDIO_PROFILES.keys()):
+                            msgs.append(f"· {CLOUDSTUDIO_PROFILES[k]['name']}：{await asyncio.to_thread(_cloudstudio_power, True, k)}")
+                        cres = await asyncio.to_thread(_colab_call, "start", 540)
+                        msgs.append(f"· 云端4 (Colab L4)：{cres.get('msg', '')}")
                     yield event.plain_result("云端启动结果：\n" + "\n".join(msgs))
                     return
                 else:
@@ -1783,33 +1980,28 @@ class LoraMenuPlugin(Star):
                     yield event.plain_result("正在启动 云端4 (Colab L4)，请稍候…")
                     async with self._cloud_lock:
                         cres = await asyncio.to_thread(_colab_call, "start", 540)
-                        if cres.get("ok") and cres.get("url"):
-                            await asyncio.to_thread(_ensure_cloud_proxy, cres["url"])
-                            _set_active_cloud_id(cid)
-                            yield event.plain_result(f"云端4 (Colab L4)：{cres.get('msg', '')}\n公网地址：{cres['url']}\n本地代理：http://127.0.0.1:18188")
-                        else:
-                            yield event.plain_result(f"云端4 (Colab L4)：{cres.get('msg', '')}")
+                    yield event.plain_result(f"云端4 (Colab L4)：{cres.get('msg', '')}（仅启动，切换请用 /c 切云端4）")
                     return
-                if self._cloud_lock.locked():
-                    raise BridgeError("正在切换云端")
-                cs_msg = await asyncio.to_thread(_cloudstudio_power, True, cid)
+                async with self._cloud_lock:
+                    cs_msg = await asyncio.to_thread(_cloudstudio_power, True, cid)
                 yield event.plain_result(cs_msg)
                 return
 
             if sub in ("全停", "停所有", "停全部", "全部停止", "stopall"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 yield event.plain_result("正在停止全部云端并同步切回本机 8188（如本机未开将自动拉起）…")
                 async with self._cloud_lock:
-                    cs_msg = await asyncio.to_thread(_cloudstudio_stop_all)
-                    local_summary = await self._finalize_local_switch()
-
-                yield event.plain_result(f"{cs_msg}\n\n{local_summary}")
+                    try:
+                        _, summary = await self._switch_locked("stopall")
+                    except Exception as exc:
+                        summary = f"全停操作未确认，请检查云端状态：{exc}"
+                yield event.plain_result(summary)
                 return
 
             if sub in ("切本机", "本机", "local"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 yield event.plain_result("正在停止当前云端并切回本机 8188（如本机未开将自动拉起）…")
@@ -1818,7 +2010,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("机时", "算力", "余额", "quota"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可查询云端机时。")
                     return
                 res_txt = await asyncio.to_thread(_cloudstudio_quota_all)
@@ -1826,7 +2018,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("签到", "打卡", "领机时", "signin", "checkin"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可执行云端签到。")
                     return
                 res_txt = await asyncio.to_thread(_cloudstudio_checkin_all)
@@ -1834,7 +2026,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("状态", "云端状态", "status", "st"):
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可查看云端服务器状态。")
                     return
                 r = await self.api("GET","/api/comfy-target",timeout=5)
@@ -1955,7 +2147,7 @@ class LoraMenuPlugin(Star):
         "m4": "MOSS-Image-miaomiaoHarem-32步.json",   # miaomiaoHarem 底模，32 步
     }
 
-    # 这几条流各自要覆盖的底模；没写就沿用 forge.json 里原来的 base
+    # 仅精确匹配的工作流覆盖底模，其余保留工作流自身配置。
     FLOW_BASE = {
         "m2": "moss_image_sft_int8_convrot.safetensors",
         "m4": "Moss_image\\Moss-动漫miaomiaoHaremMOSS_baseV10_int8.safetensors",
@@ -1984,11 +2176,7 @@ class LoraMenuPlugin(Star):
             yield event.plain_result("切换成功")
             return
         try:
-            params = {"base":"","kind":"","workflow": name}
-            base = self.FLOW_BASE.get(code)
-            if base:
-                params["base"] = base
-                params["kind"] = "unet"
+            params = self._workflow_params(name)
             j = await self.api(
                 "POST",
                 "/api/gen/settings",
@@ -2033,73 +2221,134 @@ class LoraMenuPlugin(Star):
             return f"工作流已自动切回本机兼容版：{desired}"
         return ""
 
-    async def _finalize_local_switch(self) -> str:
-        """Point 5179 at local 8188, ensure local workflow compatibility, and auto-start 8188 if down."""
-        target = "http://127.0.0.1:8188"
-        notes: list[str] = []
+    async def _target_request(self, **body):
+        # 切换期间避免通过 api() 自动重启而重入进程锁。
+        reply = await asyncio.to_thread(_http, "POST", self.base + "/api/comfy-target", body, 10)
+        if not reply.get("ok"):
+            raise BridgeError(reply.get("error") or "算力服务未确认")
+        return reply
+
+    async def _begin_switch(self):
+        result = await self._target_request(action="begin")
+        if not result.get("lease") or not result.get("comfy"):
+            raise BridgeError("请重启面板服务以加载新版任务管理器")
+        self.comfy_url = result["comfy"]
+        return result["lease"]
+
+    async def _end_switch(self, lease):
         try:
-            r = await self.api("POST", "/api/comfy-target", {"url": target}, timeout=10)
-            self.comfy_url = str((r or {}).get("comfy") or target).rstrip("/")
-            notes.append(f"已切回本机 ComfyUI 通道：{self.comfy_url}")
-        except Exception as exc:
-            raise BridgeError(f"切换本机通道失败：{exc}") from exc
+            await self._target_request(action="release", lease=lease)
+        except Exception:
+            logger.exception("释放算力切换锁失败，需检查面板状态")
+            raise BridgeError("未确认解除算力切换锁，请检查面板状态")
 
-        wf_note = await self._ensure_local_workflow_compatible()
-        if wf_note:
-            notes.append(wf_note)
-        _, local_msg = await asyncio.to_thread(_ensure_local_comfy, 90)
-        notes.append(local_msg)
-        return "\n".join(notes)
+    async def _set_target(self, target, lease, changed=False):
+        result = await self._target_request(url=target, lease=lease, upstreamChanged=changed)
+        if result.get("comfy") != target:
+            raise BridgeError("算力目标与预期不一致")
+        self.comfy_url = target
 
-    async def _switch_cloud_or_local(self, target_id: str) -> tuple[bool, str]:
+    async def _wait_comfy(self, target, seconds=60):
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                stats = await asyncio.to_thread(_http, "GET", target + "/system_stats", None, 4)
+                if isinstance(stats, dict) and ("devices" in stats or "system" in stats):
+                    return
+            except Exception:
+                pass
+            if time.monotonic() >= end:
+                raise BridgeError("ComfyUI 未就绪")
+            await asyncio.sleep(2)
+
+    async def _switch_cloud_or_local(self, target_id):
         async with self._cloud_lock:
             return await self._switch_locked(target_id)
 
-    async def _switch_locked(self,target_id):
-        """Switch ComfyUI target between local 8188 and cloud 1/2/3/4 via 18188 proxy."""
+    async def _switch_locked(self, target_id):
+        if self._closing:
+            raise BridgeError("插件正在卸载")
+        # 调用方断开不能让后台启动操作脱离锁继续修改共享代理。
+        task = asyncio.create_task(self._switch_transaction(target_id))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await asyncio.gather(task, return_exceptions=True)
+            raise
+
+    async def _switch_transaction(self, target_id):
         tid = str(target_id or "").strip().lower()
-        if tid in ("local", "本机", "本地"):
-            cid = _get_active_cloud_id()
-            if cid == "4":
-                cres = await asyncio.to_thread(_colab_call, "stop", 60)
-                cs_msg = cres.get("msg", "已停止 Colab")
-            else:
-                cs_msg = await asyncio.to_thread(_cloudstudio_power, False, cid)
-            local_summary = await self._finalize_local_switch()
-            if (cid=='4' and not cres.get('ok')) or (cid!='4' and '已自动停止' not in cs_msg):
-                return False, f'{local_summary}，未确认云端停止：{cs_msg}'
-            return True, f"{local_summary}\n{cs_msg}"
+        if tid not in (*CLOUDSTUDIO_PROFILES, "4", "local", "本机", "本地", "stopall"):
+            return False, "云端编号无效"
+        try:
+            lease = await self._begin_switch()
+        except Exception as exc:
+            if tid != "stopall":
+                raise
+            summary = await asyncio.to_thread(_cloudstudio_stop_all)
+            return False, f"{summary}\n未切换本机通道：{exc}"
+        original = self.comfy_url
+        previous = _get_active_cloud_id() if "18188" in original else None
+        try:
+            if tid in ("local", "本机", "本地", "stopall"):
+                target = "http://127.0.0.1:8188"
+                summary = ""
+                if tid == "stopall":
+                    summary = await asyncio.to_thread(_cloudstudio_stop_all)
+                ready, status = await asyncio.to_thread(_ensure_local_comfy, 90)
+                if not ready:
+                    return False, f"{summary}\n{status}，未切换到本机"
+                await self._wait_comfy(target, 4)
+                await self._set_target(target, lease)
+                if previous and tid != "stopall":
+                    if previous == "4":
+                        result = await asyncio.to_thread(_colab_call, "stop", 60)
+                        stopped = result.get("ok")
+                        summary = result.get("msg", "Colab 未返回停机状态")
+                    else:
+                        summary = await asyncio.to_thread(_cloudstudio_power, False, previous)
+                        stopped = "已自动停止" in summary
+                    if not stopped:
+                        return False, f"{status}，已切回本机，未确认云端停止：{summary}"
+                try:
+                    wf = await self._ensure_local_workflow_compatible()
+                except Exception as exc:
+                    return False, f"本机已就绪，{summary}。工作流同步失败：{exc}"
+                return True, "\n".join(filter(None, ["已切回本机", status, wf, summary]))
 
-        if tid not in (*CLOUDSTUDIO_PROFILES,'4'):
-            return False,'云端编号无效'
-        cid = tid
-        previous = _get_active_cloud_id() if '18188' in self.comfy_url else None
-        if cid == "4":
-            cres = await asyncio.to_thread(_colab_call, "start", 540)
-            if not cres.get("ok") or not cres.get("url"):
-                return False, f"切到 云端4 (Colab L4) 失败：{cres.get('msg', '未知错误')}"
-            await asyncio.to_thread(_ensure_cloud_proxy, cres["url"])
+            proxy_changed = False
             target = "http://127.0.0.1:18188"
-            r = await self.api("POST", "/api/comfy-target", {"url": target}, timeout=10)
-            self.comfy_url = r.get("comfy", target)
-            _set_active_cloud_id(cid)
-            if previous and previous != cid:
-                return True, f"已切到云端{cid}。云端{previous}仍可能计费，请确认是否停机。"
-            return True, f"已切到 云端4 (Colab L4) ✅\n{cres.get('msg', '')}"
-
-        prof = CLOUDSTUDIO_PROFILES[cid]
-        cs_msg = await asyncio.to_thread(_cloudstudio_power, True, cid)
-        if "已唤醒开机" not in cs_msg:
-            return False, cs_msg
-        await asyncio.to_thread(_ensure_cloud_proxy, prof["comfy_url"])
-        target = "http://127.0.0.1:18188"
-        r = await self.api("POST", "/api/comfy-target", {"url": target}, timeout=10)
-        self.comfy_url = r.get("comfy", target)
-        _set_active_cloud_id(cid)
-        if previous and previous != cid:
-            return True, f"已切到云端{cid}。云端{previous}仍可能计费，请确认是否停机。"
-
-        return True, f"已切到 {prof['name']}"
+            try:
+                if tid == "4":
+                    result = await asyncio.to_thread(_colab_call, "start", 540)
+                    if not result.get("ok") or not result.get("url"):
+                        raise BridgeError(result.get("msg") or "Colab 启动失败")
+                    url = result["url"]
+                else:
+                    status = await asyncio.to_thread(_cloudstudio_power, True, tid)
+                    if "已唤醒开机" not in status:
+                        raise BridgeError(status)
+                    url = CLOUDSTUDIO_PROFILES[tid]["comfy_url"]
+                proxy_changed = True
+                await asyncio.to_thread(_ensure_cloud_proxy, url)
+                await self._wait_comfy(target)
+                await self._set_target(target, lease, changed=True)
+                await asyncio.to_thread(_set_active_cloud_id, tid)
+            except Exception as exc:
+                recovery = "原通道未变"
+                if proxy_changed:
+                    try:
+                        if previous:
+                            await self._restore_proxy()
+                        await self._set_target(original, lease, changed=True)
+                        recovery = "已恢复原通道"
+                    except Exception as rollback:
+                        recovery = f"原通道恢复未确认：{rollback}"
+                return False, f"云端{tid} 切换失败：{exc}。{recovery}。云端{tid} 可能仍在运行，请检查计费状态。"
+            warning = f"。云端{previous} 仍可能计费，请确认停机" if previous and previous != tid else ""
+            return True, f"已切到云端{tid}，ComfyUI 已就绪{warning}"
+        finally:
+            await self._end_switch(lease)
 
     async def _handle_pc_cloud(self, method: str, target: str, raw_body: bytes | None) -> tuple[int, str, bytes]:
         """Handle St. Wing Studio UI cloud/local status query and switching."""
@@ -2154,15 +2403,7 @@ class LoraMenuPlugin(Star):
                 return _json({"ok":False,"error":"正在切换算力，请稍后再试"},409)
             async with self._cloud_lock:
                 try:
-                    r = await asyncio.to_thread(_http, "GET", f"{self.base}/api/comfy-target", None, 3)
-                    cur = str(r.get("comfy") or "").rstrip("/")
-                    if not cur:
-                        raise ValueError("未返回目标")
-                    self.comfy_url = cur
-                    if tid == "local" and self.comfy_url in ("http://127.0.0.1:8188","http://localhost:8188"):
-                        ok, msg = True, await self._finalize_local_switch()
-                    else:
-                        ok, msg = await self._switch_locked(tid)
+                    ok, msg = await self._switch_locked(tid)
                 except Exception as exc:
                     return _json({"ok":False,"error":f"切换未确认：{exc}"},502)
                 is_cloud = "18188" in self.comfy_url or "cloudstudio" in self.comfy_url or "colab" in self.comfy_url
@@ -2224,14 +2465,7 @@ class LoraMenuPlugin(Star):
 
     async def set_workflow(self, wf_name: str) -> dict[str, Any]:
         """Persist selected workflow (and matching UNET base when applicable) into 5179 forge.json."""
-        params: dict[str, Any] = {"base":"","kind":"","workflow": wf_name}
-        nl = wf_name.lower()
-        if wf_name == self.FLOWS.get("m4"):
-            params["base"] = self.FLOW_BASE["m4"]
-            params["kind"] = "unet"
-        elif "moss" in nl:
-            params["base"] = self.FLOW_BASE["m2"]
-            params["kind"] = "unet"
+        params = self._workflow_params(wf_name)
         j = await self.api("POST", "/api/gen/settings", {"params": params}, timeout=30)
         if not (j or {}).get("ok"):
             raise BridgeError(f"写工作流失败：{j}")
@@ -2329,7 +2563,7 @@ class LoraMenuPlugin(Star):
             cloud_target, wf_tokens = self._parse_y_target(parts)
             prefix_msg = ""
             if cloud_target:
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     yield event.plain_result("仅主人可使用切换云端指令。")
                     return
                 if cloud_target == "4":
@@ -2521,7 +2755,7 @@ class LoraMenuPlugin(Star):
             msgs: list[str] = []
             c_arg = (cloud or "").strip()
             if c_arg:
-                if not self._is_owner(event):
+                if str(event.get_sender_id()) != OWNER_QQ:
                     return "仅主人可切换云端。"
                 c_target, trailing = self._parse_y_target((c_arg if not c_arg.isdigit() else f"云端{c_arg}").split())
                 if not c_target or trailing:
@@ -2603,7 +2837,7 @@ class LoraMenuPlugin(Star):
             card_id(string): 可选，指定题材卡编号或标题关键词（如 "G-02"），留空列出全部题材卡摘要
         """
         try:
-            hub = await asyncio.to_thread(_get_pc_hub)
+            hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_list(hub, card_id=card_id, event=event)
         except Exception as e:
             return f"读取题材卡失败：{e}"
@@ -2625,11 +2859,11 @@ class LoraMenuPlugin(Star):
             target_id(string): 可选，覆盖更新指定自建卡编号（如 "G-02"）；留空自动新建 G-XX
             title(string): 可选，自定义题材名称；留空使用 AI 拆解出的标题
             allow_duplicate(bool): 若与现有题材卡高度相似，是否仍强制另存新卡（默认 false，先提示重复由用户决定）
-            image_ref(string): 可选，指定图片路径或链接；留空自动读取本轮或引用消息里的图片
+            image_ref(string): 可选，指定公网图片链接；留空自动读取本轮或引用消息里的图片
         """
         try:
             can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
-            hub = await asyncio.to_thread(_get_pc_hub)
+            hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_probe_and_save(
                 hub,
                 self.context,
@@ -2660,12 +2894,12 @@ class LoraMenuPlugin(Star):
             target_id(string): 可选，要修正的目标题材卡编号或关键词（如 "G-02"）；留空仅输出对比诊断与修正后英文骨架
             user_hint(string): 可选，补充吐槽（如 "光影太柔 / 构图拉远 / 眼神没看花 / 多出路人"）
             save(bool): 对比修正后若指定了 target_id，是否直接覆盖写入 genres.md（默认 true，仅主人/管理员可写入）
-            orig_ref(string): 可选，原图路径或链接；留空自动取第一张图（若消息有引用图则优先取引用图作原图）
-            gen_ref(string): 可选，生成图路径或链接；留空自动取第二张图
+            orig_ref(string): 可选，原图的公网链接；留空自动取第一张图（若消息有引用图则优先取引用图作原图）
+            gen_ref(string): 可选，生成图的公网链接；留空自动取第二张图
         """
         try:
             can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
-            hub = await asyncio.to_thread(_get_pc_hub)
+            hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_diff_fix(
                 hub,
                 self.context,
@@ -2689,7 +2923,7 @@ class LoraMenuPlugin(Star):
         """
         try:
             can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
-            hub = await asyncio.to_thread(_get_pc_hub)
+            hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_delete(hub, card_id=card_id, can_write=can_write)
         except Exception as e:
             return f"删除题材卡失败：{e}"

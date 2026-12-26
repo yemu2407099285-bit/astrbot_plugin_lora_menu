@@ -35,6 +35,7 @@ import {
 import { listWorkflows, readWorkflow, saveWorkflow, checkWorkflow } from './scripts/lib/workflow.mjs';
 import { renderPage } from './scripts/lib/render.mjs';
 import { editPage, sourceVersion } from './scripts/lib/edit.mjs';
+import { generateReferenceSheet, attachReferenceUpload } from './scripts/lib/refsheet.mjs';
 import { createTasks } from './scripts/lib/tasks.mjs';
 import { compilePage } from './core/compile.mjs';
 import { normalizeCharacters } from './core/characters.mjs';
@@ -265,13 +266,16 @@ async function body(req, limit = 8 * 1024 * 1024) {
 
 /** data:image/png;base64,… → { buffer, ext }；不是图片就返回 null */
 function decodeDataUrl(raw) {
-  const text = String(raw || '').trim();
-  const hit = text.match(/^data:image\/(png|jpeg|jpg|webp);base64,([\s\S]+)$/i);
-  if (!hit) return null;
+  if (typeof raw !== 'string') return null;
+  const hit = raw.trim().match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/]+={0,2})$/i);
+  if (!hit || (hit[2].includes('=') ? hit[2].length % 4 !== 0 : hit[2].length % 4 === 1)) return null;
   const buffer = Buffer.from(hit[2], 'base64');
-  if (!buffer.length) return null;
-  const kind = hit[1].toLowerCase();
-  return { buffer, ext: kind === 'jpeg' || kind === 'jpg' ? 'jpg' : kind };
+  const ext = hit[1].toLowerCase().replace('jpeg', 'jpg');
+  if (buffer.length < 12) return null;
+  const valid = ext === 'png' ? buffer.readUInt32BE(0) === 0x89504e47 && buffer.readUInt32BE(4) === 0x0d0a1a0a
+    : ext === 'jpg' ? buffer.readUIntBE(0, 3) === 0xffd8ff
+    : buffer.toString('latin1', 0, 4) === 'RIFF' && buffer.toString('latin1', 8, 12) === 'WEBP';
+  return valid ? { buffer, ext } : null;
 }
 
 async function sendFile(res, file, type) {
@@ -349,6 +353,12 @@ async function revisionStamp(slug) {
 }
 
 // ---------------------------------------------------------------- 路由
+
+// 只比较角色表，不因页面或项目设置变化而拒绝无关编辑。版本只随响应返回。
+const charactersRev = project => createHash('sha256').update(JSON.stringify(project.characters)).digest('hex');
+const withCharactersRev = project => ({ ...project, charactersRev: charactersRev(project) });
+const staleCharacters = (payload, project) => payload.expectedCharactersRev != null &&
+  payload.expectedCharactersRev !== charactersRev(project);
 
 async function route(req, res, url) {
   const path = decodeURIComponent(url.pathname);
@@ -537,11 +547,18 @@ async function route(req, res, url) {
     if (method === 'POST') {
       const payload = await body(req);
       const cfg = await readConfig(CONFIG_DIR);
+      const defaults = {
+        style: cfg.defaults.style,
+        vertical: cfg.defaults.vertical,
+        ...(payload.defaults && typeof payload.defaults === 'object' ? payload.defaults : {}),
+      };
+      if (payload.style) defaults.style = String(payload.style);
       const project = await createProject(ARCHIVE, {
         name: payload.name,
         size: payload.size,
         canvas: payload.canvas || cfg.defaults.canvas,
-        defaults: { style: cfg.defaults.style, vertical: cfg.defaults.vertical },
+        defaults,
+        useRefs: Boolean(payload.useRefs),
       });
       if (payload.withSamplePage) {
         await createPage(ARCHIVE, project.slug, {});
@@ -560,17 +577,20 @@ async function route(req, res, url) {
     if (['PUT','DELETE','PATCH'].includes(method) && tasks.list(1000).some(t=>t.project===slug && tasks.activeFor(slug,t.page)))
       return fail(res,409,'生成中，请稍后编辑');
     if (rest === '') {
-      if (method === 'GET') return json(res, 200, project);
+      if (method === 'GET') return json(res, 200, withCharactersRev(project));
       if (method === 'PUT') {
         const payload = await body(req);
+        if (Array.isArray(payload.characters) && staleCharacters(payload, project))
+          return fail(res, 409, '角色表已更新，请重新打开角色表核对后再保存');
         if (payload.name) project.name = String(payload.name);
         if (payload.defaults) project.defaults = { ...(project.defaults || {}), ...payload.defaults };
         if (payload.generation) project.generation = { ...(project.generation || {}), ...payload.generation };
         if (Array.isArray(payload.canvas)) project.canvas = payload.canvas;
+        if (typeof payload.useRefs === 'boolean') project.useRefs = payload.useRefs;
         if (payload.params) project.params = { ...(project.params || {}), ...payload.params };
         if (Array.isArray(payload.characters)) project.characters = normalizeCharacters(payload.characters);
         await saveProject(ARCHIVE, project);
-        return json(res, 200, project);
+        return json(res, 200, withCharactersRev(project));
       }
       if (method === 'DELETE') {
         await removeProject(ARCHIVE, slug);
@@ -603,6 +623,35 @@ async function route(req, res, url) {
       return json(res, 200, store);
     }
 
+    if (rest === 'refs/upload' && method === 'POST') {
+      const payload = await body(req, 32 * 1024 * 1024);
+      if (staleCharacters(payload, project)) return fail(res, 409, '角色表已更新，请重新打开角色表核对后再操作');
+      const upload = decodeDataUrl(payload.data || payload.image);
+      if (!upload) return fail(res, 400, '参考图格式不对：要 data:image/png|jpeg|webp;base64,…');
+      try {
+        const result = await attachReferenceUpload({
+          dir: ARCHIVE,
+          slug,
+          project,
+          characterId: payload.characterId,
+          variantId: payload.variantId || '',
+          buffer: upload.buffer,
+          ext: upload.ext,
+          note: payload.note,
+        });
+        return json(res, 200, {
+          ok: true,
+          image: result.image,
+          url: result.url ?? result.image,
+          file: result.file,
+          ref: result.ref,
+          project: withCharactersRev(result.project),
+        });
+      } catch (err) {
+        return fail(res, err.status || 400, err.message);
+      }
+    }
+
     const pageMatch = rest.match(/^pages\/([^/]+)(?:\/(compile|render|edit))?$/);
     if (pageMatch) {
       const pageId = safe(pageMatch[1]);
@@ -617,6 +666,8 @@ async function route(req, res, url) {
 
       if (action === 'render' && method === 'POST') {
         const payload = await body(req);
+        if (payload.expectedRev != null && payload.expectedRev !== page.rev)
+          return fail(res, 409, '页面已更新，请核对内容后重试');
         const config = await readConfig(CONFIG_DIR);
         if (tasks.activeFor(slug, page.id)) return fail(res, 409, '这一页已经有一个生成任务在排队或正在跑了');
         const task = tasks.add({
@@ -631,6 +682,8 @@ async function route(req, res, url) {
           const project = await getProject(ARCHIVE,slug);
           const page = project && await getPage(ARCHIVE,slug,pageId);
           if (!page) throw Error('页面已删除');
+          if (payload.expectedRev != null && payload.expectedRev !== page.rev)
+            throw Error('排队期间页面已更新，请重新提交');
           const result = await renderPage({
             dir: ARCHIVE,
             configDir: CONFIG_DIR,
@@ -649,6 +702,8 @@ async function route(req, res, url) {
       if (action === 'edit' && method === 'POST') {
         // 涂鸦图是整页 PNG 的 data URL，比普通请求大得多
         const payload = await body(req, 32 * 1024 * 1024);
+        if (payload.expectedRev != null && payload.expectedRev !== page.rev)
+          return fail(res, 409, '页面已更新，请核对内容后重试');
         const config = await readConfig(CONFIG_DIR);
         const overlay = decodeDataUrl(payload.overlay);
         if (payload.overlay && !overlay) return fail(res, 400, '涂鸦图格式不对：要 data:image/png;base64,…');
@@ -667,6 +722,8 @@ async function route(req, res, url) {
           const project = await getProject(ARCHIVE,slug);
           const page = project && await getPage(ARCHIVE,slug,pageId);
           if (!page) throw Error('页面已删除');
+          if (payload.expectedRev != null && payload.expectedRev !== page.rev)
+            throw Error('排队期间页面已更新，请重新提交');
           const result = await editPage({
             dir: ARCHIVE,
             configDir: CONFIG_DIR,
@@ -702,7 +759,10 @@ async function route(req, res, url) {
       }
       if (method === 'PUT') {
         const payload = await body(req);
-        const next = { ...page, ...payload, id: page.id };
+        const {expectedRev, ...changes} = payload;
+        if (expectedRev != null && expectedRev !== page.rev)
+          return fail(res, 409, '页面已被其他编辑器更新，请保留当前修改并核对新版本');
+        const next = { ...page, ...changes, id: page.id };
         if (!payload.replaceItems) {
           // 局部更新：按 id 合并，避免把没提到的 item 删掉
           const map = new Map(page.items.map((it) => [it.id, it]));
@@ -772,6 +832,55 @@ function importmap(vendored) {
 // ---------------------------------------------------------------- 启动
 
 let writes = Promise.resolve();
+async function withWrite(fn) {
+  const previous = writes;
+  let release;
+  writes = new Promise(resolve => { release = resolve; });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    // 连接关闭不能提前释放正在进行的写入。
+    release();
+  }
+}
+
+async function generateRef(req, res, slug) {
+  const payload = await body(req);
+  // 30 秒仅限收包。上传、生成、取图各自使用 ComfyClient 的超时。
+  req.setTimeout(0);
+  const { project, config } = await withWrite(async () => ({
+    project: await getProject(ARCHIVE, slug),
+    config: await readConfig(CONFIG_DIR),
+  }));
+  if (res.destroyed) return;
+  if (!project) return fail(res, 404, '项目不存在');
+  if (staleCharacters(payload, project)) return fail(res, 409, '角色表已更新，请重新打开角色表核对后再操作');
+  // findTarget 会规范化角色表，须在调用前保留原始版本，兼容未传版本的旧客户端。
+  const rev = charactersRev(project);
+  try {
+    const result = await generateReferenceSheet({
+      dir: ARCHIVE, configDir: CONFIG_DIR, slug, project,
+      characterId: payload.characterId, variantId: payload.variantId || '',
+      opts: { config, seed: payload.seed },
+      commit: save => withWrite(async () => {
+        const latest = await getProject(ARCHIVE, slug);
+        if (!latest) throw Object.assign(Error('项目已删除，参考图未保存'), { status: 404 });
+        if (latest.createdAt !== project.createdAt || charactersRev(latest) !== rev)
+          throw Object.assign(Error('生成期间项目或角色表已更新，参考图未保存，请刷新后重试'), { status: 409 });
+        return save(latest);
+      }),
+    });
+    return json(res, 200, {
+      ok: true, image: result.image, url: result.url, file: result.file,
+      seed: result.seed, workflow: result.workflow, derived: result.derived,
+      ms: result.ms, ref: result.ref, project: withCharactersRev(result.project),
+    });
+  } catch (err) {
+    return fail(res, err.status || 400, err.message);
+  }
+}
+
 import {requestObject,nonce} from '../http-guards.mjs';
 
 const frameKey = nonce();
@@ -818,17 +927,15 @@ const server = createServer(async (req, res) => {
 
     if (['POST','PUT','PATCH'].includes(req.method) && req.headers.origin && req.headers['content-length'] !== '0' &&
         !/^application\/json(;|$)/i.test(req.headers['content-type'] || '')) return fail(res,415,'需要 JSON');
-    if (!['GET','HEAD'].includes(req.method)) {
-      const previous = writes;
-      let release;
-      const completion = new Promise(resolve=>{release=resolve;});
-      writes = previous.then(()=>completion);
-      res.once('finish', release); res.once('close', release);
-      req.setTimeout(30000,()=>req.destroy());
-      await previous;
-      if (res.destroyed) return;
+    const writing = !['GET', 'HEAD'].includes(req.method);
+    if (writing) {
+      req.setTimeout(30000, () => req.destroy());
+      const ref = req.method === 'POST' && decodeURIComponent(url.pathname).match(/^\/api\/projects\/([^/]+)\/refs\/generate$/);
+      if (ref) return await generateRef(req, res, safe(ref[1]));
     }
-    const handled = await route(req, res, url);
+    const handled = writing
+      ? await withWrite(() => res.destroyed ? undefined : route(req, res, url))
+      : await route(req, res, url);
     if (handled !== false) return;
     if (req.method === 'GET') return await serveStatic(req, res, url.pathname);
     return fail(res, 404, '未找到');
