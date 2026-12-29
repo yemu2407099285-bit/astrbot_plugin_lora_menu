@@ -656,7 +656,7 @@
     items: [], itemByLoader: new Map(), itemByFile: new Map(), cats: [], presets: [], packs: null,
     workflows: [], models: [], currentWf: '',
     mFilt: 'all', cFilt: '', loraKw: '', loraLim: 18, presetSort: localStorage.getItem(LS.psort) || 'default',
-    chain: [], jobs: [], basket: [],
+    chain: [], style: null, jobs: [], basket: [],
     presetsLoaded: false, composeLoaded: false, loaded: false,
     // library
     libTab: 'char', libSrc: { char: 'all', cost: 'pack', pose: 'pack', scene: 'pack' },
@@ -677,11 +677,25 @@
   function copyText(t){ navigator.clipboard?.writeText(String(t||'')).then(()=>toast('已复制'),()=>toast('复制失败',true)); }
 
   function loadLocal(){
-    try{const d=JSON.parse(localStorage.getItem(LS.draft)||'{}');if(Array.isArray(d.chain))S.chain=d.chain.filter(c=>c&&c.loader).map(c=>({loader:String(c.loader),weight:Math.max(0,Math.min(2,Number(c.weight)||0.7))}));if(typeof d.pos==='string')$('posIn').value=d.pos;if(typeof d.neg==='string')$('negIn').value=d.neg;if(d.w!=null)$('wIn').value=d.w;if(d.h!=null)$('hIn').value=d.h;if(d.steps!=null)$('stepsIn').value=d.steps;if(d.cfg!=null)$('cfgIn').value=d.cfg;if(d.seed!=null)$('seedIn').value=d.seed;if(typeof d.wf==='string')S.currentWf=d.wf;if(typeof d.base==='string')$('baseSel').dataset.want=d.base;if(typeof d.samp==='string')$('sampSel').value=d.samp;if(typeof d.sched==='string')$('schedSel').value=d.sched;if(d.sf)$('stepsForce').checked=true;}catch{}
+    try{const d=JSON.parse(localStorage.getItem(LS.draft)||'{}');if(Array.isArray(d.chain))S.chain=d.chain.filter(c=>c&&c.loader).map(c=>({loader:String(c.loader),weight:chainWeight(c.weight)}));S.style=d.style||null;
+        if(typeof d.pos==='string')$('posIn').value=d.pos;if(typeof d.neg==='string')$('negIn').value=d.neg;if(d.w!=null)$('wIn').value=d.w;if(d.h!=null)$('hIn').value=d.h;if(d.steps!=null)$('stepsIn').value=d.steps;if(d.cfg!=null)$('cfgIn').value=d.cfg;if(d.seed!=null)$('seedIn').value=d.seed;if(typeof d.wf==='string')S.currentWf=d.wf;if(typeof d.base==='string')$('baseSel').dataset.want=d.base;if(typeof d.samp==='string')$('sampSel').value=d.samp;if(typeof d.sched==='string')$('schedSel').value=d.sched;if(d.sf)$('stepsForce').checked=true;}catch{}
     try{const j=JSON.parse(localStorage.getItem(LS.jobs)||'[]');if(Array.isArray(j))S.jobs=j.slice(0,25);}catch{}
     try{const b=JSON.parse(localStorage.getItem(LS.bsk)||'[]');if(Array.isArray(b))S.basket=b.filter(Boolean);}catch{}
   }
-  function saveDraft(){ try{localStorage.setItem(LS.draft,JSON.stringify({chain:S.chain,pos:$('posIn').value,neg:$('negIn').value,w:$('wIn').value,h:$('hIn').value,steps:$('stepsIn').value,cfg:$('cfgIn').value,seed:$('seedIn').value,wf:$('wfSel').value||S.currentWf||'',base:$('baseSel').value||'',samp:$('sampSel').value||'',sched:$('schedSel').value||'',sf:$('stepsForce').checked}));}catch{} }
+  // A local draft can use a different preset than the desktop, even for identical loaders.
+  function setStyle(presetId, presetPrompt = '') {
+    S.style = { key: JSON.stringify(S.chain), presetId, presetPrompt };
+  }
+  function activeStyle() {
+    if (S.style?.key !== JSON.stringify(S.chain)) S.style = null;
+    return S.style?.presetId ? {presetId:S.style.presetId} : {presetPrompt:S.style?.presetPrompt || ''};
+  }
+  function chainWeight(value) {
+    const n = Number(value ?? 1);
+    return Number.isFinite(n) ? Math.max(-2, Math.min(2, n)) : 1;
+  }
+  function saveDraft(){
+    activeStyle(); try{localStorage.setItem(LS.draft,JSON.stringify({style: S.style, chain:S.chain,pos:$('posIn').value,neg:$('negIn').value,w:$('wIn').value,h:$('hIn').value,steps:$('stepsIn').value,cfg:$('cfgIn').value,seed:$('seedIn').value,wf:$('wfSel').value||S.currentWf||'',base:$('baseSel').value||'',samp:$('sampSel').value||'',sched:$('schedSel').value||'',sf:$('stepsForce').checked}));}catch{} }
   function saveJobs(){ try{localStorage.setItem(LS.jobs,JSON.stringify(S.jobs.slice(0,25)));}catch{} }
   function saveBsk(){ try{localStorage.setItem(LS.bsk,JSON.stringify(S.basket));}catch{} renderBskUI(); }
 
@@ -779,15 +793,15 @@
       </div>
       <div class="wrow">
         <button type="button" class="wstep" data-ws="-0.05" data-i="${i}">−</button>
-        <input type="range" min="0" max="2" step="0.05" value="${Number(c.weight)}" data-wr="${i}">
+        <input type="range" min="-2" max="2" step="0.05" value="${Number(c.weight)}" data-wr="${i}">
         <button type="button" class="wstep" data-ws="0.05" data-i="${i}">+</button>
         <span class="wval">${Number(c.weight).toFixed(2)}</span>
       </div>
     </div>`).join('');
     box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{S.chain.splice(Number(b.dataset.del),1);saveDraft();renderChain();renderLoraView();});
     box.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i),j=i+Number(b.dataset.mv);if(j<0||j>=S.chain.length)return;[S.chain[i],S.chain[j]]=[S.chain[j],S.chain[i]];saveDraft();renderChain();});
-    box.querySelectorAll('[data-wr]').forEach(r=>r.oninput=()=>{const i=Number(r.dataset.wr),v=Math.max(0,Math.min(2,Number(r.value)));S.chain[i].weight=Number(v.toFixed(2));r.parentElement.querySelector('.wval').textContent=v.toFixed(2);saveDraft();});
-    box.querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i),v=Math.max(0,Math.min(2,Number(S.chain[i].weight)+Number(b.dataset.ws)));S.chain[i].weight=Number(v.toFixed(2));saveDraft();renderChain();});
+    box.querySelectorAll('[data-wr]').forEach(r=>r.oninput=()=>{const i=Number(r.dataset.wr),v=Math.max(-2,Math.min(2,Number(r.value)));S.chain[i].weight=Number(v.toFixed(2));r.parentElement.querySelector('.wval').textContent=v.toFixed(2);saveDraft();});
+    box.querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.i),v=Math.max(-2,Math.min(2,Number(S.chain[i].weight)+Number(b.dataset.ws)));S.chain[i].weight=Number(v.toFixed(2));saveDraft();renderChain();});
   }
 
   // ── LoRA View ──
@@ -800,9 +814,7 @@
   }
   function natCmp(a, b){ return String(a||'').localeCompare(String(b||''), 'zh-CN', { numeric: true, sensitivity: 'base' }); }
   function isActivePreset(p){
-    if(!p||!Array.isArray(p.chain)||!p.chain.length||p.chain.length!==S.chain.length)return false;
-    const set=new Set(S.chain.map(c=>c.loader));
-    return p.chain.every(c=>set.has(c.loader));
+    return !!p.id && p.id === activeStyle().presetId;
   }
   function syncPresetSortUI(){
     $('presetSortChips').querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.ps===S.presetSort));
@@ -885,8 +897,9 @@
   }
   function applyPreset(pid, append){
     const p=S.presets.find(x=>x.id===pid); if(!p||!Array.isArray(p.chain))return;
-    const ch=p.chain.map(c=>({loader:c.loader,weight:Number(c.weight)||0.7}));
+    const ch=p.chain.map(c=>({loader:c.loader,weight:chainWeight(c.weight)}));
     S.chain = append ? S.chain.concat(ch.filter(x=>!isSel(x.loader))) : ch;
+    setStyle(p.id);
     saveDraft(); renderChainCounts(); renderLoraView(); closeDetail();
     toast(`已${append?'叠加':'套用'}「${p.name}」`); switchTab('compose'); switchCMode('gen');
   }
@@ -1131,7 +1144,8 @@
     box.querySelectorAll('[data-ru]').forEach(b=>b.onclick=()=>{
       const j=S.jobs[Number(b.dataset.ru)];if(!j)return;
       if(j.pos!=null)$('posIn').value=j.pos;if(j.neg!=null)$('negIn').value=j.neg;
-      if(Array.isArray(j.loras))S.chain=j.loras.map(c=>({loader:c.loader,weight:Number(c.weight)||0.7}));
+      S.style=j.style||null;
+      if(Array.isArray(j.loras))S.chain=j.loras.map(c=>({loader:c.loader,weight:chainWeight(c.weight)}));
       if(j.workflow!=null)$('wfSel').value=j.workflow;
       if(j.params){if(j.params.w!=null)$('wIn').value=j.params.w;if(j.params.h!=null)$('hIn').value=j.params.h;if(j.params.steps!=null)$('stepsIn').value=j.params.steps;if(j.params.cfg!=null)$('cfgIn').value=j.params.cfg;if(j.params.sampler)$('sampSel').value=j.params.sampler;if(j.params.scheduler)$('schedSel').value=j.params.scheduler;if(j.params.base)$('baseSel').value=j.params.base;}
       saveDraft();renderChainCounts();switchCMode('gen');toast('已回填整套参数');
@@ -1149,11 +1163,13 @@
     if($('baseSel').value)params.base=$('baseSel').value;if($('sampSel').value)params.sampler=$('sampSel').value;if($('schedSel').value)params.scheduler=$('schedSel').value;
     S.submitting=true;$('btnGen').disabled=true;$('btnGen').textContent='正在提交…';saveDraft();
     try{
-      const r=await api('/api/gen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pos,neg,workflow:wf,loras:S.chain.map(c=>({loader:c.loader,weight:Number(c.weight)})),params,stepsForce:$('stepsForce').checked})});
+      const loras = S.chain.map(c => ({loader:c.loader, weight:Number(c.weight)}));
+      const style = S.style;
+      const r=await api('/api/gen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pos,neg,workflow:wf,loras, ...activeStyle(),params,stepsForce:$('stepsForce').checked})});
       const j=await r.json().catch(()=>({}));
       if(!r.ok||!j.ok){toast(j.error||('提交失败 '+r.status),true);return;}
-      S.jobs.unshift({pid:j.pid,state:'running',pos,neg,workflow:j.workflow||wf,params,loras:S.chain.map(c=>({loader:c.loader,weight:Number(c.weight)})),images:[],error:null,started:Date.now()});
-      saveJobs();toast('已提交出图任务');switchCMode('jobs');schedulePoll(900);
+      S.jobs.unshift({pid:j.pid,state:'running',pos,neg,workflow:j.workflow||wf,params,loras, style,images:[],error:null,started:Date.now()});
+      saveJobs();toast(j.presetWarning || '已提交出图任务', !!j.presetWarning);switchCMode('jobs');schedulePoll(900);
     }catch(e){if(e.message!=='AUTH')toast('提交失败：'+e.message,true);}
     finally{S.submitting=false;$('btnGen').disabled=false;$('btnGen').textContent='✦ 开始生图';}
   }
@@ -1248,7 +1264,7 @@
         const found=S.items.find(x=>(x.loader||'').toLowerCase()===String(l.name||'').toLowerCase()||shortNm(x.stem||x.file||x.loader).toLowerCase()===base);
         if(found) matched.push({loader:found.loader,weight:Math.max(0,Math.min(2,Number(l.strength)||0.8))});
       }
-      if(matched.length) S.chain=matched;
+      if(matched.length) { S.chain=matched; S.style=null; }
     }
     saveDraft(); renderChainCounts(); $('lb').classList.remove('on'); switchTab('compose'); switchCMode('gen'); toast('已套用提示词、LoRA 和参数');
   };
@@ -1295,7 +1311,7 @@
   $('btnDice').onclick=()=>{$('seedIn').value='-1';saveDraft();toast('已设为随机种子');};
   $('btnGen').onclick=doGen;
   $('btnClrChain').onclick=()=>{S.chain=[];saveDraft();renderChain();renderLoraView();toast('已清空挂载链');};
-  $('btnSyncPC').onclick=async()=>{try{const j=await(await api('/api/selected')).json();if(Array.isArray(j.chain)){S.chain=j.chain.map(c=>({loader:c.loader,weight:Number(c.weight)||0.7}));saveDraft();renderChain();renderLoraView();toast(`已同步电脑挂载 ${S.chain.length} 条`);}}catch{}};
+  $('btnSyncPC').onclick=async()=>{try{const j=await(await api('/api/selected')).json();if(Array.isArray(j.chain)){S.chain=j.chain.map(c=>({loader:c.loader,weight:chainWeight(c.weight)})); setStyle(j.presetId,j.presetPrompt);saveDraft();renderChain();renderLoraView();toast(`已同步电脑挂载 ${S.chain.length} 条`);}}catch{}};
 
   $('galQ').oninput=(e)=>{S.galKw=e.target.value;S.galLim=18;renderGal();};
   function syncGalColsBtn(){ const b=$('btnGalCols'); if(b) b.textContent=S.galCols===2?'2列':'3列'; }

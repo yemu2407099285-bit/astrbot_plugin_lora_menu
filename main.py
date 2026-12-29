@@ -82,6 +82,9 @@ def _reload_hub():
             candidate = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(candidate)
             candidate._write_lock = _pc_hub._write_lock
+            if getattr(_pc_hub, "_qtc_update_manager", None) is not None:
+                candidate._qtc_update_manager = _pc_hub._qtc_update_manager
+                candidate._QTC_INDEX_LOCK = _pc_hub._QTC_INDEX_LOCK
             _pc_hub, _PC_HUB_MTIME = candidate, cur_mt
     except Exception:
         logger.exception("构图工坊热重载失败，继续使用上个版本")
@@ -171,7 +174,7 @@ def _ensure_local_comfy(wait_s: int = 90) -> tuple[bool, str]:
     """Ensure local 127.0.0.1:8188 ComfyUI is reachable; start it detached if stopped."""
     if _is_local_comfy_up():
         return True, "本机 ComfyUI (8188) 在线 ✅"
-    if not LOCAL_COMFY_PY.is_file() or not LOCAL_COMFY_MAIN.is_file():
+    if not LOCAL_COMFY_PY or not LOCAL_COMFY_MAIN or not LOCAL_COMFY_PY.is_file() or not LOCAL_COMFY_MAIN.is_file():
         return False, f"未找到本机 ComfyUI 启动文件（{LOCAL_COMFY_MAIN}）"
 
     spawned: subprocess.Popen | None = None
@@ -206,7 +209,7 @@ def _ensure_local_comfy(wait_s: int = 90) -> tuple[bool, str]:
 
 def _colab_call(cmd: str, timeout: int = 320) -> dict[str, Any]:
     """Invoke colab_cloud.py in colab-monitor's venv and parse its JSON response."""
-    if not COLAB_PYTHON.exists() or not COLAB_SCRIPT.exists():
+    if not COLAB_PYTHON or not COLAB_SCRIPT or not COLAB_PYTHON.exists() or not COLAB_SCRIPT.exists():
         return {"ok": False, "msg": "未找到 colab_cloud.py 或 colab-monitor 运行环境"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -242,7 +245,7 @@ def _ensure_cloud_proxy(cloud_url: str | None = None) -> None:
     except OSError:
         listening = False
 
-    if not listening and CLOUD_PROXY_SCRIPT.exists():
+    if not listening and CLOUD_PROXY_SCRIPT and CLOUD_PROXY_SCRIPT.exists():
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
         try:
             subprocess.Popen(
@@ -603,7 +606,7 @@ def _allowed_target(target, media=False):
         return False
     if not raw.startswith("/") or "\\" in raw or any(x in ("", ".", "..") for x in raw.split("/")[1:]):
         return False
-    if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+|prompt-craft/mat-img|roulette/img/.+)", raw):
+    if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+|prompt-craft/(?:mat|qtc)-img|roulette/img/.+)", raw):
         return True
     return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|roulette|secret-chat|models|comfy)(?:/.*)?",raw))
 
@@ -773,6 +776,10 @@ class LoraMenuPlugin(Star):
     # ---------- 生命周期 ----------
 
     async def initialize(self) -> None:
+        try:
+            await _pc_hub.qtc_start_updates()
+        except Exception:
+            logger.exception("法典自动检查启动失败，仍可在法典内手动重试")
         for route, handler, methods, desc in (
             (f"{PLUGIN_NAME}/page", self._page, ["GET"], "绘图终端面板"),
             (f"{PLUGIN_NAME}/proxy", self._proxy, ["GET", "POST"], "面板 → 5178 转发"),
@@ -1089,6 +1096,68 @@ class LoraMenuPlugin(Star):
       window.parent.postMessage({ __roul_req: 1, id: id, method: method, path: mapped, body: body }, '*');
     });
   };
+  var imgInflight = new Map(), imgQueue = [], imgActive = 0, IMG_MAX_CONC = 6;
+  function settleImg(src, dataUrl){
+    var list = imgInflight.get(src) || [];
+    imgInflight.delete(src);
+    if (dataUrl) {
+      if (imgCache.size > 240) imgCache.delete(imgCache.keys().next().value);
+      imgCache.set(src, dataUrl);
+    }
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (!el || !el.isConnected || el.getAttribute('data-roul-src') !== src) continue;
+      if (dataUrl) el.setAttribute('src', dataUrl);
+      else el.dispatchEvent(new Event('error'));
+    }
+  }
+  function pumpImg(){
+    while (imgActive < IMG_MAX_CONC && imgQueue.length) {
+      var src = imgQueue.shift();
+      var list = imgInflight.get(src);
+      if (!list || !list.some(function(el){ return el && el.isConnected && el.getAttribute('data-roul-src') === src; })) {
+        imgInflight.delete(src);
+        continue;
+      }
+      imgActive++;
+      (function(s){
+        var id = 'ri_' + frameId + (++seq);
+        var tm = setTimeout(function(){
+          if (!imgPend.has(id)) return;
+          imgPend.delete(id);
+          imgActive = Math.max(0, imgActive - 1);
+          settleImg(s, '');
+          pumpImg();
+        }, 30000);
+        imgPend.set(id, function(msg){
+          clearTimeout(tm);
+          imgActive = Math.max(0, imgActive - 1);
+          settleImg(s, msg && msg.dataUrl ? msg.dataUrl : '');
+          pumpImg();
+        });
+        window.parent.postMessage({ __roul_img: 1, id: id, path: '/api/roulette/img' + s }, '*');
+      })(src);
+    }
+  }
+  function loadImgNow(el){
+    if (!el || !el.isConnected) return;
+    var src = el.getAttribute('data-roul-src') || '';
+    if (!src) return;
+    if (imgCache.has(src)) { el.setAttribute('src', imgCache.get(src)); return; }
+    var list = imgInflight.get(src);
+    if (list) { if (list.indexOf(el) < 0) list.push(el); return; }
+    imgInflight.set(src, [el]);
+    imgQueue.push(src);
+    pumpImg();
+  }
+  var io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(function(entries){
+    for (var i = 0; i < entries.length; i++) {
+      if (!entries[i].isIntersecting) continue;
+      var el = entries[i].target;
+      io.unobserve(el);
+      loadImgNow(el);
+    }
+  }, { rootMargin: '600px 0px' }) : null;
   function rewriteImg(el){
     if (!el || el.tagName !== 'IMG') return;
     var src = el.getAttribute('src') || '';
@@ -1096,26 +1165,32 @@ class LoraMenuPlugin(Star):
     el.setAttribute('data-roul-src', src);
     el.removeAttribute('src');
     if (imgCache.has(src)) { el.setAttribute('src', imgCache.get(src)); return; }
-    var id = 'ri_' + frameId + (++seq);
-    imgPend.set(id, function(msg){
-      if (msg && msg.dataUrl) {
-        if (imgCache.size > 240) imgCache.delete(imgCache.keys().next().value);
-        imgCache.set(src, msg.dataUrl);
-        if (el.getAttribute('data-roul-src') === src) el.setAttribute('src', msg.dataUrl);
-      }
-    });
-    window.parent.postMessage({ __roul_img: 1, id: id, path: '/api/roulette/img' + src }, '*');
+    if (!io || el.getAttribute('loading') !== 'lazy' || el.closest('.modal,.hover-tip,.preset-save-modal')) {
+      loadImgNow(el);
+      return;
+    }
+    io.observe(el);
+  }
+  function unobserveRemoved(n){
+    if (!io || !n || n.nodeType !== 1) return;
+    if (n.tagName === 'IMG') io.unobserve(n);
+    else if (n.querySelectorAll) { n.querySelectorAll('img[data-roul-src]').forEach(function(el){ io.unobserve(el); }); }
   }
   var mo = new MutationObserver(function(muts){
     for (var i = 0; i < muts.length; i++) {
       var m = muts[i];
       if (m.type === 'attributes' && m.attributeName === 'src') rewriteImg(m.target);
-      else if (m.addedNodes) {
-        for (var j = 0; j < m.addedNodes.length; j++) {
-          var n = m.addedNodes[j];
-          if (n.nodeType !== 1) continue;
-          if (n.tagName === 'IMG') rewriteImg(n);
-          else if (n.querySelectorAll) { n.querySelectorAll('img[src^="/images/"]').forEach(rewriteImg); }
+      else {
+        if (m.removedNodes && io) {
+          for (var k = 0; k < m.removedNodes.length; k++) unobserveRemoved(m.removedNodes[k]);
+        }
+        if (m.addedNodes) {
+          for (var j = 0; j < m.addedNodes.length; j++) {
+            var n = m.addedNodes[j];
+            if (n.nodeType !== 1) continue;
+            if (n.tagName === 'IMG') rewriteImg(n);
+            else if (n.querySelectorAll) { n.querySelectorAll('img[src^="/images/"]').forEach(rewriteImg); }
+          }
         }
       }
     }
@@ -1224,12 +1299,12 @@ class LoraMenuPlugin(Star):
                 _pc_path = urllib.parse.urlsplit(target).path
                 if _pc_path in ("/api/prompt-craft/cloud-status", "/api/prompt-craft/cloud-switch"):
                     code, ct, raw = await self._handle_pc_cloud(
-                        quart_request.method, target, data
+                        req_method, target, data
                     )
                     return Response(raw, status=code, content_type=ct)
                 hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
                 code, ct, raw = await hub.handle_proxy_request(
-                    quart_request.method, target, data, context=self.context
+                    req_method, target, data, context=self.context
                 )
                 return Response(raw, status=code, content_type=ct)
             except Exception as e:
@@ -1263,7 +1338,7 @@ class LoraMenuPlugin(Star):
                 status=400, mimetype="application/json",
             )
 
-        if target.startswith("/api/prompt-craft/mat-img"):
+        if target.startswith(("/api/prompt-craft/mat-img", "/api/prompt-craft/qtc-img")):
             try:
                 hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
                 code, ct, raw = await hub.handle_proxy_request("GET", target, None, context=self.context)
@@ -1316,11 +1391,11 @@ class LoraMenuPlugin(Star):
             target += "?" + qs
         if not _allowed_target(target, True):
             return Response(status=403)
-        if target.startswith("/api/prompt-craft/mat-img"):
+        if target.startswith(("/api/prompt-craft/mat-img", "/api/prompt-craft/qtc-img")):
             try:
                 hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
                 code, ct, raw = await hub.handle_proxy_request("GET", target, None, context=self.context)
-                return Response(raw, status=code, content_type=ct, headers={"Cache-Control": "public, max-age=86400"})
+                return Response(raw, status=code, content_type=ct, headers={"Cache-Control": "private, max-age=86400"})
             except Exception as e:
                 return Response(f"素材图读取失败：{e}", status=500, mimetype="text/plain")
         if target.startswith("/api/roulette/img/"):
@@ -1329,7 +1404,7 @@ class LoraMenuPlugin(Star):
                 fwd = "/" + target[len("/api/roulette/img/"):]
                 code, ct, raw = await asyncio.to_thread(_raw, "GET", self._roul_base + fwd, None, "", 120)
                 mime = (ct or "").split(";")[0].strip() or "application/octet-stream"
-                return Response(raw, status=code, mimetype=mime, headers={"Cache-Control": "public, max-age=86400"})
+                return Response(raw, status=code, mimetype=mime, headers={"Cache-Control": "private, no-store"})
             except Exception as e:
                 return Response(f"轮盘图片读取失败：{e}", status=502, mimetype="text/plain")
         try:
@@ -1341,6 +1416,10 @@ class LoraMenuPlugin(Star):
 
     async def terminate(self) -> None:
         self._closing = self._secret_chat_closing = True
+        try:
+            await _pc_hub.qtc_stop_updates()
+        except Exception:
+            logger.exception("停止法典自动检查失败")
         async with self._secret_chat_lock:
             await self._stop_owned_secret_chat()
         watchers = list(self._watch_tasks)
@@ -1384,6 +1463,7 @@ class LoraMenuPlugin(Star):
             str(self.cfg.get("node_path") or "").strip(),
             shutil.which("node") or "",
             str(Path.home() / ".astrbot_launcher" / "components" / "nodejs" / "node.exe"),
+            r"F:\Node.js\node.exe",
             r"C:\Program Files\nodejs\node.exe",
             r"C:\Program Files (x86)\nodejs\node.exe",
         ]
@@ -1620,6 +1700,58 @@ class LoraMenuPlugin(Star):
 
     # ---------- 数据 ----------
 
+    @staticmethod
+    def _normalize_prompt_tags(raw: str) -> list[str]:
+        s = str(raw or "").strip()
+        if not s:
+            return []
+        seen: set[str] = set()
+        out: list[str] = []
+        for part in re.split(r"[,，\r\n]+", s):
+            tag = re.sub(r"\s+", " ", part.strip())
+            if not tag:
+                continue
+            key = tag.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(tag)
+        return out
+
+    @classmethod
+    def _extract_preset_prompt(cls, preset: dict | None) -> str:
+        if not isinstance(preset, dict):
+            return ""
+        for k in ("prompt", "effectivePrompt"):
+            val = str(preset.get(k) or "").strip()
+            if val:
+                return ", ".join(cls._normalize_prompt_tags(val))
+        desc = str(preset.get("desc") or "").strip()
+        if not desc:
+            return ""
+        def _trim_paren(s: str) -> str:
+            out = s.strip()
+            while out.endswith(")") and out.count(")") > out.count("("):
+                out = out[:-1].strip()
+            return out
+        pieces: list[str] = []
+        for m in re.finditer(
+            r"(?:画师串|画师标签|提示词前缀|触发词)(?:（[^）]*）|\([^)]*\))?(?:\s*[:：]\s*|\s+(?=[@A-Za-z0-9]))([^\r\n;；。）]+)",
+            desc,
+        ):
+            chunk = _trim_paren(m.group(1) or "")
+            if chunk:
+                pieces.append(chunk)
+        if not pieces:
+            for m in re.finditer(
+                r"(?:^|[\s,，、;；:：（(])(@[A-Za-z0-9_.\-]+(?:\([^)]*\))?(?: [A-Za-z0-9_.\-]+){0,2})",
+                desc,
+            ):
+                cleaned = _trim_paren(m.group(1) or "")
+                if cleaned.startswith("@"):
+                    pieces.append(cleaned)
+        return ", ".join(cls._normalize_prompt_tags(", ".join(pieces)))
+
     async def presets(self) -> list[dict]:
         j = await self.api("GET", "/api/presets", timeout=15)
         return list((j or {}).get("presets") or [])
@@ -1744,6 +1876,9 @@ class LoraMenuPlugin(Star):
         width: int = 0,
         height: int = 0,
         workflow: str = "",
+        preset_id: str = "",
+        preset_prompt: str | None = None,
+        warnings: list[str] | None = None,
     ) -> str:
         chain = list(chain if chain is not None else await self.selected())
         loras = [
@@ -1770,6 +1905,10 @@ class LoraMenuPlugin(Star):
             "stepsForce": bool(eff_steps > 0),
             "workflowResolution": not (width and height),
         }
+        if (preset_id or "").strip():
+            body["presetId"] = str(preset_id).strip()
+        if preset_prompt is not None:
+            body["presetPrompt"] = str(preset_prompt).strip()
         # neg 故意不传：留空会让服务端把你管理器里存的负向词一起丢掉，
         # 不传它才会 fallback 到 forge.json 里的 negative。
         neg = str(self.cfg.get("negative") or "").strip()
@@ -1783,6 +1922,8 @@ class LoraMenuPlugin(Star):
         pid = str(j.get("pid") or "")
         if not pid:
             raise BridgeError(f"没拿到 pid：{j}")
+        if warnings is not None and j.get("presetWarning"):
+            warnings.append(str(j["presetWarning"]))
         logger.info(f"[{PLUGIN_NAME}] 提交 pid={pid} loras={len(loras)} prompt={prompt[:40]}")
         return pid
 
@@ -1796,7 +1937,8 @@ class LoraMenuPlugin(Star):
         t.add_done_callback(self._watch_tasks.discard)
 
     async def _watch(self, pid: str, umo: str, label: str) -> None:
-        deadline = time.time() + float(self.cfg.get("gen_timeout_s") or 420)
+        timeout = float(self.cfg.get("gen_timeout_s") or 420)
+        deadline = time.time() + timeout
         interval = max(1.0, float(self.cfg.get("poll_interval_s") or 3))
         last = ""
         while time.time() < deadline:
@@ -1810,6 +1952,11 @@ class LoraMenuPlugin(Star):
                 last = str(e)
                 continue
             state = st.get("state")
+            if state == "pending" and st.get("queued"):
+                # Do not charge the plugin queue against the rendering timeout.
+                deadline = time.time() + timeout
+                last = str(st.get("msg") or "排队中")
+                continue
             if state == "unknown":
                 last = str(st.get("msg") or last or "还没进历史，可能在排队")
                 continue
@@ -2121,8 +2268,19 @@ class LoraMenuPlugin(Star):
                     yield event.plain_result("怎么写：/lora 用 画风4 沙滩上穿白裙的少女")
                     return
                 chain = None
-                preset = next((p for p in await self.presets() if rest[0].casefold() in (str(p.get('name')).casefold(),str(p.get('id')).casefold())),None)
+                # Prefer the longest complete name, including spaces in saved preset names.
+                preset = None
                 prompt_words = rest
+                prefix = " ".join(rest).casefold()
+                used = 0
+                for candidate in await self.presets():
+                    for field in ("id", "name"):
+                        words = str(candidate.get(field) or "").split()
+                        key = " ".join(words).casefold()
+                        if len(words) > used and (prefix == key or prefix.startswith(key + " ")):
+                            preset, used = candidate, len(words)
+                p_id = ""
+                p_prompt: str | None = None
                 if preset:
                     chain = await asyncio.to_thread(self.chain_for, preset)
                     if not chain:
@@ -2130,15 +2288,20 @@ class LoraMenuPlugin(Star):
                             f"画风「{preset.get('name')}」读不出链子，看一眼 presets_file 配的对不对"
                         )
                         return
-                    prompt_words = rest[1:]
-                    tag = f"画风「{preset.get('name')}」{len(chain)} 条"
+                    prompt_words = rest[used:]
+                    p_id = str(preset.get("id") or "")
+                    p_prompt = self._extract_preset_prompt(preset)
+                    tag = f"画风「{preset.get('name')}」{len(chain)} 条" + (" + 自动触发词" if p_prompt else "")
                 else:
                     tag = "当前挂的 lora"
                 prompt = " ".join(prompt_words).strip()
                 if not prompt:
                     yield event.plain_result("提示词呢？/lora 用 画风4 沙滩上的少女")
                     return
-                pid = await self.submit_gen(prompt, chain)
+                warnings = []
+                pid = await self.submit_gen(prompt, chain, preset_id=p_id, preset_prompt=p_prompt, warnings=warnings)
+                if warnings:
+                    tag = warnings[0]
                 self.watch(pid, umo, prompt[:30])
                 yield event.plain_result(f"提交了（{tag}），出完直接把图发你")
                 return
@@ -2321,12 +2484,12 @@ class LoraMenuPlugin(Star):
                         summary = await asyncio.to_thread(_cloudstudio_power, False, previous)
                         stopped = "已自动停止" in summary
                     if not stopped:
-                        return False, f"{status}，已切回本机，未确认云端停止：{summary}"
+                        summary = f"⚠️ 未确认云端停止：{summary}"
                 try:
                     wf = await self._ensure_local_workflow_compatible()
                 except Exception as exc:
                     return False, f"本机已就绪，{summary}。工作流同步失败：{exc}"
-                return True, "\n".join(filter(None, ["已切回本机", status, wf, summary]))
+                return True, "\n".join(p for p in (f"已切回本机：{target}", status, wf, summary) if p)
 
             proxy_changed = False
             target = "http://127.0.0.1:18188"
@@ -2616,7 +2779,7 @@ class LoraMenuPlugin(Star):
 
     @filter.llm_tool(name="lora_presets")
     async def tool_presets(self, event: AstrMessageEvent):
-        """列出本机 lora 管理器里已保存的画风预设（名字、条数、id）。想知道能按哪些画风出图时先调这个。
+        """列出本机 lora 管理器里已保存的画风预设（名字、条数、id、附带触发词/画师串 prompt）。想知道能按哪些画风出图时先调这个。
 
         Args:
         """
@@ -2687,13 +2850,15 @@ class LoraMenuPlugin(Star):
         name: str,
         loras: str = "",
         desc: str = "",
+        prompt: str | None = None,
     ):
-        """把一组 LoRA 和权重保存（或更新）为本机 lora 管理器的画风预设（如"画风12"）。仅主人/管理员可用。
+        """把一组 LoRA 和权重（及可选的 @画师标签/触发词）保存或更新为本机 lora 管理器的画风预设（如"画风12"、"anima画风18"）。仅主人/管理员可用。
 
         Args:
             name(string): 要保存的预设名，比如"画风12"
             loras(string): 可选，LoRA 列表。支持 JSON 数组（如 [{"name":"nai5其一","weight":0.8}]）或逗号分隔串（如 "nai5其一 0.8, 鬼针草 0.6"）；留空则直接把当前管理器已勾选的 LoRA 存成该预设
             desc(string): 可选，预设说明
+            prompt(string): 可选，预设附带的画师标签或触发词（如 "@kumiyabe, @4x0style"）。省略时保留原手填值，传空串恢复从备注提取，出图时自动前置并去重
         """
         if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
             return "仅主人/管理员可保存画风预设。"
@@ -2728,12 +2893,16 @@ class LoraMenuPlugin(Star):
             payload: dict[str, Any] = {"op": "save", "name": preset_name, "chain": chain}
             if (desc or "").strip():
                 payload["desc"] = desc.strip()
+            if prompt is not None:
+                payload["prompt"] = prompt.strip()
             res = await self.api("POST", "/api/presets", payload, timeout=20)
             if not (res or {}).get("ok"):
                 return f"保存失败：{res}"
             action = "已更新" if res.get("replaced") else "已新建"
             detail = ", ".join(f"{Path(c.get('loader') or c.get('name') or '').name}({_weight(c.get('weight'))})" for c in chain)
-            return f"{action}预设「{res.get('name', preset_name)}」（共 {len(chain)} 条）：{detail}"
+            eff_p = str(res.get("effectivePrompt") or res.get("prompt") or "").strip()
+            p_txt = f"；附带触发词：{eff_p}" if eff_p else ""
+            return f"{action}预设「{res.get('name', preset_name)}」（共 {len(chain)} 条）：{detail}{p_txt}"
         except Exception as e:
             return f"保存预设失败：{e}"
 
@@ -2817,13 +2986,17 @@ class LoraMenuPlugin(Star):
         try:
             chain = None
             tag = "当前 lora"
+            p_id = ""
+            p_prompt: str | None = None
             if preset:
                 p = await self.pick_preset(preset)
                 if p:
                     chain = await asyncio.to_thread(self.chain_for, p)
                     if not chain:
                         return f"画风「{p.get('name')}」读不出链子，presets.json 里没这条。"
-                    tag = f"画风「{p.get('name')}」"
+                    p_id = str(p.get("id") or "")
+                    p_prompt = self._extract_preset_prompt(p)
+                    tag = f"画风「{p.get('name')}」" + ("（已自动带触发词）" if p_prompt else "")
                 else:
                     return f"没有叫「{preset}」的画风，先调 lora_presets 看有哪些。"
             wf_exact = ""
@@ -2835,7 +3008,10 @@ class LoraMenuPlugin(Star):
                     return f"没有叫「{workflow}」的工作流，可用：{', '.join(names)}"
                 wf_exact = str(picked["name"])
                 tag += f" · 工作流「{wf_exact}」"
-            pid = await self.submit_gen(prompt, chain, steps=steps, workflow=wf_exact)
+            warnings = []
+            pid = await self.submit_gen(prompt, chain, steps=steps, workflow=wf_exact, preset_id=p_id, preset_prompt=p_prompt, warnings=warnings)
+            if warnings:
+                tag = warnings[0]
             self.watch(pid, event.unified_msg_origin, prompt[:30])
             return f"提交了（{tag}），出完图直接发到聊天里。"
         except Exception as e:
@@ -2951,7 +3127,7 @@ class LoraMenuPlugin(Star):
             "不要自己写 python 脚本去提交或轮询。如用代码查进度，必须请求 GET http://127.0.0.1:5179/api/gen?pid=<pid>，"
             "严禁直接访问 127.0.0.1:8188/history 或 8188/queue（云端模式下任务在 18188 云端代理，本机 8188 上没有记录）。"
             "不知道有哪些画风就先调 lora_presets；不知道有哪些工作流/云端用哪个工作流就先调 lora_workflows，需要切换默认工作流调 lora_switch_workflow(workflow, cloud)（用户也可发 /y 指令切换）；"
-            "主人要查库里的 LoRA 调 lora_search，要把一组 LoRA 存成/更新为预设（如画风12）调 lora_save_preset(name, loras, desc)。"
+            "主人要查库里的 LoRA 调 lora_search，要把一组 LoRA 存成/更新为预设（如画风12、带 @画师串/触发词的 Anima 预设）调 lora_save_preset(name, loras, desc, prompt)，套用预设出图时后端会自动拼入该预设的触发词并去重。"
             "出图要两三分钟，别承诺秒回。\n"
             "【测图与题材沉淀】只要用户发图或引用图说「测图/测一下/数值体检/AI深度解析/存成题材卡/沉淀成题材卡/写入 genres.md」，必须直接调用 genre_probe_and_save(save, target_id, title)，不要只口头概括；"
             "只要用户发来两张图（或引用图+发图）并说「对比/对比下两张图/对比这两张图/对比修卡/看看哪里画偏/修一下某题材卡（如 G-02）」，无论是否指定题材卡编号，都必须直接调用 genre_diff_fix(target_id, user_hint, save) 发出完整对比诊断与修正英文骨架聊天记录，禁止只口头对比而不调工具（不传 orig_ref/gen_ref 时工具会自动按 [引用图/图1=原图, 图2=生成图] 抓取）；"

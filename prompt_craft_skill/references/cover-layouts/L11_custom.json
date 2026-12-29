@@ -1,0 +1,89 @@
+{
+  "width": 1536,
+  "height": 864,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "single",
+    "meta": [
+      "doujinshi cover",
+      "multi-panel layout"
+    ],
+    "palette": [
+      "#FF4FA3",
+      "#2FD9E6",
+      "#F2EA2F",
+      "#16131C"
+    ],
+    "caption": "Framed by a single full-bleed key visual with two heroines centered slightly left over diagonal neon stripes, halftone dots and audio equalizer bars, the cover stacks a huge slanted white-outlined title across the top, a vertical yellow name band on the right edge, a black slanted tag bottom-left and glowing subtitle bottom-right, finished with graphic film-strip accents and bold comic ink borders. All characters are adult women in their twenties."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Main region spans center-left to right, medium shot from a slightly low angle: two young women posed back-to-back, one flashing a peace sign, the other holding a bass guitar, rim-lit by neon pink and cyan backlight.",
+      "bbox": [
+        240,
+        112,
+        1344,
+        848
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Perforated black film-strip bands sweep diagonally across the left and bottom-right corners, with halftone dot screens, star sparkles, equalizer bars and a guitar headstock crossing over the right vertical band.",
+      "bbox": [
+        16,
+        128,
+        1520,
+        832
+      ],
+      "tags": [
+        "overlapping_props"
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Large slanted katakana title across the top, white fill with heavy black outline and cyan-pink shadow, tilted upward to the right.",
+      "text": "迷子のメロディ",
+      "bbox": [
+        48,
+        16,
+        1216,
+        256
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical bright yellow band along the right edge carrying bold black vertical name text, overlapping the collage stripes.",
+      "text": "千早愛音／長崎そよ",
+      "bbox": [
+        1392,
+        64,
+        1520,
+        768
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Black skewed ribbon tag at lower-left with white bold lettering, sitting over the film-strip corner.",
+      "text": "opテーマ 01",
+      "bbox": [
+        64,
+        672,
+        384,
+        768
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Bottom-right subtitle in white glyphs with cyan outline and soft glow, layered over the waveform and filmstrip.",
+      "text": "迷いながら、前へ。",
+      "bbox": [
+        960,
+        736,
+        1424,
+        816
+      ]
+    }
+  ]
+}

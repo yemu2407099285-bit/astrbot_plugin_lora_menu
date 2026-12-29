@@ -153,8 +153,12 @@ state.store.settings = { ...DEFAULT_SETTINGS, ...DEFAULTS, ...(state.store.setti
 function validInstanceUrl(value) {
   try {
     const url = new URL(value);
-    return /^https?:\/\/[^/]/i.test(value) && !!url.hostname && !url.username && !url.password
-      && !/[?#\\\x00-\x1f\x7f]/.test(value);
+    if (!/^https?:\/\/[^/]/i.test(value) || !url.hostname || url.username || url.password
+      || /[?#\\\x00-\x1f\x7f]/.test(value)) return false;
+    const h = url.hostname.toLowerCase();
+    // 阻断云厂商元数据与零地址（保留 127.0.0.1 与局域网 ComfyUI）
+    if (h === '0.0.0.0' || h.startsWith('169.254.') || h === 'metadata.google.internal' || h === '::' || h === '[::]') return false;
+    return true;
   } catch { return false; }
 }
 
@@ -201,12 +205,166 @@ function persistLoras() {
   writeJSON(LORAS_FILE, state.loras);
 }
 
+function commitLoras(nextLoras) {
+  writeJSON(LORAS_FILE, nextLoras);
+  state.loras = nextLoras;
+}
+
 function persistRecords() {
   writeJSON(RECORDS_FILE, state.store);
 }
 
+function commitStore(nextStore) {
+  writeJSON(RECORDS_FILE, nextStore);
+  state.store = nextStore;
+}
+
+function commitSettings(nextSettings) {
+  const nextStore = { ...state.store, settings: nextSettings };
+  writeJSON(RECORDS_FILE, nextStore);
+  state.store = nextStore;
+}
+
 function persistPreviews() {
   writeJSON(PREVIEWS_FILE, state.previews);
+}
+
+function commitPreviews(nextPreviews) {
+  writeJSON(PREVIEWS_FILE, nextPreviews);
+  state.previews = Object.assign(Object.create(null), nextPreviews);
+}
+
+function parseStrictNumber(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t) return NaN;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  return NaN;
+}
+
+const BIAS_MODES = new Set(['off', 'score', 'rank', 'manual']);
+
+function validateSettingsPatch(patch, base = state.store.settings) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return { ok: false, error: '设置必须是 JSON 对象', fields: {} };
+  }
+  const fields = {};
+  const cleaned = {};
+  for (const key of ['prompt', 'negative', 'model', 'loraPrefix']) {
+    if (!Object.hasOwn(patch, key)) continue;
+    if (typeof patch[key] !== 'string') {
+      fields[key] = '必须是文本';
+    } else {
+      cleaned[key] = patch[key];
+    }
+  }
+  for (const [key, label] of [['width', '宽度'], ['height', '高度']]) {
+    if (!Object.hasOwn(patch, key)) continue;
+    const n = parseStrictNumber(patch[key]);
+    if (!Number.isInteger(n) || n < 64 || n > 4096) {
+      fields[key] = `${label}应为 64 到 4096 的整数`;
+    } else {
+      cleaned[key] = n;
+    }
+  }
+  if (Object.hasOwn(patch, 'steps')) {
+    const n = parseStrictNumber(patch.steps);
+    if (!Number.isInteger(n) || n < 1 || n > 100) fields.steps = '步数应为 1 到 100 的整数';
+    else cleaned.steps = n;
+  }
+  if (Object.hasOwn(patch, 'cfg')) {
+    const n = parseStrictNumber(patch.cfg);
+    if (!Number.isFinite(n) || n < 0 || n > 20) fields.cfg = 'CFG 应为 0 到 20 之间的数值';
+    else cleaned.cfg = round(n, 2);
+  }
+  for (const [key, label] of [['countMin', '最少数量'], ['countMax', '最多数量']]) {
+    if (!Object.hasOwn(patch, key)) continue;
+    const n = parseStrictNumber(patch[key]);
+    if (!Number.isInteger(n) || n < 1 || n > 12) fields[key] = `${label}应为 1 到 12 的整数`;
+    else cleaned[key] = n;
+  }
+  for (const [key, label] of [['weightMin', '最低权重'], ['weightMax', '最高权重']]) {
+    if (!Object.hasOwn(patch, key)) continue;
+    const n = parseStrictNumber(patch[key]);
+    if (!Number.isFinite(n) || n < 0 || n > 2) fields[key] = `${label}应为 0 到 2 之间的数值`;
+    else cleaned[key] = round(n, 2);
+  }
+  if (Object.hasOwn(patch, 'biasMode')) {
+    const m = String(patch.biasMode || '');
+    if (!BIAS_MODES.has(m)) fields.biasMode = '无效的加权模式';
+    else cleaned.biasMode = m;
+  }
+  if (Object.hasOwn(patch, 'biasStrength')) {
+    const n = parseStrictNumber(patch.biasStrength);
+    if (!Number.isFinite(n) || n < 0 || n > 3) fields.biasStrength = '加权强度应为 0 到 3 之间的数值';
+    else cleaned.biasStrength = round(n, 2);
+  }
+  if (Object.hasOwn(patch, 'batch')) {
+    const n = parseStrictNumber(patch.batch);
+    if (!Number.isInteger(n) || n < 1 || n > 20) fields.batch = '生成张数应为 1 到 20 的整数';
+    else cleaned.batch = n;
+  }
+  if (Object.hasOwn(patch, 'pinnedOnly')) {
+    if (typeof patch.pinnedOnly !== 'boolean') fields.pinnedOnly = '只跑固定项必须是布尔值';
+    else cleaned.pinnedOnly = patch.pinnedOnly;
+  }
+
+  const merged = { ...base, ...cleaned };
+  if (!fields.countMin && !fields.countMax && merged.countMin > merged.countMax) {
+    fields.countMin = '最少数量不能大于最多数量';
+    fields.countMax = '最多数量不能小于最少数量';
+  }
+  if (!fields.weightMin && !fields.weightMax && merged.weightMin > merged.weightMax) {
+    fields.weightMin = '权重下限不能大于上限';
+    fields.weightMax = '权重上限不能小于下限';
+  }
+  const keys = Object.keys(fields);
+  if (keys.length) {
+    return { ok: false, error: fields[keys[0]], fields };
+  }
+  return { ok: true, value: merged, cleaned };
+}
+
+function getPoolStatus(loras = state.loras) {
+  const list = Array.isArray(loras) ? loras : [];
+  const missing = list.filter((l) => l && l.missing);
+  const pinned = list.filter((l) => l && l.pinned === true && !l.missing);
+  const pinnedNames = new Set(pinned.map((l) => l.name));
+  const pool = list.filter((l) => l && l.enabled !== false && !l.missing && !pinnedNames.has(l.name));
+  return { pinned, pool, missing, pinnedNames };
+}
+
+function inspectWorkflowCapabilities() {
+  const wf = readJSON(WF_PATH, null);
+  if (!wf || typeof wf !== 'object') {
+    return { negativeSupported: false, negativeReason: '无法解析当前工作流，负向提示词能力未知' };
+  }
+  const sampler = resolveNode(wf, 'sampler');
+  const posNode = resolveNode(wf, 'positive');
+  const negLink = sampler?.node?.inputs?.negative;
+  if (Array.isArray(negLink) && negLink[0] != null) {
+    const target = wf[String(negLink[0])];
+    if (target?.class_type === 'ConditioningZeroOut') {
+      return {
+        negativeSupported: false,
+        negativeReason: '当前工作流使用零负向（ConditioningZeroOut），填写内容仅保存，不会写入采样器',
+      };
+    }
+    if (target && String(negLink[0]) !== posNode?.id && target.inputs && 'text' in target.inputs) {
+      return { negativeSupported: true, negativeReason: '' };
+    }
+  }
+  const negNode = resolveNode(wf, 'negative');
+  if (negNode && negNode.id !== posNode?.id && negNode.node?.inputs && 'text' in negNode.node.inputs) {
+    return { negativeSupported: true, negativeReason: '' };
+  }
+  return {
+    negativeSupported: false,
+    negativeReason: '当前工作流未连接独立负向文本编码节点，填写内容仅保存',
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -331,7 +489,7 @@ function buildWorkflow({ prompt, negative, loras, settings, seed }) {
 async function comfyFetch(url, options = {}, instance = activeInstance()) {
   let res;
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(90000), ...options });
+    res = await fetch(url, { signal: AbortSignal.timeout(90000), redirect: 'error', ...options });
   } catch (e) {
     console.error('[comfy]', e?.name || '请求失败');
     throw new Error(`连不上实例「${instance?.name || '默认'}」`);
@@ -373,11 +531,18 @@ function extractImages(obj, out = []) {
   return out;
 }
 
-async function comfyWait(promptId, instance, timeoutMs = 900000) {
+async function comfyWait(promptId, instance, timeoutMs = 900000, shouldAbort = null) {
   const started = Date.now();
+  const checkAbort = () => {
+    if (typeof shouldAbort === 'function' && shouldAbort()) {
+      throw Object.assign(new Error('已中断当前生成任务'), { aborted: true });
+    }
+  };
   while (Date.now() - started < timeoutMs) {
+    checkAbort();
     const res = await comfyFetch(`${instance.url}/history/${encodeURIComponent(promptId)}`, {}, instance);
     const hist = await res.json();
+    checkAbort();
     const entry = hist[promptId];
     if (entry) {
       if (entry.status && entry.status.status_str === 'error') {
@@ -387,17 +552,21 @@ async function comfyWait(promptId, instance, timeoutMs = 900000) {
       const images = extractImages(entry.outputs || {});
       if (images.length) return { entry, images };
     }
-    await new Promise((r) => setTimeout(r, 1500));
+    for (let step = 0; step < 10; step += 1) {
+      checkAbort();
+      await new Promise((r) => setTimeout(r, 150));
+    }
   }
   throw new Error(`等待 ComfyUI 超时（${Math.round(timeoutMs / 1000)} 秒）`);
 }
 
 // 老记录没存 prompt 时，去 ComfyUI 历史里反查这张图当时的正面提示词
-async function fetchPromptFromHistory(comfyInfo) {
+async function fetchPromptFromHistory(comfyInfo, instanceName = '') {
   const pid = comfyInfo?.promptId;
   if (!pid) return null;
+  const inst = (instanceName && state.instances.list.find((it) => it.name === instanceName)) || activeInstance();
   try {
-    const res = await comfyFetch(`${comfyBase()}/history/${pid}`);
+    const res = await comfyFetch(`${inst.url}/history/${encodeURIComponent(String(pid))}`, {}, inst);
     const hist = await res.json();
     const entry = hist[pid];
     const graph = entry?.prompt?.[2];
@@ -424,25 +593,36 @@ async function downloadImage(img, recordId) {
 }
 
 async function downloadImageAs(img, baseName, instance = activeInstance()) {
+  const MAX_IMG_BYTES = 64 * 1024 * 1024;
   const qs = new URLSearchParams({
     filename: img.filename,
     subfolder: img.subfolder || '',
     type: img.type || 'output',
   });
   const res = await comfyFetch(`${instance.url}/view?${qs}`, {}, instance);
+  const declaredLen = Number(res.headers?.get?.('content-length') || 0);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_IMG_BYTES) {
+    throw new Error('下载的图片体积超过 64 MB 限制');
+  }
   const buf = Buffer.from(await res.arrayBuffer());
-  const ext = path.extname(img.filename) || '.png';
+  if (buf.length > MAX_IMG_BYTES) {
+    throw new Error('下载的图片体积超过 64 MB 限制');
+  }
+  const rawExt = path.extname(String(img.filename || '')).toLowerCase();
+  const ext = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(rawExt) ? rawExt : '.png';
   // 名字里带上 ComfyUI 的原文件名：它本身唯一，就算记录 id 撞车也不会互相覆盖，
   // 出问题时还能拿这个名字直接回 ComfyUI output 里找原图。
-  const stem = path.basename(img.filename, path.extname(img.filename)) || 'img';
-  const name = `${baseName}_${stem}${ext}`;
+  const rawStem = path.basename(String(img.filename || ''), rawExt).replace(/[^A-Za-z0-9._\u4e00-\u9fa5-]/g, '_').replace(/^\.+/, '');
+  const stem = rawStem.slice(0, 80) || 'img';
+  const safeBase = String(baseName || 'img').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '') || 'img';
+  const name = `${safeBase}_${stem}${ext}`;
   fs.mkdirSync(IMG_DIR, { recursive: true });
-  const abs = path.join(IMG_DIR, name);
+  const abs = childPath(IMG_DIR, name);
   // 真撞到同名（理论上不会）就再加时间戳，绝不覆盖已有文件
   const finalName = fs.existsSync(abs)
-    ? `${baseName}_${stem}_${Date.now()}${ext}`
+    ? `${safeBase}_${stem}_${Date.now()}${ext}`
     : name;
-  fs.writeFileSync(path.join(IMG_DIR, finalName), buf);
+  fs.writeFileSync(childPath(IMG_DIR, finalName), buf);
   return `/images/${finalName}`;
 }
 
@@ -494,15 +674,15 @@ function biasMultiplier(name, settings, stats) {
   return Math.pow(clamped, strength);
 }
 
-function drawLoras(settings) {
+function drawLoras(settings, lorasList = state.loras, statsSnapshot = null) {
   // 固定 LoRA：直接进结果，且从随机池里剔除，绝不重复抽到（跳过已失效文件）
-  const pinned = state.loras.filter((l) => l.pinned === true && !l.missing);
-  const pinnedNames = new Set(pinned.map((l) => l.name));
+  const { pinned, pool } = getPoolStatus(lorasList);
 
-  const pool = state.loras.filter((l) => l.enabled !== false && !l.missing && !pinnedNames.has(l.name));
-
-  // 只抽固定项：不加任何随机 LoRA
+  // 只抽固定项：绝不允许空固定组出图，也绝不静默改成随机出图
   if (settings.pinnedOnly) {
+    if (!pinned.length) {
+      throw new Error('当前固定组为空（或固定项文件缺失），请先固定可用 LoRA 或关闭「只跑固定的」');
+    }
     return pinned.map((l) => {
       const { min, max } = loraRange(l, settings);
       return { name: l.name, weight: randFloat(min, max, 1), pinned: true };
@@ -515,7 +695,7 @@ function drawLoras(settings) {
     throw new Error('随机池是空的，先点排行榜里的行加入，或者固定一个 LoRA');
   }
 
-  const stats = computeStats();
+  const stats = statsSnapshot || computeStats();
   const mode = settings.biasMode || 'off';
   const take = Math.min(n, pool.length);
   const picked = take <= 0
@@ -543,22 +723,25 @@ function formatLoraData(loras) {
 }
 
 // 用给定 lora 组合跑一次工作流，图片存成 baseName
-async function runGeneration(loras, baseName, override = {}) {
+async function runGeneration(loras, baseName, override = {}, frozenInstance = null, onSubmitted = null, shouldAbort = null) {
   const settings = { ...state.store.settings, ...override };
-  const loraData = formatLoraData(loras);
   const seed = override.seed != null ? override.seed : randInt(1, 2 ** 48);
+  const caps = inspectWorkflowCapabilities();
+  const promptText = override.prompt != null ? override.prompt : settings.prompt;
+  const negativeText = override.negative != null ? override.negative : settings.negative;
   const wf = buildWorkflow({
-    prompt: override.prompt != null ? override.prompt : settings.prompt,
-    negative: override.negative != null ? override.negative : settings.negative,
+    prompt: promptText,
+    negative: negativeText,
     loras,
     settings,
     seed,
   });
 
   const started = Date.now();
-  const instance = activeInstance();
+  const instance = frozenInstance || activeInstance();
   const promptId = await comfySubmit(wf, instance);
-  const { images } = await comfyWait(promptId, instance);
+  if (typeof onSubmitted === 'function') onSubmitted({ promptId, instance });
+  const { images } = await comfyWait(promptId, instance, 900000, shouldAbort);
   const imageUrl = await downloadImageAs(images[0], baseName, instance);
 
   return {
@@ -567,7 +750,9 @@ async function runGeneration(loras, baseName, override = {}) {
     promptId,
     seed,
     elapsedMs: Date.now() - started,
-    usedSettings: settings,
+    usedSettings: { ...settings, prompt: promptText, negative: negativeText },
+    negativeApplied: !!caps.negativeSupported,
+    effectiveNegative: caps.negativeSupported ? String(negativeText || '') : '',
     instance: instance.name,
   };
 }
@@ -589,16 +774,31 @@ function appendRecord(record) {
   }
 }
 
-async function generateOne() {
-  const settings = state.store.settings;
-  const loras = drawLoras(settings);
+async function generateOne(opts = {}) {
+  const settings = opts.settings ? { ...state.store.settings, ...opts.settings } : { ...state.store.settings };
+  const lorasPool = Array.isArray(opts.lorasPool) ? opts.lorasPool : state.loras;
+  const loras = Array.isArray(opts.lorasOverride) && opts.lorasOverride.length
+    ? opts.lorasOverride.map((l) => ({ name: String(l.name), weight: round(Number(l.weight), 2), ...(l.pinned ? { pinned: true } : {}) }))
+    : drawLoras(settings, lorasPool, opts.statsSnapshot || null);
+
+  if (!loras.length) {
+    throw new Error('抽卡结果为空，无法生成不带用户 LoRA 的图片');
+  }
 
   // 主 lora 放最前，权重高的优先，和手工习惯一致
   loras.sort((a, b) => b.weight - a.weight);
 
   const nextId = nextRecordId();
 
-  const res = await runGeneration(loras, nextId);
+  const res = await runGeneration(
+    loras,
+    nextId,
+    settings,
+    opts.instance || null,
+    opts.onSubmitted || null,
+    opts.shouldAbort || null
+  );
+  const used = res.usedSettings || settings;
 
   const record = {
     id: nextId,
@@ -608,21 +808,158 @@ async function generateOne() {
     image: res.imageUrl,
     comfy: { promptId: res.promptId, ...res.image },
     seed: res.seed,
-    steps: settings.steps,
-    cfg: settings.cfg,
-    width: settings.width,
-    height: settings.height,
-    model: settings.model,
-    prompt: settings.prompt || '',
-    negative: settings.negative || '',
+    steps: used.steps,
+    cfg: used.cfg,
+    width: used.width,
+    height: used.height,
+    model: used.model,
+    prompt: used.prompt || '',
+    negative: used.negative || '',
+    effectiveNegative: res.effectiveNegative,
+    negativeApplied: res.negativeApplied,
     elapsedMs: res.elapsedMs,
     // 只记实例名，方便事后知道是哪台跑的；地址一律不落记录
     instance: res.instance,
     note: '',
+    ...(opts.rerolledFrom != null ? { rerolledFrom: opts.rerolledFrom } : {}),
   };
 
   appendRecord(record);
   return record;
+}
+
+/* ------------------------------------------------------------------ */
+/* 异步批次任务引擎（防 120s 桥接超时 + 冻结参数/实例/池快照）          */
+/* ------------------------------------------------------------------ */
+
+const batchJobs = new Map();
+const batchByClientKey = new Map();
+
+function publicBatchJob(job) {
+  if (!job) return null;
+  return {
+    id: job.id,
+    clientBatchId: job.clientBatchId || '',
+    status: job.status,
+    total: job.total,
+    done: job.done,
+    stopMode: job.stopMode || '',
+    instanceName: job.instance?.name || '',
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt || null,
+    createdIds: job.createdIds.slice(),
+    records: job.records.slice(),
+    errors: job.errors.slice(),
+    label: job.label || '',
+  };
+}
+
+function pruneBatchJobs() {
+  if (batchJobs.size <= 24) return;
+  const list = [...batchJobs.values()].sort((a, b) => a.startedAt - b.startedAt);
+  for (const job of list) {
+    if (batchJobs.size <= 24) break;
+    if (job.status === 'running' || job.status === 'stopping') continue;
+    batchJobs.delete(job.id);
+    if (job.clientBatchId && batchByClientKey.get(job.clientBatchId) === job.id) {
+      batchByClientKey.delete(job.clientBatchId);
+    }
+  }
+}
+
+function getActiveBatchJob() {
+  for (const job of batchJobs.values()) {
+    if (job.status === 'running' || job.status === 'stopping') return job;
+  }
+  return null;
+}
+
+function startBatchJob({ count, settings, clientBatchId = '', lorasOverride = null, rerolledFrom = null, label = '' }) {
+  if (clientBatchId && batchByClientKey.has(clientBatchId)) {
+    const existing = batchJobs.get(batchByClientKey.get(clientBatchId));
+    if (existing) return existing;
+  }
+  const active = getActiveBatchJob();
+  if (active) {
+    throw Object.assign(new Error('已有正在执行的生成批次，请等待完成或先停止'), { status: 409 });
+  }
+  // 冻结实例、参数、池和统计快照，本批次执行期间修改设置/池不影响本批剩余张数
+  const frozenInstance = { ...activeInstance() };
+  const frozenSettings = JSON.parse(JSON.stringify(settings));
+  const frozenLoras = JSON.parse(JSON.stringify(state.loras));
+  const frozenStats = computeStats();
+
+  // 提交前预检是否可抽卡，避免异步失败
+  if (!Array.isArray(lorasOverride) || !lorasOverride.length) {
+    drawLoras(frozenSettings, frozenLoras, frozenStats);
+  }
+
+  const id = 'job_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  const job = {
+    id,
+    clientBatchId: String(clientBatchId || ''),
+    status: 'running',
+    total: count,
+    done: 0,
+    stopMode: '',
+    stopRequested: false,
+    aborted: false,
+    currentPromptId: '',
+    instance: frozenInstance,
+    settings: frozenSettings,
+    lorasPool: frozenLoras,
+    statsSnapshot: frozenStats,
+    lorasOverride: Array.isArray(lorasOverride) && lorasOverride.length ? lorasOverride : null,
+    rerolledFrom,
+    label: label || (rerolledFrom != null ? `重跑 #${rerolledFrom}` : `抽卡生成 ${count} 张`),
+    startedAt: Date.now(),
+    finishedAt: null,
+    createdIds: [],
+    records: [],
+    errors: [],
+  };
+  batchJobs.set(id, job);
+  if (job.clientBatchId) batchByClientKey.set(job.clientBatchId, id);
+  pruneBatchJobs();
+
+  Promise.resolve().then(async () => {
+    try {
+      for (let i = 0; i < job.total; i += 1) {
+        if (job.stopRequested) break;
+        const rec = await generateOne({
+          settings: job.settings,
+          lorasPool: job.lorasPool,
+          statsSnapshot: job.statsSnapshot,
+          lorasOverride: job.lorasOverride,
+          instance: job.instance,
+          rerolledFrom: job.rerolledFrom,
+          onSubmitted: ({ promptId }) => { job.currentPromptId = promptId; },
+          shouldAbort: () => job.aborted,
+        });
+        job.currentPromptId = '';
+        job.done += 1;
+        job.createdIds.push(rec.id);
+        job.records.push(rec);
+        if (job.stopRequested) break;
+      }
+      if (job.aborted) job.status = 'stopped';
+      else if (job.stopRequested && job.done < job.total) job.status = 'stopped';
+      else job.status = 'done';
+    } catch (err) {
+      job.currentPromptId = '';
+      if (job.aborted) {
+        job.status = 'stopped';
+        job.errors.push('已中断当前生成任务');
+      } else {
+        job.status = job.done > 0 ? 'partial' : 'error';
+        job.errors.push(String(err?.message || err));
+      }
+    } finally {
+      job.finishedAt = Date.now();
+    }
+  });
+
+  return job;
 }
 
 /* ------------------------------------------------------------------ */
@@ -645,12 +982,6 @@ async function generatePreview(name, weight) {
   const old = state.previews[name];
   const res = await runGeneration([{ name, weight: w }], previewFileName(name));
 
-  // 删掉旧预览文件，避免堆积
-  if (old?.image?.startsWith('/images/preview-')) {
-    const oldPath = path.join(IMG_DIR, path.basename(old.image));
-    fs.promises.unlink(oldPath).catch(() => {});
-  }
-
   const preview = {
     name,
     image: res.imageUrl,
@@ -661,20 +992,27 @@ async function generatePreview(name, weight) {
     elapsedMs: res.elapsedMs,
   };
 
-  state.previews[name] = preview;
-  persistPreviews();
+  // 先持久化新索引，写盘成功再切换内存并清理旧预览文件
+  const nextPreviews = { ...state.previews, [name]: preview };
+  commitPreviews(nextPreviews);
+
+  if (old?.image?.startsWith('/images/preview-') && old.image !== preview.image) {
+    const oldPath = path.join(IMG_DIR, path.basename(old.image));
+    fs.promises?.unlink?.(oldPath).catch(() => {});
+  }
   return preview;
 }
 
 async function deletePreview(name) {
   const p = state.previews[name];
   if (!p) return false;
+  const nextPreviews = { ...state.previews };
+  delete nextPreviews[name];
+  commitPreviews(nextPreviews);
   if (p.image?.startsWith('/images/preview-')) {
     const p0 = path.join(IMG_DIR, path.basename(p.image));
-    await fs.promises.unlink(p0).catch(() => {});
+    await fs.promises?.unlink?.(p0).catch(() => {});
   }
-  delete state.previews[name];
-  persistPreviews();
   return true;
 }
 
@@ -822,7 +1160,7 @@ async function fetchInstanceModels(base) {
   ];
   for (const { cls, key } of loaders) {
     try {
-      const r = await fetch(`${base}/object_info/${cls}`, { signal: AbortSignal.timeout(8000) });
+      const r = await fetch(`${base}/object_info/${cls}`, { signal: AbortSignal.timeout(8000), redirect: 'error' });
       if (!r.ok) continue;
       const data = await r.json();
       const spec = data?.[cls]?.input?.required?.[key];
@@ -1072,11 +1410,16 @@ async function syncLoras() {
       if (ratedNames.has(l.name)) merged.push({ ...l, missing: true, enabled: false });
     }
   }
-  state.loras = merged.map(({ menuThumb, ...rest }) => rest);
-  persistLoras();
+  const nextLoras = merged.map(({ menuThumb, ...rest }) => rest);
+  commitLoras(nextLoras);
+  let pinnedOnlyAutoCleared = false;
+  if (state.store.settings.pinnedOnly && !getPoolStatus(nextLoras).pinned.length) {
+    commitSettings({ ...state.store.settings, pinnedOnly: false });
+    pinnedOnlyAutoCleared = true;
+  }
   let previewsSynced = 0;
   try { previewsSynced = syncLocalPreviews(merged); } catch {}
-  return { list: state.loras, source, previewsSynced };
+  return { list: state.loras, source, previewsSynced, pinnedOnlyAutoCleared, settings: state.store.settings };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1179,6 +1522,8 @@ async function handleApi(req, res, urlPath, query) {
       records: state.store.records,
       previews: state.previews,
       stats: computeStats(),
+      workflowCaps: inspectWorkflowCapabilities(),
+      activeJob: publicBatchJob(getActiveBatchJob()),
       combos: (() => {
         // 首屏只带 top 组合，别把整张表塞进 state（之前把 payload 撑到 300KB+）
         const { list, globalAvg, total } = computeCombos(3, 1);
@@ -1188,6 +1533,110 @@ async function handleApi(req, res, urlPath, query) {
       instances: state.instances.list.map(publicInstance),
       activeInstance: state.instances.active,
     });
+  }
+
+  // 异步批次任务接口：提交冻结快照 / 查询进度与断点恢复 / 停止后续或中断当前
+  if (urlPath === '/api/jobs' && method === 'GET') {
+    const list = [...batchJobs.values()]
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, 10)
+      .map(publicBatchJob);
+    return sendJSON(res, 200, {
+      activeJob: publicBatchJob(getActiveBatchJob()),
+      jobs: list,
+      stats: computeStats(),
+    });
+  }
+
+  if (urlPath === '/api/jobs/start' && method === 'POST') {
+    const body = await readBody(req);
+    const rawCount = body.count === undefined ? 1 : parseStrictNumber(body.count);
+    if (!Number.isInteger(rawCount) || rawCount < 1 || rawCount > 20) {
+      return sendJSON(res, 400, { error: '生成张数应为 1 到 20 的整数', fields: { batch: '生成张数应为 1 到 20 的整数' } });
+    }
+    let effectiveSettings = { ...state.store.settings };
+    if (body.settings && typeof body.settings === 'object') {
+      const v = validateSettingsPatch(body.settings, state.store.settings);
+      if (!v.ok) return sendJSON(res, 400, { error: v.error, fields: v.fields });
+      effectiveSettings = v.value;
+      if (body.saveSettings !== false) {
+        commitSettings(effectiveSettings);
+      }
+    }
+    const clientBatchId = String(body.clientBatchId || '').trim();
+    if (clientBatchId.length > 128) {
+      return sendJSON(res, 400, { error: 'clientBatchId 长度不能超过 128 个字符' });
+    }
+    const label = String(body.label || '').trim();
+    if (label.length > 120) {
+      return sendJSON(res, 400, { error: '任务标签长度不能超过 120 个字符' });
+    }
+    let rerolledFrom = null;
+    if (body.rerolledFrom != null && body.rerolledFrom !== '') {
+      const rf = parseStrictNumber(body.rerolledFrom);
+      if (!Number.isInteger(rf) || rf < 1) {
+        return sendJSON(res, 400, { error: 'rerolledFrom 应为正整数记录编号' });
+      }
+      rerolledFrom = rf;
+    }
+    let lorasOverride = null;
+    if (Array.isArray(body.lorasOverride) && body.lorasOverride.length) {
+      if (body.lorasOverride.length > 24) {
+        return sendJSON(res, 400, { error: '单次最多指定 24 条 LoRA' });
+      }
+      lorasOverride = [];
+      for (const l of body.lorasOverride) {
+        if (!l || typeof l.name !== 'string' || !l.name.trim()) continue;
+        const w = parseStrictNumber(l.weight);
+        if (!Number.isFinite(w) || w < 0 || w > 3) {
+          return sendJSON(res, 400, { error: `LoRA「${l.name}」的权重应在 0 到 3 之间` });
+        }
+        lorasOverride.push({ name: l.name.trim(), weight: round(w, 2), ...(l.pinned ? { pinned: true } : {}) });
+      }
+      if (!lorasOverride.length) return sendJSON(res, 400, { error: '指定的 LoRA 组合为空' });
+    }
+    try {
+      const job = startBatchJob({
+        count: rawCount,
+        settings: effectiveSettings,
+        clientBatchId,
+        lorasOverride,
+        rerolledFrom,
+        label,
+      });
+      return sendJSON(res, 202, { ok: true, job: publicBatchJob(job), settings: state.store.settings });
+    } catch (e) {
+      return sendJSON(res, e.status || 400, { error: String(e.message || e) });
+    }
+  }
+
+  const jobStopMatch = urlPath.match(/^\/api\/jobs\/([^/]+)\/stop$/);
+  if (jobStopMatch && method === 'POST') {
+    const id = decodeURIComponent(jobStopMatch[1]);
+    const job = batchJobs.get(id);
+    if (!job) return sendJSON(res, 404, { error: '任务不存在' });
+    const body = await readBody(req);
+    const mode = body.mode === 'interrupt' ? 'interrupt' : 'after-current';
+    job.stopRequested = true;
+    job.stopMode = mode;
+    if (job.status === 'running') job.status = 'stopping';
+    let interrupted = false;
+    if (mode === 'interrupt') {
+      job.aborted = true;
+      try {
+        const r = await fetch(`${job.instance.url}/interrupt`, { method: 'POST', signal: AbortSignal.timeout(5000), redirect: 'error' });
+        interrupted = r.ok;
+      } catch {}
+    }
+    return sendJSON(res, 200, { ok: true, job: publicBatchJob(job), interrupted });
+  }
+
+  const jobGetMatch = urlPath.match(/^\/api\/jobs\/([^/]+)$/);
+  if (jobGetMatch && method === 'GET') {
+    const id = decodeURIComponent(jobGetMatch[1]);
+    const job = batchJobs.get(id);
+    if (!job) return sendJSON(res, 404, { error: '任务不存在' });
+    return sendJSON(res, 200, { job: publicBatchJob(job), stats: computeStats() });
   }
 
   // 组合排行：默认三件套，可带 ?size=2|3|4&minN=1&limit=30
@@ -1222,41 +1671,81 @@ async function handleApi(req, res, urlPath, query) {
     if (!rawLoras.length) return sendJSON(res, 400, { error: '这张图没有可保存的 LoRA 串' });
 
     const loraByName = new Map(state.loras.map((l) => [l.name, l]));
-    const chain = rawLoras
-      .filter((l) => l && (l.loader || l.name))
-      .map((l) => {
-        const meta = l.name ? loraByName.get(l.name) : null;
-        const loader = String(l.loader || meta?.file || `${l.name}.safetensors`).replace(/\//g, '\\');
-        const w = Number(l.weight);
-        return { loader, weight: Number.isFinite(w) ? Math.max(0, Math.min(2, Number(w.toFixed(2)))) : 1.0 };
+    const outOfRange = [];
+    const chain = [];
+    for (const l of rawLoras) {
+      if (!l || (!l.loader && !l.name)) continue;
+      const meta = l.name ? loraByName.get(l.name) : null;
+      const loader = String(l.loader || meta?.file || `${l.name}.safetensors`).replace(/\//g, '\\');
+      const w = parseStrictNumber(l.weight);
+      if (!Number.isFinite(w) || w < 0 || w > 2) {
+        outOfRange.push({
+          name: String(l.name || loader),
+          weight: Number.isFinite(w) ? round(w, 2) : l.weight,
+          min: 0,
+          max: 2,
+          suggested: Number.isFinite(w) ? Math.max(0, Math.min(2, round(w, 2))) : 1.0,
+        });
+      } else {
+        chain.push({ loader, weight: round(w, 2) });
+      }
+    }
+    if (outOfRange.length) {
+      return sendJSON(res, 400, {
+        ok: false,
+        code: 'WEIGHT_OUT_OF_RANGE',
+        error: `有 ${outOfRange.length} 条 LoRA 权重超出主菜单预设支持范围（0~2），请先调整权重后再保存`,
+        outOfRange,
       });
+    }
     if (!chain.length) return sendJSON(res, 400, { error: 'LoRA 列表为空' });
 
     const desc = String(body.desc != null ? body.desc : (rec ? `来自 LoRA 轮盘 #${rec.id}` : '来自 LoRA 轮盘')).trim();
     const menuBase = (process.env.LORA_MENU_BASE || 'http://127.0.0.1:5179').replace(/\/$/, '');
+    const savePayload = { op: 'save', name, desc, chain };
+    if (body.overwrite === true) {
+      if (body.targetId) savePayload.id = String(body.targetId);
+      if (body.expectedUpdated != null) savePayload.expectedUpdated = String(body.expectedUpdated);
+    } else {
+      savePayload.createOnly = true;
+    }
+
     const resp = await fetch(`${menuBase}/api/presets`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ op: 'save', name, desc, chain }),
+      body: JSON.stringify(savePayload),
       signal: AbortSignal.timeout(8000),
     });
     const out = await resp.json().catch(() => ({}));
+    if (resp.status === 409) {
+      return sendJSON(res, 409, {
+        ok: false,
+        code: out.code || 'PRESET_EXISTS',
+        error: out.error || `已存在同名预设「${name}」`,
+        existing: out.existing || null,
+      });
+    }
     if (!resp.ok || !out.ok) {
       return sendJSON(res, resp.status >= 400 && resp.status < 500 ? resp.status : 502, {
         error: out.error || `保存预设失败（${resp.status}）`,
       });
     }
 
-    // 顺手把这张出图复制到预设预览图目录作为封面
+    // 顺手把这张出图复制到预设预览图目录作为封面，与链保存结果分开反馈
     let coverCopied = false;
-    try {
-      if (rec?.image && rec.image.startsWith('/images/')) {
+    let coverError = '';
+    if (rec?.image && rec.image.startsWith('/images/')) {
+      try {
         const srcPath = childPath(IMG_DIR, path.basename(rec.image));
-        if (fs.existsSync(srcPath)) {
+        if (!fs.existsSync(srcPath)) {
+          coverError = '源预览图文件不存在';
+        } else {
           const infoRes = await fetch(`${menuBase}/api/presets`, { signal: AbortSignal.timeout(5000) });
           const info = await infoRes.json().catch(() => ({}));
           const root = info.galleryRoot || '';
-          if (root) {
+          if (!root) {
+            coverError = '主菜单未返回预设预览目录';
+          } else {
             const safeDirName = name.replace(/[\\/:*?"<>|]/g, '_').trim();
             const targetDir = childPath(root, safeDirName);
             fs.mkdirSync(targetDir, { recursive: true });
@@ -1266,10 +1755,21 @@ async function handleApi(req, res, urlPath, query) {
             coverCopied = true;
           }
         }
+      } catch (e) {
+        coverError = String(e?.message || e);
       }
-    } catch {}
+    }
 
-    return sendJSON(res, 200, { ok: true, id: out.id, name: out.name, count: out.count, replaced: !!out.replaced, coverCopied });
+    return sendJSON(res, 200, {
+      ok: true,
+      id: out.id,
+      name: out.name,
+      count: out.count,
+      replaced: !!out.replaced,
+      updated: out.updated || '',
+      coverCopied,
+      ...(coverError ? { coverError } : {}),
+    });
   }
 
   // 单 LoRA 预览图：生成 / 删除
@@ -1290,18 +1790,12 @@ async function handleApi(req, res, urlPath, query) {
   // 保存设置
   if (urlPath === '/api/settings' && method === 'POST') {
     const body = await readBody(req);
-    for (const key of ['prompt', 'negative']) {
-      if (Object.hasOwn(body, key) && typeof body[key] !== 'string') return sendJSON(res, 400, { error: '提示词必须是文本' });
+    const v = validateSettingsPatch(body, state.store.settings);
+    if (!v.ok) return sendJSON(res, 400, { error: v.error, fields: v.fields });
+    if (v.value.pinnedOnly && !getPoolStatus(state.loras).pinned.length) {
+      return sendJSON(res, 400, { error: '当前没有可用的固定 LoRA，无法开启「只跑固定的」', fields: { pinnedOnly: '固定组为空' } });
     }
-    for (const key of ['width', 'height']) {
-      if (!Object.hasOwn(body, key)) continue;
-      const n = Number(body[key]);
-      if (!Number.isInteger(n) || n < 64 || n > 4096) return sendJSON(res, 400, { error: '宽高应为 64 到 4096 的整数' });
-      body[key] = n;
-    }
-    const settings = { ...state.store.settings, ...body };
-    writeJSON(RECORDS_FILE, { ...state.store, settings });
-    state.store.settings = settings;
+    commitSettings(v.value);
     return sendJSON(res, 200, { settings: state.store.settings });
   }
 
@@ -1309,7 +1803,7 @@ async function handleApi(req, res, urlPath, query) {
   if (urlPath === '/api/health' && method === 'GET') {
     const inst = activeInstance();
     try {
-      const r = await fetch(`${inst.url}/system_stats`, { signal: AbortSignal.timeout(5000) });
+      const r = await fetch(`${inst.url}/system_stats`, { signal: AbortSignal.timeout(5000), redirect: 'error' });
       return sendJSON(res, 200, { ok: r.ok, instance: publicInstance(inst) });
     } catch (e) {
       return sendJSON(res, 200, {
@@ -1429,7 +1923,7 @@ async function handleApi(req, res, urlPath, query) {
     }
     const started = Date.now();
     try {
-      const r = await fetch(`${url}/system_stats`, { signal: AbortSignal.timeout(6000) });
+      const r = await fetch(`${url}/system_stats`, { signal: AbortSignal.timeout(6000), redirect: 'error' });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const info = await r.json().catch(() => ({}));
       const { loader, models } = await fetchInstanceModels(url);
@@ -1460,6 +1954,7 @@ async function handleApi(req, res, urlPath, query) {
         try {
           const r = await fetch(`${it.url}/system_stats`, {
             signal: AbortSignal.timeout(timeout),
+            redirect: 'error',
           });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           const info = await r.json().catch(() => ({}));
@@ -1489,136 +1984,226 @@ async function handleApi(req, res, urlPath, query) {
 
   // 同步 LoRA 列表
   if (urlPath === '/api/loras/sync' && method === 'POST') {
-    const { list, source, previewsSynced } = await syncLoras();
-    return sendJSON(res, 200, { loras: list, source, previewsSynced });
+    const { list, source, previewsSynced, pinnedOnlyAutoCleared, settings } = await syncLoras();
+    return sendJSON(res, 200, { loras: list, source, previewsSynced, pinnedOnlyAutoCleared, settings });
   }
 
   // 启用/禁用单个 lora
   if (urlPath === '/api/loras/toggle' && method === 'POST') {
     const body = await readBody(req);
-    const item = state.loras.find((l) => l.name === body.name);
-    if (!item) return sendJSON(res, 404, { error: 'lora 不存在' });
-    item.enabled = !!body.enabled;
-    persistLoras();
-    return sendJSON(res, 200, { lora: item });
+    const idx = state.loras.findIndex((l) => l.name === body.name);
+    if (idx < 0) return sendJSON(res, 404, { error: 'lora 不存在' });
+    const nextItem = { ...state.loras[idx], enabled: !!body.enabled };
+    const nextLoras = state.loras.map((l, i) => (i === idx ? nextItem : l));
+    commitLoras(nextLoras);
+    return sendJSON(res, 200, { lora: nextItem });
   }
 
   // 固定 / 取消固定单个 lora（固定项必进结果，且不在随机池里）
   if (urlPath === '/api/loras/pin' && method === 'POST') {
     const body = await readBody(req);
-    const item = state.loras.find((l) => l.name === body.name);
-    if (!item) return sendJSON(res, 404, { error: 'lora 不存在' });
-    if (body.pinned) item.pinned = true;
-    else delete item.pinned;
-    persistLoras();
-    return sendJSON(res, 200, { lora: item, pinned: state.loras.filter((l) => l.pinned).map((l) => l.name) });
+    const idx = state.loras.findIndex((l) => l.name === body.name);
+    if (idx < 0) return sendJSON(res, 404, { error: 'lora 不存在' });
+    if (body.pinned && state.loras[idx].missing) {
+      return sendJSON(res, 400, { error: `「${body.name}」文件已缺失，无法固定` });
+    }
+    const nextItem = { ...state.loras[idx] };
+    if (body.pinned) nextItem.pinned = true;
+    else delete nextItem.pinned;
+    const nextLoras = state.loras.map((l, i) => (i === idx ? nextItem : l));
+    const pinnedAfter = getPoolStatus(nextLoras).pinned;
+    let pinnedOnlyAutoCleared = false;
+    commitLoras(nextLoras);
+    if (!pinnedAfter.length && state.store.settings.pinnedOnly) {
+      commitSettings({ ...state.store.settings, pinnedOnly: false });
+      pinnedOnlyAutoCleared = true;
+    }
+    return sendJSON(res, 200, {
+      lora: nextItem,
+      loras: state.loras,
+      pinned: pinnedAfter.map((l) => l.name),
+      pinnedOnlyAutoCleared,
+      settings: state.store.settings,
+    });
   }
 
-  // 一键固定整个组合（可带每个的权重），并可选是否清掉其它固定项
+  // 一键固定整个组合（先校验全部成员存在且非 missing 再替换）
   if (urlPath === '/api/loras/pin-combo' && method === 'POST') {
     const body = await readBody(req);
-    const names = Array.isArray(body.names) ? body.names.filter(Boolean) : [];
+    const names = [...new Set((Array.isArray(body.names) ? body.names : []).map((x) => String(x || '').trim()).filter(Boolean))];
     if (!names.length) return sendJSON(res, 400, { error: '组合为空' });
-    // 只写 pinned 标记，绝不动 weightMin/weightMax：
-    // 固定后每个 LoRA 仍按自己保存的权重区间随机，避免固定一次就把区间钉成定值
-    if (body.replace) for (const l of state.loras) delete l.pinned;
 
     const missing = [];
     for (const name of names) {
       const item = state.loras.find((l) => l.name === name);
-      if (!item) { missing.push(name); continue; }
-      item.pinned = true;
+      if (!item || item.missing) missing.push(name);
     }
-    persistLoras();
+    if (missing.length) {
+      return sendJSON(res, 400, {
+        error: `组合中存在缺失或已失效的 LoRA（${missing.join('、')}），已保留原固定组`,
+        missing,
+      });
+    }
+
+    const nameSet = new Set(names);
+    const nextLoras = state.loras.map((l) => {
+      const copy = { ...l };
+      if (body.replace) delete copy.pinned;
+      if (nameSet.has(copy.name)) copy.pinned = true;
+      return copy;
+    });
+    commitLoras(nextLoras);
+    if (typeof body.pinnedOnly === 'boolean') {
+      commitSettings({ ...state.store.settings, pinnedOnly: body.pinnedOnly });
+    }
     return sendJSON(res, 200, {
       loras: state.loras,
-      pinned: state.loras.filter((l) => l.pinned).map((l) => l.name),
-      missing,
+      pinned: getPoolStatus(state.loras).pinned.map((l) => l.name),
+      settings: state.store.settings,
+      missing: [],
     });
   }
 
-  // 一键清空所有固定项
+  // 一键清空所有固定项（同步退出仅固定模式）
   if (urlPath === '/api/loras/pin-clear' && method === 'POST') {
-    for (const l of state.loras) delete l.pinned;
-    persistLoras();
-    return sendJSON(res, 200, { pinned: [] });
+    const nextLoras = state.loras.map((l) => {
+      if (!Object.hasOwn(l, 'pinned')) return l;
+      const copy = { ...l };
+      delete copy.pinned;
+      return copy;
+    });
+    commitLoras(nextLoras);
+    let pinnedOnlyAutoCleared = false;
+    if (state.store.settings.pinnedOnly) {
+      commitSettings({ ...state.store.settings, pinnedOnly: false });
+      pinnedOnlyAutoCleared = true;
+    }
+    return sendJSON(res, 200, {
+      loras: state.loras,
+      pinned: [],
+      pinnedOnlyAutoCleared,
+      settings: state.store.settings,
+    });
   }
 
   // 设置单个 lora 的权重区间（范围随机抽卡用）
   if (urlPath === '/api/loras/range' && method === 'POST') {
     const body = await readBody(req);
-    const item = state.loras.find((l) => l.name === body.name);
-    if (!item) return sendJSON(res, 404, { error: 'lora 不存在' });
-    const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
-    let lo = num(body.weightMin);
-    let hi = num(body.weightMax);
-    const clamp = (v) => Math.min(2, Math.max(0, Math.round(v * 100) / 100));
-    if (lo !== null) lo = clamp(Number.isFinite(lo) ? lo : 0);
-    if (hi !== null) hi = clamp(Number.isFinite(hi) ? hi : 1);
-    if (lo !== null && hi !== null && lo > hi) [lo, hi] = [hi, lo];
-    if (lo === null) delete item.weightMin;
-    else item.weightMin = lo;
-    if (hi === null) delete item.weightMax;
-    else item.weightMax = hi;
-    persistLoras();
-    return sendJSON(res, 200, { lora: item });
+    const idx = state.loras.findIndex((l) => l.name === body.name);
+    if (idx < 0) return sendJSON(res, 404, { error: 'lora 不存在' });
+    const parseOpt = (v) => (v === null || v === undefined || v === '' ? null : parseStrictNumber(v));
+    const lo = parseOpt(body.weightMin);
+    const hi = parseOpt(body.weightMax);
+    if (lo !== null && (!Number.isFinite(lo) || lo < 0 || lo > 2)) {
+      return sendJSON(res, 400, { error: '权重下限应为 0 到 2 之间的数值' });
+    }
+    if (hi !== null && (!Number.isFinite(hi) || hi < 0 || hi > 2)) {
+      return sendJSON(res, 400, { error: '权重上限应为 0 到 2 之间的数值' });
+    }
+    if (lo !== null && hi !== null && lo > hi) {
+      return sendJSON(res, 400, { error: '权重下限不能大于上限' });
+    }
+    const nextItem = { ...state.loras[idx] };
+    if (lo === null) delete nextItem.weightMin;
+    else nextItem.weightMin = round(lo, 2);
+    if (hi === null) delete nextItem.weightMax;
+    else nextItem.weightMax = round(hi, 2);
+    const nextLoras = state.loras.map((l, i) => (i === idx ? nextItem : l));
+    commitLoras(nextLoras);
+    return sendJSON(res, 200, { lora: nextItem });
   }
 
   // 设置单个 lora 的手动偏好倍率（手动模式下生效）
   if (urlPath === '/api/loras/bias' && method === 'POST') {
     const body = await readBody(req);
-    const item = state.loras.find((l) => l.name === body.name);
-    if (!item) return sendJSON(res, 404, { error: 'lora 不存在' });
-    const v = body.bias === null || body.bias === undefined || body.bias === '' ? null : Number(body.bias);
-    if (v === null || !Number.isFinite(v)) {
-      delete item.bias;
-    } else {
-      item.bias = Math.min(10, Math.max(0.1, Math.round(v * 100) / 100));
+    const idx = state.loras.findIndex((l) => l.name === body.name);
+    if (idx < 0) return sendJSON(res, 404, { error: 'lora 不存在' });
+    const empty = body.bias === null || body.bias === undefined || body.bias === '';
+    const v = empty ? null : parseStrictNumber(body.bias);
+    if (v !== null && (!Number.isFinite(v) || v < 0.1 || v > 10)) {
+      return sendJSON(res, 400, { error: '偏好倍率应为 0.1 到 10 之间的数值' });
     }
-    persistLoras();
-    return sendJSON(res, 200, { lora: item });
+    const nextItem = { ...state.loras[idx] };
+    if (v === null) delete nextItem.bias;
+    else nextItem.bias = round(v, 2);
+    const nextLoras = state.loras.map((l, i) => (i === idx ? nextItem : l));
+    commitLoras(nextLoras);
+    return sendJSON(res, 200, { lora: nextItem });
   }
 
   // 清空所有 lora 的自定义区间
   if (urlPath === '/api/loras/range-reset' && method === 'POST') {
-    for (const l of state.loras) {
-      delete l.weightMin;
-      delete l.weightMax;
-    }
-    persistLoras();
+    const nextLoras = state.loras.map((l) => {
+      const copy = { ...l };
+      delete copy.weightMin;
+      delete copy.weightMax;
+      return copy;
+    });
+    commitLoras(nextLoras);
     return sendJSON(res, 200, { loras: state.loras });
   }
 
-  // 批量设置启用状态
+  // 批量设置启用状态（可选 names 限定当前搜索范围）
   if (urlPath === '/api/loras/enable-all' && method === 'POST') {
     const body = await readBody(req);
-    for (const l of state.loras) l.enabled = !!body.enabled;
-    persistLoras();
+    const scope = Array.isArray(body.names) && body.names.length ? new Set(body.names.map(String)) : null;
+    const enabled = !!body.enabled;
+    const nextLoras = state.loras.map((l) => {
+      if (scope && !scope.has(l.name)) return l;
+      if (l.missing && enabled) return l;
+      return { ...l, enabled };
+    });
+    commitLoras(nextLoras);
     return sendJSON(res, 200, { loras: state.loras });
   }
 
-  // 只允许评分前 N 名进入池子
+  // 只允许评分前 N 名进入池子（严格校验正整数，支持可选 names 限定范围）
   if (urlPath === '/api/loras/enable-top' && method === 'POST') {
     const body = await readBody(req);
-    const limit = Number(body.limit) || 0;
-    const stats = computeStats();
+    const limit = parseStrictNumber(body.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return sendJSON(res, 400, { error: '前 N 名应为 1 到 200 的整数', fields: { topN: '应为 1 到 200 的整数' } });
+    }
+    const scope = Array.isArray(body.names) && body.names.length ? new Set(body.names.map(String)) : null;
+    const stats = computeStats().filter((s) => !scope || scope.has(s.name));
     const allowed = new Set(stats.slice(0, limit).map((s) => s.name));
-    for (const l of state.loras) l.enabled = allowed.has(l.name);
-    persistLoras();
-    return sendJSON(res, 200, { loras: state.loras });
+    const nextLoras = state.loras.map((l) => {
+      if (scope && !scope.has(l.name)) return l;
+      if (l.missing) return { ...l, enabled: false };
+      return { ...l, enabled: allowed.has(l.name) };
+    });
+    commitLoras(nextLoras);
+    return sendJSON(res, 200, { loras: state.loras, limit, enabledCount: allowed.size });
   }
 
-  // 生成
+  // 生成（严格校验 count 为 1..20 整数，保留兼容旧调用方）
   if (urlPath === '/api/generate' && method === 'POST') {
     const body = await readBody(req);
-    const count = Math.max(1, Math.min(20, Number(body.count) || 1));
+    const count = body.count === undefined ? 1 : parseStrictNumber(body.count);
+    if (!Number.isInteger(count) || count < 1 || count > 20) {
+      return sendJSON(res, 400, { error: '生成张数应为 1 到 20 的整数', fields: { count: '生成张数应为 1 到 20 的整数' } });
+    }
+    let effectiveSettings = { ...state.store.settings };
+    if (body.settings && typeof body.settings === 'object') {
+      const v = validateSettingsPatch(body.settings, state.store.settings);
+      if (!v.ok) return sendJSON(res, 400, { error: v.error, fields: v.fields });
+      effectiveSettings = v.value;
+    }
+    const frozenInstance = { ...activeInstance() };
+    const frozenLoras = JSON.parse(JSON.stringify(state.loras));
+    const frozenStats = computeStats();
     const created = [];
     const errors = [];
 
     // 串行，避免同时打爆 ComfyUI 队列
     for (let i = 0; i < count; i++) {
       try {
-        created.push(await generateOne());
+        created.push(await generateOne({
+          settings: effectiveSettings,
+          lorasPool: frozenLoras,
+          statsSnapshot: frozenStats,
+          instance: frozenInstance,
+        }));
       } catch (e) {
         errors.push(String(e.message || e));
         break;
@@ -1628,10 +2213,21 @@ async function handleApi(req, res, urlPath, query) {
     return sendJSON(res, 200, { created, errors, stats: computeStats() });
   }
 
-  // 预览抽卡（不生成图）
+  // 预览抽卡（不生成图；支持传临时 settings 草稿而不改全局已保存设置）
   if (urlPath === '/api/draw' && method === 'POST') {
-    const loras = drawLoras(state.store.settings).sort((a, b) => b.weight - a.weight);
-    return sendJSON(res, 200, { loras, loraData: formatLoraData(loras) });
+    const body = await readBody(req);
+    let drawSettings = state.store.settings;
+    if (body && body.settings && typeof body.settings === 'object') {
+      const v = validateSettingsPatch(body.settings, state.store.settings);
+      if (!v.ok) return sendJSON(res, 400, { error: v.error, fields: v.fields });
+      drawSettings = v.value;
+    }
+    try {
+      const loras = drawLoras(drawSettings).sort((a, b) => b.weight - a.weight);
+      return sendJSON(res, 200, { loras, loraData: formatLoraData(loras) });
+    } catch (e) {
+      return sendJSON(res, 400, { error: String(e.message || e) });
+    }
   }
 
   // 取这张图的正面提示词（记录没存就去 ComfyUI 历史反查）
@@ -1643,7 +2239,7 @@ async function handleApi(req, res, urlPath, query) {
     let prompt = rec.prompt || '';
     let from = 'record';
     if (!prompt) {
-      prompt = (await fetchPromptFromHistory(rec.comfy)) || '';
+      prompt = (await fetchPromptFromHistory(rec.comfy, rec.instance)) || '';
       from = 'history';
     }
     return sendJSON(res, 200, {
@@ -1654,43 +2250,69 @@ async function handleApi(req, res, urlPath, query) {
     });
   }
 
-  // 用同一张图的 LoRA 串和参数、换个种子再跑一张
-  // body: { promptMode: 'record' | 'current' }
-  //   record  = 用这张图当初的提示词（老图没存就去 ComfyUI 历史里找）
-  //   current = 用现在设置里填的提示词，其余参数照旧
+  // 用同一张图的 LoRA 串（或前端修改后的副本）和参数、换个种子再跑一张
+  // body: { promptMode: 'record' | 'current' | 'current-pos' | 'current-both', prompt?, negative?, loras? }
   const rerollMatch = urlPath.match(/^\/api\/records\/(\d+)\/reroll$/);
   if (rerollMatch && method === 'POST') {
     const id = Number(rerollMatch[1]);
     const src = state.store.records.find((r) => r.id === id);
     if (!src) return sendJSON(res, 404, { error: '记录不存在' });
     const body = await readBody(req);
-    const mode = body.promptMode === 'current' ? 'current' : 'record';
+    const rawMode = String(body.promptMode || 'record');
+    const mode = ['record', 'current', 'current-pos', 'current-both'].includes(rawMode) ? rawMode : 'record';
 
-    // 复用这张图的 lora 串（含权重）
-    const loras = (src.loras || []).map((l) => ({ name: l.name, weight: Number(l.weight) }));
-    if (!loras.length) return sendJSON(res, 400, { error: '这张图没有 LoRA 记录' });
+    // 支持使用修改后的副本 LoRA 组合生成（不覆盖原历史记录）
+    const rawLoras = Array.isArray(body.loras) && body.loras.length ? body.loras : (src.loras || []);
+    if (rawLoras.length > 24) {
+      return sendJSON(res, 400, { error: '单条记录最多包含 24 条 LoRA' });
+    }
+    const loras = [];
+    for (const l of rawLoras) {
+      if (!l || typeof l.name !== 'string' || !l.name.trim()) continue;
+      const w = parseStrictNumber(l.weight);
+      if (!Number.isFinite(w) || w < 0 || w > 3) {
+        return sendJSON(res, 400, { error: `LoRA「${l.name}」的权重应在 0 到 3 之间` });
+      }
+      loras.push({ name: l.name.trim(), weight: round(w, 2) });
+    }
+    if (!loras.length) return sendJSON(res, 400, { error: '这张图没有可用的 LoRA 组合' });
 
     // 原提示词：记录里有就用，没有去 ComfyUI 历史反查
     let recPrompt = src.prompt;
-    if (mode === 'record' && !recPrompt) recPrompt = await fetchPromptFromHistory(src.comfy);
+    if (mode === 'record' && !recPrompt) recPrompt = await fetchPromptFromHistory(src.comfy, src.instance);
+
+    const cur = state.store.settings;
+    const fallbacks = [];
+    const pickParam = (key, label, validFn) => {
+      if (src[key] != null && validFn(src[key])) return src[key];
+      fallbacks.push(`${label}缺失，已回退当前设置（${cur[key]}）`);
+      return cur[key];
+    };
 
     const override = {
-      width: src.width || state.store.settings.width,
-      height: src.height || state.store.settings.height,
-      steps: src.steps || state.store.settings.steps,
-      cfg: src.cfg || state.store.settings.cfg,
-      model: src.model || state.store.settings.model,
-      negative: src.negative != null ? src.negative : state.store.settings.negative,
+      width: pickParam('width', '宽度', (v) => Number.isInteger(Number(v)) && Number(v) >= 64 && Number(v) <= 4096),
+      height: pickParam('height', '高度', (v) => Number.isInteger(Number(v)) && Number(v) >= 64 && Number(v) <= 4096),
+      steps: pickParam('steps', '步数', (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 100),
+      // 严禁用 ||，保留合法零值 cfg=0
+      cfg: pickParam('cfg', 'CFG', (v) => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 20),
+      model: (typeof src.model === 'string' && src.model.trim()) ? src.model : (fallbacks.push(`底模缺失，已回退当前设置（${cur.model}）`), cur.model),
     };
+
     if (mode === 'record') {
       if (!recPrompt) {
         return sendJSON(res, 400, {
-          error: '这张图的原始提示词找不到了（ComfyUI 历史可能已清空），换用「以当前提示词生成」试试',
+          error: '这张图的原始提示词找不到了（ComfyUI 历史可能已清空），换用「用当前提示词生成」试试',
         });
       }
       override.prompt = recPrompt;
+      override.negative = src.negative != null ? String(src.negative) : String(cur.negative || '');
+    } else if (mode === 'current-both') {
+      override.prompt = typeof body.prompt === 'string' ? body.prompt : String(cur.prompt || '');
+      override.negative = typeof body.negative === 'string' ? body.negative : String(cur.negative || '');
     } else {
-      override.prompt = state.store.settings.prompt;
+      // 'current' / 'current-pos'：使用当前正向草稿 + 原记录负向
+      override.prompt = typeof body.prompt === 'string' ? body.prompt : String(cur.prompt || '');
+      override.negative = src.negative != null ? String(src.negative) : String(cur.negative || '');
     }
 
     const nextId = nextRecordId();
@@ -1718,67 +2340,87 @@ async function handleApi(req, res, urlPath, query) {
       model: used.model,
       prompt: used.prompt || '',
       negative: used.negative || '',
+      effectiveNegative: gen.effectiveNegative,
+      negativeApplied: gen.negativeApplied,
       elapsedMs: gen.elapsedMs,
       note: '',
       instance: gen.instance,
-    rerolledFrom: src.id,
+      rerolledFrom: src.id,
     };
 
     appendRecord(record);
-    return sendJSON(res, 200, { record, promptUsed: override.prompt, source: mode });
+    return sendJSON(res, 200, { record, promptUsed: override.prompt, source: mode, fallbacks });
   }
 
-  // 评分
+  // 评分（先构副本写盘成功再切内存）
   const scoreMatch = urlPath.match(/^\/api\/records\/(\d+)\/score$/);
   if (scoreMatch && method === 'POST') {
     const id = Number(scoreMatch[1]);
     const body = await readBody(req);
-    const rec = state.store.records.find((r) => Number(r.id) === id);
-    if (!rec) return sendJSON(res, 404, { error: '记录不存在' });
+    const idx = state.store.records.findIndex((r) => Number(r.id) === id);
+    if (idx < 0) return sendJSON(res, 404, { error: '记录不存在' });
+    const nextRec = { ...state.store.records[idx] };
     const v = body.score;
     if (v === null || v === undefined || v === '') {
-      rec.score = null;
-      rec.scoredAt = null;
+      nextRec.score = null;
+      nextRec.scoredAt = null;
     } else {
-      const num = Number(v);
+      const num = parseStrictNumber(v);
       // 允许 1~5，步长 0.5
       if (!Number.isFinite(num) || num < 1 || num > 5 || Math.round(num * 2) !== num * 2) {
         return sendJSON(res, 400, { error: '分数只能是 1-5，步长 0.5（如 4 或 4.5）' });
       }
-      rec.score = num;
-      rec.scoredAt = new Date().toISOString();
+      nextRec.score = num;
+      nextRec.scoredAt = new Date().toISOString();
     }
-    persistRecords();
-    return sendJSON(res, 200, { record: rec, stats: computeStats() });
+    const nextRecords = state.store.records.map((r, i) => (i === idx ? nextRec : r));
+    commitStore({ ...state.store, records: nextRecords });
+    return sendJSON(res, 200, { record: nextRec, stats: computeStats() });
   }
 
-  // 收藏
+  // 收藏（先构副本写盘成功再切内存）
   const favMatch = urlPath.match(/^\/api\/records\/(\d+)\/favorite$/);
   if (favMatch && method === 'POST') {
     const id = Number(favMatch[1]);
     const body = await readBody(req);
-    const rec = state.store.records.find((r) => Number(r.id) === id);
-    if (!rec) return sendJSON(res, 404, { error: '记录不存在' });
-    rec.favorite = !!body.favorite;
-    if (rec.favorite) rec.favoritedAt = new Date().toISOString();
-    else delete rec.favoritedAt;
-    persistRecords();
-    return sendJSON(res, 200, { record: rec });
+    const idx = state.store.records.findIndex((r) => Number(r.id) === id);
+    if (idx < 0) return sendJSON(res, 404, { error: '记录不存在' });
+    const nextRec = { ...state.store.records[idx], favorite: !!body.favorite };
+    if (nextRec.favorite) nextRec.favoritedAt = new Date().toISOString();
+    else delete nextRec.favoritedAt;
+    const nextRecords = state.store.records.map((r, i) => (i === idx ? nextRec : r));
+    commitStore({ ...state.store, records: nextRecords });
+    return sendJSON(res, 200, { record: nextRec });
   }
 
-  // 编辑记录的 lora 列表
+  // 编辑记录的 lora 列表（纠正历史：严格校验权重、保留首次原始快照、先写盘再切内存）
   const loraMatch = urlPath.match(/^\/api\/records\/(\d+)\/loras$/);
   if (loraMatch && method === 'POST') {
     const id = Number(loraMatch[1]);
     const body = await readBody(req);
-    const rec = state.store.records.find((r) => Number(r.id) === id);
-    if (!rec) return sendJSON(res, 404, { error: '记录不存在' });
+    const idx = state.store.records.findIndex((r) => Number(r.id) === id);
+    if (idx < 0) return sendJSON(res, 404, { error: '记录不存在' });
     if (!Array.isArray(body.loras)) return sendJSON(res, 400, { error: 'loras 必须是数组' });
-    rec.loras = body.loras
-      .filter((l) => l && typeof l.name === 'string' && l.name)
-      .map((l) => ({ name: String(l.name), weight: round(Number(l.weight) || 0, 2) }));
-    persistRecords();
-    return sendJSON(res, 200, { record: rec, stats: computeStats() });
+    if (body.loras.length > 24) return sendJSON(res, 400, { error: '单条记录最多包含 24 条 LoRA' });
+    const nextLoras = [];
+    for (const l of body.loras) {
+      if (!l || typeof l.name !== 'string' || !l.name.trim()) continue;
+      const w = parseStrictNumber(l.weight);
+      if (!Number.isFinite(w) || w < 0 || w > 3) {
+        return sendJSON(res, 400, { error: `LoRA「${l.name}」的权重应为 0 到 3 之间的数值` });
+      }
+      nextLoras.push({ name: l.name.trim(), weight: round(w, 2) });
+    }
+    const prevRec = state.store.records[idx];
+    const nextRec = {
+      ...prevRec,
+      ...(!Array.isArray(prevRec.originalLoras) ? { originalLoras: JSON.parse(JSON.stringify(prevRec.loras || [])) } : {}),
+      loras: nextLoras,
+      lorasEditedAt: new Date().toISOString(),
+    };
+    const nextRecords = state.store.records.map((r, i) => (i === idx ? nextRec : r));
+    commitStore({ ...state.store, records: nextRecords });
+    return sendJSON(res, 200, { record: nextRec, stats: computeStats() });
   }
 
   // 删除记录
@@ -1792,6 +2434,12 @@ async function handleApi(req, res, urlPath, query) {
     catch (err) {
       state.store.records.splice(idx, 0, rec);
       throw err;
+    }
+    // 同步清理内存批次缓存里的已删记录，避免进行中的批次轮询把刚删除的记录复活回列表
+    for (const job of batchJobs.values()) {
+      if (Array.isArray(job.records) && job.records.length) {
+        job.records = job.records.filter((r) => Number(r.id) !== rec.id);
+      }
     }
     return sendJSON(res, 200, { deleted: rec.id, stats: computeStats() });
   }

@@ -5,14 +5,14 @@ import htm from 'htm';
 const html = htm.bind(h);
 
 /* ------------------------------------------------------------------ */
-/* API                                                                 */
+/* API 与基础工具                                                      */
 /* ------------------------------------------------------------------ */
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
     headers: { 'content-type': 'application/json' },
     ...options,
-    body: options.body ? JSON.stringify(options.body) : undefined,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
   if (res.status === 401 && window === window.top && ['/roulette', '/roulette.html'].includes(location.pathname)) {
     location.replace('/login.html?next=' + encodeURIComponent(location.pathname + location.search));
@@ -20,7 +20,10 @@ async function api(path, options = {}) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || (data.error && data.ok === undefined && !data.instance)) {
-    throw new Error(data?.error || `请求失败 ${res.status}`);
+    const err = new Error(data?.error || `请求失败 ${res.status}`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -35,22 +38,10 @@ const SCORE_STEPS = (() => {
   return out;
 })();
 
-// 把 [{name,weight}] 拼成 <lora:a:1><lora:b:0.6>
-function formatLoraData(loras) {
-  return (loras || [])
-    .filter((l) => l && l.name)
-    .map((l) => `<lora:${l.name}:${Number(Number(l.weight || 0).toFixed(1))}>`)
-    .join('');
-}
-
-// WeiLin 节点吃的格式：<wlr:名字:权重:1:1>，逗号加空格分隔
 function formatLoraWLr(loras) {
   return (loras || [])
     .filter((l) => l && l.name)
-    .map(
-      (l) =>
-        `<wlr:${l.name}:${Number(Number(l.weight || 0).toFixed(1))}:1:1>`
-    )
+    .map((l) => `<wlr:${l.name}:${Number(Number(l.weight || 0).toFixed(1))}:1:1>`)
     .join(', ');
 }
 
@@ -60,9 +51,7 @@ async function copyText(text) {
       await navigator.clipboard.writeText(text);
       return true;
     }
-  } catch {
-    /* 落到下面的兼容方案 */
-  }
+  } catch {}
   try {
     const ta = document.createElement('textarea');
     ta.value = text;
@@ -86,16 +75,187 @@ function fmtTime(iso) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Toast                                                               */
+/* 统一池计数与表单校验（02 / 03 / 06 / 14）                            */
+/* ------------------------------------------------------------------ */
+
+const SETTINGS_KEYS = [
+  'countMin', 'countMax', 'weightMin', 'weightMax', 'biasMode', 'biasStrength',
+  'width', 'height', 'steps', 'cfg', 'model', 'prompt', 'negative', 'pinnedOnly',
+];
+
+function settingsToDraft(s) {
+  const src = s || {};
+  return {
+    countMin: src.countMin != null ? String(src.countMin) : '2',
+    countMax: src.countMax != null ? String(src.countMax) : '4',
+    weightMin: src.weightMin != null ? String(src.weightMin) : '0.3',
+    weightMax: src.weightMax != null ? String(src.weightMax) : '1',
+    biasMode: String(src.biasMode || 'off'),
+    biasStrength: src.biasStrength != null ? String(src.biasStrength) : '1',
+    width: src.width != null ? String(src.width) : '832',
+    height: src.height != null ? String(src.height) : '1216',
+    steps: src.steps != null ? String(src.steps) : '12',
+    cfg: src.cfg != null ? String(src.cfg) : '1',
+    model: String(src.model || ''),
+    prompt: String(src.prompt || ''),
+    negative: String(src.negative || ''),
+    pinnedOnly: !!src.pinnedOnly,
+  };
+}
+
+function parseStrictNum(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+  const s = String(raw ?? '').trim();
+  if (!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function validateDraftSettings(draft, batchRaw, needBatch = false) {
+  const errors = {};
+  const parsed = {};
+
+  const checkInt = (key, label, min, max, raw) => {
+    const n = parseStrictNum(raw);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      errors[key] = `${label}应为 ${min}~${max} 的整数`;
+    } else {
+      parsed[key] = n;
+    }
+  };
+  const checkFloat = (key, label, min, max, raw) => {
+    const n = parseStrictNum(raw);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      errors[key] = `${label}应为 ${min}~${max} 的有限数`;
+    } else {
+      parsed[key] = Math.round(n * 100) / 100;
+    }
+  };
+
+  checkInt('countMin', '最少数量', 1, 12, draft.countMin);
+  checkInt('countMax', '最多数量', 1, 12, draft.countMax);
+  checkFloat('weightMin', '权重下限', 0, 2, draft.weightMin);
+  checkFloat('weightMax', '权重上限', 0, 2, draft.weightMax);
+  checkInt('width', '宽度', 64, 4096, draft.width);
+  checkInt('height', '高度', 64, 4096, draft.height);
+  checkInt('steps', '步数', 1, 100, draft.steps);
+  checkFloat('cfg', 'CFG', 0, 20, draft.cfg);
+  checkFloat('biasStrength', '加权强度', 0, 3, draft.biasStrength);
+
+  const mode = String(draft.biasMode || 'off');
+  if (!['off', 'score', 'rank', 'manual'].includes(mode)) errors.biasMode = '无效的偏好模式';
+  else parsed.biasMode = mode;
+
+  if (!errors.countMin && !errors.countMax && parsed.countMin > parsed.countMax) {
+    errors.countMin = '最少数量不能大于最多数量';
+    errors.countMax = '最多数量不能小于最少数量';
+  }
+  if (!errors.weightMin && !errors.weightMax && parsed.weightMin > parsed.weightMax) {
+    errors.weightMin = '权重下限不能大于上限';
+    errors.weightMax = '权重上限不能小于下限';
+  }
+
+  let batch = null;
+  if (needBatch) {
+    const bn = parseStrictNum(batchRaw);
+    if (!Number.isInteger(bn) || bn < 1 || bn > 20) {
+      errors.batch = '生成张数应为 1~20 的整数';
+    } else {
+      batch = bn;
+    }
+  }
+
+  parsed.model = String(draft.model || '');
+  parsed.prompt = String(draft.prompt || '');
+  parsed.negative = String(draft.negative || '');
+  parsed.pinnedOnly = !!draft.pinnedOnly;
+
+  const firstKey = Object.keys(errors)[0];
+  return {
+    ok: !firstKey,
+    error: firstKey ? errors[firstKey] : '',
+    errors,
+    settings: parsed,
+    batch,
+  };
+}
+
+function computePoolCounts(loras, draft) {
+  const list = Array.isArray(loras) ? loras : [];
+  const missing = list.filter((l) => l && l.missing);
+  const pinned = list.filter((l) => l && l.pinned === true && !l.missing);
+  const pinnedNames = new Set(pinned.map((l) => l.name));
+  const randomPool = list.filter((l) => l && l.enabled !== false && !l.missing && !pinnedNames.has(l.name));
+  const cMin = parseStrictNum(draft?.countMin);
+  const cMax = parseStrictNum(draft?.countMax);
+  const lo = Number.isInteger(cMin) ? Math.max(0, Math.min(cMin, randomPool.length)) : 0;
+  const hi = Number.isInteger(cMax) ? Math.max(0, Math.min(cMax, randomPool.length)) : 0;
+  const roundMin = draft?.pinnedOnly ? pinned.length : pinned.length + Math.min(lo, hi);
+  const roundMax = draft?.pinnedOnly ? pinned.length : pinned.length + Math.max(lo, hi);
+  const roundLabel = roundMin === roundMax ? String(roundMin) : `${roundMin}~${roundMax}`;
+  return {
+    pinned,
+    randomPool,
+    missing,
+    totalValid: list.length - missing.length,
+    roundMin,
+    roundMax,
+    roundLabel,
+    extraLo: Math.min(lo, hi),
+    extraHi: Math.max(lo, hi),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Toast & 通用确认弹窗（兼容沙盒 iframe，不依赖 window.confirm）         */
 /* ------------------------------------------------------------------ */
 
 function Toast({ toast }) {
   if (!toast) return null;
-  return html`<div class="toast ${toast.kind || ''}">${toast.msg}</div>`;
+  return html`<div class="toast ${toast.kind || ''}" role="status">${toast.msg}</div>`;
+}
+
+function ConfirmModal({ dialog, onResolve }) {
+  useEffect(() => {
+    if (!dialog) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onResolve(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dialog, onResolve]);
+
+  if (!dialog) return null;
+  const actions = dialog.actions || [
+    { id: 'cancel', label: dialog.cancelText || '取消', ghost: true },
+    { id: 'ok', label: dialog.okText || '确定', danger: !!dialog.danger },
+  ];
+
+  return html`
+    <div class="modal-backdrop confirm-modal-backdrop" onClick=${() => onResolve(null)}>
+      <div class="inst-modal confirm-modal" role="dialog" aria-modal="true" onClick=${(e) => e.stopPropagation()}>
+        <h3>${dialog.title || '确认操作'}</h3>
+        <p>${dialog.message}</p>
+        <div class="confirm-modal-foot">
+          ${actions.map((a) => html`
+            <button type="button"
+                    class=${'btn small' + (a.ghost ? ' ghost' : '') + (a.danger ? ' danger-btn' : '')}
+                    onClick=${() => onResolve(a.id)}>
+              ${a.label}
+            </button>
+          `)}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 /* ------------------------------------------------------------------ */
-/* 悬浮预览                                                            */
+/* 悬浮预览 & 单击大图预览（10）                                        */
 /* ------------------------------------------------------------------ */
 
 function HoverTip({ tip, previews }) {
@@ -123,52 +283,136 @@ function HoverTip({ tip, previews }) {
   `;
 }
 
+function PreviewZoomModal({ item, busy, onClose, onRegenerate }) {
+  useEffect(() => {
+    if (!item) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [item, onClose]);
+
+  if (!item) return null;
+  return html`
+    <div class="modal-backdrop preview-zoom-backdrop" onClick=${onClose}>
+      <div class="preview-zoom-box" role="dialog" aria-modal="true" onClick=${(e) => e.stopPropagation()}>
+        <img src=${item.preview.image} alt=${item.name} />
+        <div class="preview-zoom-foot">
+          <span title=${item.name}>${item.name}（w=${item.preview.weight}）</span>
+          <div class="preset-foot-btns">
+            <button type="button" class="btn ghost small" disabled=${busy}
+                    onClick=${() => { onRegenerate(item.name); onClose(); }}>
+              ${busy ? '生成中…' : '重新生成预览'}
+            </button>
+            <button type="button" class="btn small" onClick=${onClose}>关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /* ------------------------------------------------------------------ */
-/* 设置面板                                                            */
+/* 设置面板（草稿已提升至 App：02 / 06 / 07 / 14）                       */
 /* ------------------------------------------------------------------ */
 
 function SettingsPanel({
-  settings, onSave, onDrawPreview, busy, onGenerate, preview,
-  modelsState, modelsBusy, onReloadModels,
+  draft,
+  batchStr,
+  setBatchStr,
+  dirtyKeys,
+  fieldErrors,
+  onDraftChange,
+  onResetDraft,
+  onSave,
+  onDrawPreview,
+  onGenerate,
+  onGenerateDrawn,
+  drawnResult,
+  busy,
+  modelsState,
+  modelsBusy,
+  onReloadModels,
+  workflowCaps,
+  poolCounts,
+  onCopyText,
+  narrowCollapsed,
+  onToggleNarrowCollapse,
+  isNarrow,
 }) {
-  const [form, setForm] = useState(settings);
-  const [batch, setBatch] = useState(settings.batch ?? 1);
+  const [showFullModel, setShowFullModel] = useState(false);
 
-  useEffect(() => setForm(settings), [settings]);
-
-  const set = (key) => (e) => {
-    const v = e.target.value;
-    setForm((f) => ({ ...f, [key]: e.target.type === 'number' ? Number(v) : v }));
-  };
+  const onField = (key) => (e) => onDraftChange(key, e.target.value);
+  const errOf = (k) => fieldErrors?.[k] || '';
+  const clsOf = (k) => (errOf(k) ? 'field-invalid' : '');
+  const biasOff = (draft.biasMode || 'off') === 'off';
+  const modelMissing = modelsState?.models?.length > 0 && draft.model && !modelsState.models.includes(draft.model);
 
   return html`
-    <aside class="panel settings">
-      <h2>抽卡设置</h2>
+    <aside class=${'panel settings' + (isNarrow && narrowCollapsed ? ' collapsed' : '')}>
+      <div class="settings-head">
+        <h2>抽卡设置</h2>
+        ${isNarrow && html`
+          <button type="button" class="fold-btn" aria-label=${narrowCollapsed ? '展开设置' : '折叠设置'}
+                  onClick=${onToggleNarrowCollapse}>
+            ${narrowCollapsed ? '展开 ▸' : '收起 ▾'}
+          </button>
+        `}
+      </div>
+
+      ${dirtyKeys.length > 0 && html`
+        <div class="draft-banner">
+          <span>有 ${dirtyKeys.length} 项未保存草稿</span>
+          <button type="button" class="btn ghost small" onClick=${onResetDraft}>还原</button>
+        </div>
+      `}
+
+      ${draft.pinnedOnly && poolCounts.pinned.length === 0 && html`
+        <div class="warn-banner">
+          <span>固定组为空，无法以「只跑固定」出图</span>
+          <button type="button" class="btn ghost small" onClick=${() => onDraftChange('pinnedOnly', false)}>关闭仅固定</button>
+        </div>
+      `}
 
       <div class="field-row">
-        <label>LoRA 数量${form.pinnedOnly ? html`<em class="lbl-note">（当前只跑固定组）</em>` : ''}</label>
+        <label>额外随机 LoRA 数量${draft.pinnedOnly ? html`<em class="lbl-note">（当前只跑固定组）</em>` : ''}</label>
         <div class="inline">
-          <input type="number" min="1" max="12" step="1" value=${form.countMin} onInput=${set('countMin')}
-                 disabled=${!!form.pinnedOnly} />
+          <input type="number" min="1" max="12" step="1" class=${clsOf('countMin')}
+                 aria-label="最少随机数量"
+                 value=${draft.countMin} onInput=${onField('countMin')}
+                 disabled=${!!draft.pinnedOnly} />
           <span class="sep">~</span>
-          <input type="number" min="1" max="12" step="1" value=${form.countMax} onInput=${set('countMax')}
-                 disabled=${!!form.pinnedOnly} />
+          <input type="number" min="1" max="12" step="1" class=${clsOf('countMax')}
+                 aria-label="最多随机数量"
+                 value=${draft.countMax} onInput=${onField('countMax')}
+                 disabled=${!!draft.pinnedOnly} />
         </div>
+        ${(errOf('countMin') || errOf('countMax')) && html`<div class="field-err">${errOf('countMin') || errOf('countMax')}</div>`}
       </div>
 
       <div class="field-row">
-        <label>权重范围</label>
+        <label>全局权重范围（0~2）</label>
         <div class="inline">
-          <input type="number" min="0" max="2" step="0.1" value=${form.weightMin} onInput=${set('weightMin')} />
+          <input type="number" min="0" max="2" step="0.1" class=${clsOf('weightMin')}
+                 aria-label="最低权重"
+                 value=${draft.weightMin} onInput=${onField('weightMin')} />
           <span class="sep">~</span>
-          <input type="number" min="0" max="2" step="0.1" value=${form.weightMax} onInput=${set('weightMax')} />
+          <input type="number" min="0" max="2" step="0.1" class=${clsOf('weightMax')}
+                 aria-label="最高权重"
+                 value=${draft.weightMax} onInput=${onField('weightMax')} />
         </div>
+        ${(errOf('weightMin') || errOf('weightMax')) && html`<div class="field-err">${errOf('weightMin') || errOf('weightMax')}</div>`}
       </div>
 
       <div class="field-row">
         <label>偏好加权</label>
         <div class="inline">
-          <select value=${form.biasMode || 'off'} onChange=${set('biasMode')}>
+          <select value=${draft.biasMode || 'off'} onChange=${onField('biasMode')}>
             <option value="off">关闭（均匀抽）</option>
             <option value="score">按评分</option>
             <option value="rank">按排名</option>
@@ -178,77 +422,117 @@ function SettingsPanel({
       </div>
 
       <div class="field-row">
-        <label>加权强度</label>
+        <label>加权强度${biasOff ? html`<em class="lbl-note">（偏好关闭时不生效）</em>` : html`<em class="lbl-note">（指数，1 保持原倍率）</em>`}</label>
         <div class="inline">
-          <input type="number" min="0" max="3" step="0.1" value=${form.biasStrength ?? 1} onInput=${set('biasStrength')} />
-          <span class="sep">倍</span>
+          <input type="number" min="0" max="3" step="0.1" class=${clsOf('biasStrength')}
+                 aria-label="加权强度"
+                 value=${draft.biasStrength} onInput=${onField('biasStrength')}
+                 disabled=${biasOff} />
+          <span class="sep">次方</span>
         </div>
+        ${errOf('biasStrength') && html`<div class="field-err">${errOf('biasStrength')}</div>`}
       </div>
 
       <div class="field-row">
-        <label>尺寸（宽 × 高）</label>
+        <label>待生成尺寸（宽 × 高）</label>
         <div class="inline">
-          <input type="number" min="64" max="4096" step="16" value=${form.width} onInput=${set('width')} />
+          <input type="number" min="64" max="4096" step="16" class=${clsOf('width')}
+                 aria-label="宽度"
+                 value=${draft.width} onInput=${onField('width')} />
           <span class="sep">×</span>
-          <input type="number" min="64" max="4096" step="16" value=${form.height} onInput=${set('height')} />
+          <input type="number" min="64" max="4096" step="16" class=${clsOf('height')}
+                 aria-label="高度"
+                 value=${draft.height} onInput=${onField('height')} />
         </div>
+        ${(errOf('width') || errOf('height')) && html`<div class="field-err">${errOf('width') || errOf('height')}</div>`}
       </div>
 
       <div class="field-row">
-        <label>steps / cfg</label>
+        <label>steps（1~100） / cfg（0~20）</label>
         <div class="inline">
-          <input type="number" min="1" max="100" step="1" value=${form.steps} onInput=${set('steps')} />
-          <input type="number" min="0" max="20" step="0.1" value=${form.cfg} onInput=${set('cfg')} />
+          <input type="number" min="1" max="100" step="1" class=${clsOf('steps')}
+                 aria-label="步数"
+                 value=${draft.steps} onInput=${onField('steps')} />
+          <input type="number" min="0" max="20" step="0.1" class=${clsOf('cfg')}
+                 aria-label="CFG"
+                 value=${draft.cfg} onInput=${onField('cfg')} />
         </div>
+        ${(errOf('steps') || errOf('cfg')) && html`<div class="field-err">${errOf('steps') || errOf('cfg')}</div>`}
       </div>
 
       <div class="field-row stack">
         <label>
           底模
           ${modelsState?.models?.length
-            ? html`<em class=${"lbl-note " + (modelsState.currentOk === false ? "warn" : "")}>
-                ${modelsState.instance?.name || ''} 上有 ${modelsState.models.length} 个${modelsState.currentOk === false ? ' · 当前这个不在清单里' : ''}
+            ? html`<em class=${'lbl-note ' + (modelMissing ? 'warn' : '')}>
+                ${modelsState.instance?.name || ''} 上有 ${modelsState.models.length} 个${modelMissing ? ' · 当前不在清单里' : ''}
               </em>`
             : ''}
         </label>
         ${modelsState?.models?.length
-          ? html`<select value=${form.model} onChange=${set('model')}>
+          ? html`<select value=${draft.model} onChange=${onField('model')} title=${draft.model}>
               ${modelsState.models.map((m) => html`<option value=${m}>${m}</option>`)}
-              ${modelsState.models.includes(form.model)
+              ${modelsState.models.includes(draft.model)
                 ? null
-                : html`<option value=${form.model}>${form.model}（清单里没有）</option>`}
+                : html`<option value=${draft.model}>${draft.model}（当前实例清单里没有）</option>`}
             </select>`
-          : html`<input type="text" spellcheck="false" value=${form.model} onInput=${set('model')} />`}
-        <button class="btn ghost small" onClick=${() => onReloadModels?.()} disabled=${!!modelsBusy}>
-          ${modelsBusy ? '读取中…' : '读底模'}
-        </button>
+          : html`<input type="text" spellcheck="false" value=${draft.model} onInput=${onField('model')} title=${draft.model} />`}
+        <div class="model-tools">
+          <button type="button" class="btn ghost small" onClick=${() => onReloadModels?.()} disabled=${!!modelsBusy}>
+            ${modelsBusy ? '读取中…' : '读底模'}
+          </button>
+          <button type="button" class="btn ghost small" onClick=${() => setShowFullModel((v) => !v)} disabled=${!draft.model}>
+            ${showFullModel ? '收起全名' : '看全名'}
+          </button>
+          <button type="button" class="btn ghost small" onClick=${() => onCopyText(draft.model, '底模名')} disabled=${!draft.model}>
+            复制
+          </button>
+        </div>
+        ${showFullModel && draft.model && html`<div class="model-full">${draft.model}</div>`}
+        ${modelMissing && html`<div class="field-err">当前底模不在「${modelsState.instance?.name || '当前实例'}」清单内，提交可能被 ComfyUI 拒绝</div>`}
       </div>
 
       <details class="prompt-details">
-        <summary>正向提示词（${(form.prompt || '').length} 字符）</summary>
-        <textarea rows="12" spellcheck="false" value=${form.prompt} onInput=${set('prompt')}></textarea>
+        <summary>正向提示词（${(draft.prompt || '').length} 字符）</summary>
+        <textarea rows="10" spellcheck="false" value=${draft.prompt} onInput=${onField('prompt')}></textarea>
       </details>
 
       <details class="prompt-details">
-        <summary>负向提示词（${(form.negative || '').length} 字符）</summary>
-        <textarea rows="8" spellcheck="false" value=${form.negative} onInput=${set('negative')}></textarea>
+        <summary>
+          负向提示词（${(draft.negative || '').length} 字符）${workflowCaps && !workflowCaps.negativeSupported ? ' · 仅保存' : ''}
+        </summary>
+        ${workflowCaps && !workflowCaps.negativeSupported && html`
+          <div class="neg-cap-note">${workflowCaps.negativeReason}</div>
+        `}
+        <textarea rows="6" spellcheck="false" value=${draft.negative} onInput=${onField('negative')}></textarea>
       </details>
 
       <div class="settings-actions">
-        <button class="btn ghost" onClick=${() => onSave(form)}>保存设置</button>
-        <button class="btn ghost" onClick=${() => onDrawPreview(form)}>只抽不画</button>
+        <button type="button" class="btn ghost" onClick=${onSave}>保存设置</button>
+        <button type="button" class="btn ghost" onClick=${onDrawPreview}>只抽不画</button>
       </div>
 
-      ${preview &&
-      html`<pre class="preview">${preview}</pre>`}
+      ${drawnResult && html`
+        <pre class="preview">${drawnResult.text}</pre>
+        <div class="preview-actions">
+          <button type="button" class="btn small" disabled=${busy || !drawnResult.loras?.length}
+                  onClick=${() => onGenerateDrawn(drawnResult.loras)}>
+            按本次结果生成
+          </button>
+          <span class="preset-hint">直接再次点「抽卡生成」会重新随机</span>
+        </div>
+      `}
 
       <div class="generate-box">
         <div class="batch-row">
           <label>生成张数</label>
-          <input type="number" min="1" max="20" step="1" value=${batch}
-                 onInput=${(e) => setBatch(Number(e.target.value) || 1)} />
+          <input type="number" min="1" max="20" step="1" class=${clsOf('batch')}
+                 aria-label="生成张数"
+                 value=${batchStr}
+                 onInput=${(e) => setBatchStr(e.target.value)} />
         </div>
-        <button class="btn big" disabled=${busy} onClick=${() => onGenerate(form, batch)}>
+        ${errOf('batch') && html`<div class="field-err" style="margin:-6px 0 8px">${errOf('batch')}</div>`}
+        <button type="button" class="btn big" disabled=${busy} onClick=${onGenerate}>
           ${busy ? '生成中…' : '抽卡生成'}
         </button>
       </div>
@@ -257,25 +541,56 @@ function SettingsPanel({
 }
 
 /* ------------------------------------------------------------------ */
-/* 图库                                                                */
+/* 图库（01 / 05 / 13 / 14）                                           */
 /* ------------------------------------------------------------------ */
 
-function GalleryCard({ record, onOpen, onSavePreset, multiMode, selected, onToggleSelect }) {
+function GalleryCard({ record, onOpen, onSavePreset, multiMode, selected, onToggleSelect, fitMode }) {
   const scored = typeof record.score === 'number';
-  const handleClick = () => {
+  const [imgErr, setImgErr] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => { setImgErr(false); }, [record.image, retryKey]);
+
+  const handleActivate = () => {
     if (multiMode) {
       onToggleSelect && onToggleSelect(record.id);
       return;
     }
     onOpen(record.id);
   };
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handleActivate();
+    }
+  };
+  const dimTip = record.width && record.height ? `#${record.id} · 实际尺寸 ${record.width}×${record.height}` : `#${record.id}`;
+
   return html`
-    <div class="card ${scored ? 'scored' : 'unscored'} ${multiMode ? 'selecting' : ''} ${selected ? 'selected' : ''}" onClick=${handleClick}>
-      <img class="card-img" src=${record.image} loading="lazy" alt=${'#' + record.id} />
+    <div class="card ${scored ? 'scored' : 'unscored'} ${multiMode ? 'selecting' : ''} ${selected ? 'selected' : ''}"
+         tabIndex="0"
+         role="button"
+         aria-label=${`${dimTip}，${scored ? record.score + ' 分' : '未打分'}${multiMode ? (selected ? '，已选中' : '，未选中') : ''}`}
+         aria-pressed=${multiMode ? String(!!selected) : undefined}
+         title=${dimTip}
+         onClick=${handleActivate}
+         onKeyDown=${onKeyDown}>
+      ${imgErr
+        ? html`<div class="card-img-err">
+            <span>图片加载失败</span>
+            <button type="button" class="btn ghost small" onClick=${(e) => { e.stopPropagation(); setRetryKey((k) => k + 1); }}>重试</button>
+          </div>`
+        : html`<img key=${retryKey}
+                    class=${'card-img' + (fitMode === 'contain' ? ' fit-contain' : '')}
+                    src=${record.image}
+                    loading="lazy"
+                    decoding="async"
+                    alt=${dimTip}
+                    onError=${() => setImgErr(true)} />`}
       ${multiMode && html`<span class="card-check ${selected ? 'on' : ''}">${selected ? '✓' : ''}</span>`}
       ${record.favorite && html`<span class="card-fav" title="已收藏">★</span>`}
       ${!multiMode && html`
-        <button class="card-save-preset"
+        <button type="button" class="card-save-preset"
                 title="将这张图的 LoRA 串存为画风预设"
                 onClick=${(e) => {
                   e.stopPropagation();
@@ -284,14 +599,14 @@ function GalleryCard({ record, onOpen, onSavePreset, multiMode, selected, onTogg
           存预设
         </button>
       `}
-      <div class="card-score ${scored ? '' : 'empty'}">
+      <div class="card-score ${scored ? '' : 'is-unscored'}">
         ${scored ? html`<span class="score-num">${record.score}</span>` : html`<span class="score-none">未打分</span>`}
       </div>
     </div>
   `;
 }
 
-// 筛选 + 排序：图库和大图翻页共用同一套口径，避免"看到 12 张却翻出别的图"
+// 筛选 + 排序：图库和大图翻页共用同一套口径
 function applyFilters(records, filters) {
   let out = records.slice();
 
@@ -300,7 +615,6 @@ function applyFilters(records, filters) {
   if (filters.status === 'fav') out = out.filter((r) => r.favorite);
 
   const minW = Number(filters.minWeight);
-  // 多选：每张图都必须同时含有全部已选 LoRA
   const need = Array.isArray(filters.loraSet) ? filters.loraSet.filter(Boolean) : [];
   if (need.length) {
     out = out.filter((r) => {
@@ -316,9 +630,7 @@ function applyFilters(records, filters) {
   }
   if (filters.lora) {
     out = out.filter((r) =>
-      (r.loras || []).some(
-        (l) => l.name === filters.lora && (!minW || Number(l.weight) >= minW)
-      )
+      (r.loras || []).some((l) => l.name === filters.lora && (!minW || Number(l.weight) >= minW))
     );
   } else if (minW > 0) {
     out = out.filter((r) => (r.loras || []).some((l) => Number(l.weight) >= minW));
@@ -328,32 +640,45 @@ function applyFilters(records, filters) {
   if (filters.sort === 'new') out.sort((a, b) => b.id - a.id);
   if (filters.sort === 'scoreDesc') out.sort((a, b) => sc(b) - sc(a) || b.id - a.id);
   if (filters.sort === 'scoreLow') out.sort((a, b) => sc(a) - sc(b) || b.id - a.id);
-  if (filters.sort === 'unscored')
+  if (filters.sort === 'unscored') {
     out.sort((a, b) => {
       const au = typeof a.score === 'number' ? 1 : 0;
       const bu = typeof b.score === 'number' ? 1 : 0;
       return au - bu || b.id - a.id;
     });
+  }
 
   return out;
 }
 
-function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteMany, loras, cols, chosenCols, setCols }) {
+function Gallery({
+  records, filters, setFilters, onOpen, onSavePreset, onDeleteMany,
+  loras, cols, chosenCols, setCols, fitMode, setFitMode,
+}) {
   const list = useMemo(() => applyFilters(records, filters), [records, filters]);
   const [multiMode, setMultiMode] = useState(false);
   const [selIds, setSelIds] = useState([]);
   const [deleting, setDeleting] = useState(false);
 
-  // 自动清理已不存在的选中 id
+  // 01：仅当筛选条件本身变化时清理不可见选中项（排序和滚动绝不清选）
+  const filterKey = useMemo(() => JSON.stringify({
+    status: filters.status,
+    lora: filters.lora,
+    loraSet: filters.loraSet || [],
+    minWeight: filters.minWeight,
+  }), [filters.status, filters.lora, filters.loraSet, filters.minWeight]);
+
   useEffect(() => {
-    const alive = new Set(records.map((r) => r.id));
+    const visibleIds = new Set(list.map((r) => r.id));
     setSelIds((prev) => {
-      const next = prev.filter((id) => alive.has(id));
+      const next = prev.filter((id) => visibleIds.has(id));
       return next.length === prev.length ? prev : next;
     });
-  }, [records]);
+  }, [filterKey, records]);
 
-  const selSet = useMemo(() => new Set(selIds), [selIds]);
+  const visibleIdSet = useMemo(() => new Set(list.map((r) => r.id)), [list]);
+  const visibleSelIds = useMemo(() => selIds.filter((id) => visibleIdSet.has(id)), [selIds, visibleIdSet]);
+  const selSet = useMemo(() => new Set(visibleSelIds), [visibleSelIds]);
   const allShownSelected = list.length > 0 && list.every((r) => selSet.has(r.id));
 
   const toggleSelect = (id) => {
@@ -361,8 +686,7 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
   };
   const toggleAllShown = () => {
     if (allShownSelected) {
-      const shown = new Set(list.map((r) => r.id));
-      setSelIds((prev) => prev.filter((id) => !shown.has(id)));
+      setSelIds((prev) => prev.filter((id) => !visibleIdSet.has(id)));
     } else {
       setSelIds((prev) => [...new Set([...prev, ...list.map((r) => r.id)])]);
     }
@@ -372,11 +696,18 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
     setSelIds([]);
   };
   const doBatchDelete = async () => {
-    if (!selIds.length || deleting || !onDeleteMany) return;
+    // 01：冻结当前可见交集 ID；部分失败时保留失败项供重试
+    const frozenIds = visibleSelIds.slice();
+    if (!frozenIds.length || deleting || !onDeleteMany) return;
     setDeleting(true);
     try {
-      const ok = await onDeleteMany(selIds);
-      if (ok) exitMulti();
+      const result = await onDeleteMany(frozenIds);
+      if (!result || result.cancelled) return;
+      if (result.failedIds && result.failedIds.length > 0) {
+        setSelIds(result.failedIds);
+      } else {
+        exitMulti();
+      }
     } finally {
       setDeleting(false);
     }
@@ -389,7 +720,6 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
   const [pickerQ, setPickerQ] = useState('');
   const pickerRef = useRef(null);
 
-  // 每个 LoRA 的图量，用来在列表里给个参考
   const countMap = useMemo(() => {
     const m = new Map();
     records.forEach((r) => (r.loras || []).forEach((l) => m.set(l.name, (m.get(l.name) || 0) + 1)));
@@ -408,7 +738,6 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
   const pickerRows = useMemo(() => {
     const q = pickerQ.trim().toLowerCase();
     const rows = q ? pickerAll.filter((l) => l.name.toLowerCase().includes(q)) : pickerAll;
-    // 已选的排前面，免得搜出来还得翻
     return rows.slice().sort((a, b) => (need.includes(b.name) ? 1 : 0) - (need.includes(a.name) ? 1 : 0));
   }, [pickerAll, pickerQ, need]);
 
@@ -420,18 +749,23 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
     });
   }, [setFilters]);
 
-  // 点外面 / 按 Esc 收起
   useEffect(() => {
     if (!pickerOpen) return;
     const onDown = (e) => {
       if (pickerRef.current && !pickerRef.current.contains(e.target)) setPickerOpen(false);
     };
-    const onKey = (e) => { if (e.key === 'Escape') setPickerOpen(false); };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setPickerOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [pickerOpen]);
 
@@ -516,12 +850,21 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
 
         <div class="tool-group">
           <label>每行</label>
-          <select value=${String(chosenCols ?? cols)} onChange=${(e) => setCols(Number(e.target.value))}>
-            ${[2, 3, 4, 5, 6, 7, 8].map((n) => html`<option value=${n}>${n} 张</option>`)}
+          <select value=${String(chosenCols ?? cols)} onChange=${(e) => setCols(Number(e.target.value))}
+                  title=${chosenCols !== cols ? `偏好 ${chosenCols} 列，当前视口生效 ${cols} 列` : `当前 ${cols} 列`}>
+            ${[2, 3, 4, 5, 6, 7, 8].map((n) => html`
+              <option value=${n}>${n === chosenCols && chosenCols !== cols ? `偏好 ${n}，当前 ${cols}` : `${n} 张`}</option>
+            `)}
           </select>
         </div>
 
-        <button class="btn ghost small"
+        <button type="button" class="btn ghost small"
+                title="切换缩略图完整显示或填充裁切"
+                onClick=${() => setFitMode(fitMode === 'contain' ? 'cover' : 'contain')}>
+          ${fitMode === 'contain' ? '完整显示' : '填充裁切'}
+        </button>
+
+        <button type="button" class="btn ghost small"
           onClick=${() => {
             setFilters({ sort: 'new', status: 'all', lora: '', loraSet: [], minWeight: '' });
             setPickerQ('');
@@ -531,29 +874,29 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
         </button>
 
         ${!multiMode
-          ? html`<button class="btn ghost small multi-btn"
-                         title="开启多选，可批量勾选删除图片"
+          ? html`<button type="button" class="btn ghost small multi-btn"
+                         title="开启多选，可批量移除记录（保留磁盘原图）"
                          disabled=${list.length === 0}
                          onClick=${() => setMultiMode(true)}>
                    多选
                  </button>`
           : html`
-              <button class="btn ghost small" onClick=${toggleAllShown} disabled=${list.length === 0}>
+              <button type="button" class="btn ghost small" onClick=${toggleAllShown} disabled=${list.length === 0}>
                 ${allShownSelected ? '取消全选' : `全选 (${list.length})`}
               </button>
-              <button class="btn small danger-btn"
-                      disabled=${selIds.length === 0 || deleting}
+              <button type="button" class="btn small danger-btn"
+                      disabled=${visibleSelIds.length === 0 || deleting}
                       onClick=${doBatchDelete}>
-                ${deleting ? '删除中…' : `删除 (${selIds.length})`}
+                ${deleting ? '删除中…' : `删除 (${visibleSelIds.length})`}
               </button>
-              <button class="btn ghost small" onClick=${exitMulti} disabled=${deleting}>
+              <button type="button" class="btn ghost small" onClick=${exitMulti} disabled=${deleting}>
                 取消
               </button>
             `}
       </div>
 
       ${list.length === 0
-        ? html`<div class="empty">没有符合条件的记录</div>`
+        ? html`<div class="empty-state">没有符合条件的记录</div>`
         : html`<div class="grid" data-cols=${cols} style=${{ '--cols': cols }}>
             ${list.map((r) => html`<${GalleryCard}
               key=${r.id}
@@ -563,6 +906,7 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
               multiMode=${multiMode}
               selected=${selSet.has(r.id)}
               onToggleSelect=${toggleSelect}
+              fitMode=${fitMode}
             />`)}
           </div>`}
     </section>
@@ -570,23 +914,88 @@ function Gallery({ records, filters, setFilters, onOpen, onSavePreset, onDeleteM
 }
 
 /* ------------------------------------------------------------------ */
-/* 排行（右侧固定）                                                     */
+/* 排行缩略图（10 单击放大 + 13 真实路径回退 + 失败重试）                */
+/* ------------------------------------------------------------------ */
+
+function RankThumb({ name, prev, busy, editing, onShowTip, onHideTip, onZoom, onGenerate }) {
+  const derivedThumb = prev
+    ? (prev.thumb || (prev.image?.startsWith('/images/preview-sync-')
+        ? '/images/thumbs/' + prev.image.slice('/images/'.length).replace(/\.[^.]+$/, '.jpg')
+        : prev.image))
+    : '';
+  const [stage, setStage] = useState(0); // 0=derived, 1=fallback prev.image, 2=failed
+  const [retrySeq, setRetrySeq] = useState(0);
+
+  useEffect(() => { setStage(0); }, [prev?.image, prev?.thumb, retrySeq]);
+
+  const activeSrc = !prev ? '' : (stage === 0 ? derivedThumb : stage === 1 ? prev.image : '');
+
+  const onImgError = () => {
+    if (stage === 0 && prev?.image && prev.image !== derivedThumb) {
+      setStage(1);
+    } else {
+      setStage(2);
+    }
+  };
+
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (busy) return;
+    if (stage === 2) {
+      setRetrySeq((k) => k + 1);
+      return;
+    }
+    if (prev && activeSrc) {
+      onZoom(name, prev);
+    } else {
+      onGenerate(name);
+    }
+  };
+
+  return html`
+    <div class="rank-thumb ${activeSrc ? 'has' : 'is-empty'}"
+         tabIndex="0"
+         role="button"
+         aria-label=${activeSrc ? `放大查看 ${name} 预览图` : stage === 2 ? `重试加载 ${name} 预览图` : `生成 ${name} 预览图`}
+         title=${activeSrc ? '悬停预览 · 点击放大（重新生成请点右侧 ⟳）' : stage === 2 ? '加载失败，点击重试' : '无预览图，点击生成'}
+         onMouseEnter=${(e) => !editing && activeSrc && onShowTip(name, e)}
+         onMouseLeave=${onHideTip}
+         onClick=${handleClick}
+         onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClick(e); } }}>
+      ${busy
+        ? html`<span class="spinner"></span>`
+        : stage === 2
+          ? html`<span class="thumb-retry">加载失败<br/>点重试</span>`
+          : activeSrc
+            ? html`<img key=${`${stage}-${retrySeq}`} src=${activeSrc} alt=${name} loading="lazy" decoding="async" onError=${onImgError} />`
+            : html`<span class="thumb-miss">无图</span>`}
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* 排行（右侧固定：03 / 05 / 09 / 10 / 13 / 14）                        */
 /* ------------------------------------------------------------------ */
 
 function RankingPanel({
   stats,
+  statsVersion,
   loras,
   previews,
   previewBusy,
-  batchRunning,
-  settings,
+  previewBatch,
+  draft,
+  poolCounts,
   onToggle,
   onBulk,
   onEnableTop,
   onPreview,
+  onZoomPreview,
   onShowTip,
   onHideTip,
   onMakeMissing,
+  onStopMissing,
+  onRetryMissingFailed,
   onRange,
   onRangeReset,
   onBias,
@@ -594,12 +1003,12 @@ function RankingPanel({
   onClearPins,
   onPinCombo,
   onSearchCombo,
-  onClearPinnedOnly,
   onSetPinnedOnly,
   collapsed,
   onToggleCollapse,
 }) {
   const [search, setSearch] = useState('');
+  const [minSample, setMinSample] = useState('0');
   const [topN, setTopN] = useState('');
   const [editName, setEditName] = useState(null);
   const [rMin, setRMin] = useState('');
@@ -610,16 +1019,8 @@ function RankingPanel({
   const [comboMinN, setComboMinN] = useState(2);
   const [comboData, setComboData] = useState(null);
   const [viewTab, setViewTab] = useState('single');
-  const [openCombo, setOpenCombo] = useState(null);   // 展开的 combo key
-  // 是否再加随机：统一由设置里的 pinnedOnly 决定（见上方固定区开关）
-
-  const enabledMap = useMemo(() => {
-    const m = new Map();
-    for (const l of loras) m.set(l.name, l.enabled !== false);
-    return m;
-  }, [loras]);
-
-  const enabledCount = loras.filter((l) => l.enabled !== false).length;
+  const [openCombo, setOpenCombo] = useState(null);
+  const comboSeq = useRef(0);
 
   const loraMap = useMemo(() => {
     const m = new Map();
@@ -627,25 +1028,48 @@ function RankingPanel({
     return m;
   }, [loras]);
 
-  const pinnedList = useMemo(() => loras.filter((l) => l.pinned === true), [loras]);
-
   const hideTip = () => onHideTip && onHideTip();
 
+  // 09：评分/编辑/删除/生成变更（statsVersion）时自动失效刷新组合排行，带序号防旧响应覆盖
   useEffect(() => {
     if (viewTab !== 'combo') return;
-    let alive = true;
+    const seq = ++comboSeq.current;
     api(`/api/combos?size=${comboSize}&minN=${comboMinN}&limit=30`)
-      .then((r) => { if (alive) setComboData(r); })
-      .catch((e) => { if (alive) setComboData({ error: e.message, combos: [] }); });
-    return () => { alive = false; };
-  }, [viewTab, comboSize, comboMinN]);
+      .then((r) => { if (seq === comboSeq.current) setComboData(r); })
+      .catch((e) => { if (seq === comboSeq.current) setComboData({ error: e.message, combos: [] }); });
+  }, [viewTab, comboSize, comboMinN, statsVersion]);
 
-  const rows = stats.filter(
-    (s) => !search || s.name.toLowerCase().includes(search.toLowerCase())
-  );
+  const minNVal = Math.max(0, Number(minSample) || 0);
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return stats.filter((s) => {
+      if (q && !s.name.toLowerCase().includes(q)) return false;
+      if (minNVal > 0 && (s.n || 0) < minNVal) return false;
+      return true;
+    });
+  }, [stats, search, minNVal]);
+
+  const hasFilter = !!(search.trim() || minNVal > 0);
+  const scopedNames = useMemo(() => rows.map((r) => r.name), [rows]);
+
+  // 10：按钮与执行器共享同一套候选 ID 计算口径（排除 missing 与正在生成的项）
+  const busySet = useMemo(() => new Set(previewBusy), [previewBusy]);
+  const missingScopedNames = useMemo(() => rows
+    .filter((s) => {
+      const m = loraMap.get(s.name);
+      return m && !m.missing && !previews?.[s.name] && !busySet.has(s.name);
+    })
+    .map((s) => s.name), [rows, loraMap, previews, busySet]);
+
+  const missingAllNames = useMemo(() => stats
+    .filter((s) => {
+      const m = loraMap.get(s.name);
+      return m && !m.missing && !previews?.[s.name] && !busySet.has(s.name);
+    })
+    .map((s) => s.name), [stats, loraMap, previews, busySet]);
 
   const maxAvg = 5;
-  const missing = rows.filter((s) => !previews?.[s.name]).length;
+  const pinnedList = poolCounts.pinned;
 
   return html`
     <aside class=${'panel ranking' + (collapsed ? ' collapsed' : '')}>
@@ -654,16 +1078,22 @@ function RankingPanel({
         <span class="pool-info">
           ${collapsed
             ? html`${pinnedList.length} 个固定`
-            : html`${previewBusy.length ? html`预览中 ${previewBusy.length} · ` : ''}池 ${enabledCount}/${loras.length}`}
+            : html`${previewBusy.length ? html`预览中 ${previewBusy.length} · ` : ''}固定 ${pinnedList.length} · 可随机 ${poolCounts.randomPool.length}`}
         </span>
-        <button class="fold-btn" title=${collapsed ? '展开完整排行' : '折叠成只显示固定 LoRA'}
+        <button type="button" class="fold-btn" aria-label=${collapsed ? '展开完整排行' : '折叠成只显示固定 LoRA'}
+                title=${collapsed ? '展开完整排行' : '折叠成只显示固定 LoRA'}
                 onClick=${onToggleCollapse}>${collapsed ? '▸' : '▾'}</button>
+      </div>
+
+      <div class="pool-breakdown">
+        固定 ${pinnedList.length} · 可随机 ${poolCounts.randomPool.length} · 本轮 ${poolCounts.roundLabel}
+        ${poolCounts.missing.length > 0 ? html` · <span class="rank-missing-tag">失效 ${poolCounts.missing.length}</span>` : ''}
       </div>
 
       <div class="pin-dock">
         <div class="pin-head">
           <h3>固定 LoRA <span class="pin-count">${pinnedList.length}</span></h3>
-          <button class="btn ghost small" onClick=${onClearPins} disabled=${!pinnedList.length}>全部取消</button>
+          <button type="button" class="btn ghost small" onClick=${onClearPins} disabled=${!pinnedList.length}>全部取消</button>
         </div>
 
         ${pinnedList.length
@@ -677,185 +1107,239 @@ function RankingPanel({
           : html`<p class="pin-empty">还没固定。点排行里的 📌 钉住，固定项必定出现且不进随机池。</p>`}
 
         <label class="pin-check ${pinnedList.length ? '' : 'off'}">
-          <input type="checkbox" checked=${!!settings?.pinnedOnly}
-                 disabled=${!pinnedList.length}
+          <input type="checkbox" checked=${!!draft?.pinnedOnly}
+                 disabled=${!pinnedList.length && !draft?.pinnedOnly}
                  onChange=${(e) => onSetPinnedOnly(e.target.checked)} />
           只跑固定的，不加随机
         </label>
 
         ${pinnedList.length
-          ? (settings?.pinnedOnly
+          ? (draft?.pinnedOnly
               ? html`<p class="pin-tip only">当前：<b>只跑这几个</b>，共 ${pinnedList.length} 个</p>`
-              : html`<p class="pin-tip">额外再随机抽 ${settings?.countMin ?? 2}~${settings?.countMax ?? 4} 个，合计 ${(settings?.countMin ?? 2) + pinnedList.length}~${(settings?.countMax ?? 4) + pinnedList.length} 个</p>`)
+              : html`<p class="pin-tip">额外再随机抽 ${poolCounts.extraLo === poolCounts.extraHi ? poolCounts.extraLo : `${poolCounts.extraLo}~${poolCounts.extraHi}`} 个，本轮合计 ${poolCounts.roundLabel} 个</p>`)
           : ''}
       </div>
 
       <div class="view-tabs">
-        <button class=${'view-tab ' + (viewTab === 'single' ? 'on' : '')}
+        <button type="button" class=${'view-tab ' + (viewTab === 'single' ? 'active on' : '')}
                 onClick=${() => setViewTab('single')}>单个</button>
-        <button class=${'view-tab ' + (viewTab === 'combo' ? 'on' : '')}
+        <button type="button" class=${'view-tab ' + (viewTab === 'combo' ? 'active on' : '')}
                 onClick=${() => setViewTab('combo')}>组合</button>
       </div>
 
-      ${viewTab === 'single' && html`      <div class="ranking-tools">
-        <input type="text" placeholder="搜索名称…" value=${search}
-               onInput=${(e) => setSearch(e.target.value)} />
-        <div class="mini-row">
-          <button class="btn ghost small" onClick=${() => onBulk(true)}>全启用</button>
-          <button class="btn ghost small" onClick=${() => onBulk(false)}>全禁用</button>
-        </div>
-        <div class="mini-row">
-          <input type="number" min="1" max="200" placeholder="只启用前 N 名" value=${topN}
-                 onInput=${(e) => setTopN(e.target.value)} />
-          <button class="btn ghost small" onClick=${() => onEnableTop(Number(topN))}>应用</button>
-        </div>
-        <div class="mini-row">
-          <button class="btn ghost small" onClick=${onMakeMissing} disabled=${batchRunning}>
-            ${batchRunning ? '批量生成中…' : `补齐缺失预览图${missing ? ` (${missing})` : ''}`}
-          </button>
-        </div>
-      </div>
+      ${viewTab === 'single' && html`
+        <div class="ranking-tools">
+          <div class="mini-row">
+            <input type="text" placeholder="搜索名称…" value=${search}
+                   onInput=${(e) => setSearch(e.target.value)} />
+            <select style="width:94px;flex:none" aria-label="最低样本数过滤"
+                    value=${minSample} onChange=${(e) => setMinSample(e.target.value)}>
+              <option value="0">全部样本</option>
+              <option value="1">≥1 次</option>
+              <option value="3">≥3 次</option>
+              <option value="5">≥5 次</option>
+            </select>
+          </div>
+          <div class="mini-row">
+            <button type="button" class="btn ghost small"
+                    onClick=${() => onBulk(true, hasFilter ? scopedNames : null)}>
+              ${hasFilter ? `启用命中 (${rows.length})` : '全启用'}
+            </button>
+            <button type="button" class="btn ghost small"
+                    onClick=${() => onBulk(false, hasFilter ? scopedNames : null)}>
+              ${hasFilter ? `禁用命中 (${rows.length})` : '全禁用'}
+            </button>
+          </div>
+          <div class="mini-row">
+            <input type="number" min="1" max="200" step="1"
+                   placeholder=${hasFilter ? `命中内前 N 名` : '只启用前 N 名'}
+                   value=${topN}
+                   onInput=${(e) => setTopN(e.target.value)} />
+            <button type="button" class="btn ghost small"
+                    onClick=${() => onEnableTop(topN, hasFilter ? scopedNames : null)}>应用</button>
+          </div>
+          <div class="mini-row">
+            <button type="button" class="btn ghost small"
+                    disabled=${previewBatch.running || missingScopedNames.length === 0}
+                    onClick=${() => onMakeMissing(missingScopedNames, hasFilter ? '当前命中' : '全部')}>
+              ${previewBatch.running
+                ? `补图中 ${previewBatch.done}/${previewBatch.total}…`
+                : `${hasFilter ? '补齐命中缺失预览图' : '补齐缺失预览图'}${missingScopedNames.length ? ` (${missingScopedNames.length})` : ''}`}
+            </button>
+            ${hasFilter && missingAllNames.length > missingScopedNames.length && !previewBatch.running && html`
+              <button type="button" class="btn ghost small" style="flex:none"
+                      onClick=${() => onMakeMissing(missingAllNames, '全部')}>
+                补齐全部 (${missingAllNames.length})
+              </button>
+            `}
+          </div>
 
-      <div class="ranking-list">
-        ${rows.map((s, i) => {
-          const on = enabledMap.get(s.name) !== false;
-          const prev = previews?.[s.name];
-          const busy = previewBusy.includes(s.name);
-          const barW = Math.max(2, (s.weightedAvg / maxAvg) * 48);
-          const meta = loraMap.get(s.name);
-          const custom =
-            meta && (meta.weightMin !== undefined || meta.weightMax !== undefined);
-          const lo = meta?.weightMin ?? settings?.weightMin ?? 0.3;
-          const hi = meta?.weightMax ?? settings?.weightMax ?? 1;
-          const editing = editName === s.name;
-          const thumbSrc = prev
-            ? (prev.thumb || (prev.image?.startsWith('/images/preview-sync-')
-                ? '/images/thumbs/' + prev.image.slice('/images/'.length).replace(/\.[^.]+$/, '.jpg')
-                : prev.image))
-            : '';
-          return html`
-            <div class="rank-item rank-card ${on ? '' : 'off'} ${editing ? 'editing' : ''}">
-              <div class="rank-row-wrap">
-                <div class="rank-thumb ${thumbSrc ? 'has' : 'empty'}"
-                     title=${thumbSrc ? '悬停查看大图 / 点击重新生成' : '无预览图，点击生成'}
-                     onMouseEnter=${(e) => !editing && thumbSrc && onShowTip(s.name, e)}
-                     onMouseLeave=${onHideTip}
-                     onClick=${(e) => {
-                       e.stopPropagation();
-                       if (!busy) onPreview(s.name);
-                     }}>
-                  ${busy
-                    ? html`<span class="spinner"></span>`
-                    : thumbSrc
-                      ? html`<img src=${thumbSrc} alt=${s.name} loading="lazy" decoding="async" />`
-                      : html`<span class="thumb-miss">无图</span>`}
-                </div>
-                <div class="rank-main">
-                  <div class="rank-row ${on ? '' : 'off'}"
-                       title=${on ? '点击移出随机池' : '点击加入随机池'}
-                       onClick=${() => onToggle(s.name, !on)}>
-                    <div class="rank-title-line">
-                      <span class="rank-idx">${i + 1}</span>
-                      <span class="rank-name" title=${s.name}>${s.name}</span>
-                    </div>
-                    <div class="rank-meta-line">
-                      <em class=${'range-chip ' + (custom ? 'custom' : '')}
-                          title="这个 LoRA 单独使用的权重区间">${lo}~${hi}</em>
-                      <span class="rank-score">
-                        <span class="score-bar" style=${{ width: barW + 'px' }}></span>${fmt(s.weightedAvg)}
-                      </span>
-                      <span class="rank-n">n=${s.n}</span>
-                    </div>
-                  </div>
-                  <div class="rank-actions">
-                    <button class="prev-btn ${meta?.pinned ? 'has pinned' : ''}" title=${meta?.pinned ? '已固定，点一下取消' : '固定：必进结果，不进随机池'}
-                            onClick=${(e) => {
-                              e.stopPropagation();
-                              hideTip();
-                              onPin(s.name, !meta?.pinned);
-                            }}>📌</button>
-                    <button class="prev-btn ${meta?.bias ? 'has' : ''}" title="手动偏好倍率（手动加权模式下生效）"
-                            onClick=${(e) => {
-                              e.stopPropagation();
-                              hideTip();
-                              if (biasName === s.name) return setBiasName(null);
-                              setBiasName(s.name);
-                              setBiasVal(String(meta?.bias ?? ''));
-                            }}>⚖</button>
-                    <button class="prev-btn ${custom ? 'has' : ''}" title="单独设置权重区间"
-                            onClick=${(e) => {
-                              e.stopPropagation();
-                              hideTip();
-                              if (editing) return setEditName(null);
-                              setEditName(s.name);
-                              setRMin(String(meta?.weightMin ?? ''));
-                              setRMax(String(meta?.weightMax ?? ''));
-                            }}>⇅</button>
-                    <button class="prev-btn ${prev ? 'has' : ''}" disabled=${busy}
-                            title=${prev ? '重新生成预览图' : '生成预览图'}
-                            onClick=${(e) => {
-                              e.stopPropagation();
-                              onPreview(s.name);
-                            }}>
-                      ${busy ? html`<span class="spinner"></span>` : prev ? '⟳' : '▣'}
-                    </button>
-                  </div>
-                </div>
+          ${(previewBatch.running || previewBatch.failed.length > 0) && html`
+            <div class="rank-batch-bar">
+              <span>
+                成功 ${previewBatch.succeeded} · 失败 ${previewBatch.failed.length}
+                ${previewBatch.skipped ? ` · 跳过 ${previewBatch.skipped}` : ''}
+                ${previewBatch.running ? ` · 剩 ${Math.max(0, previewBatch.total - previewBatch.done)}` : ''}
+              </span>
+              <div class="preset-foot-btns">
+                ${previewBatch.running && html`
+                  <button type="button" class="btn ghost small" onClick=${onStopMissing}>停止后续</button>
+                `}
+                ${!previewBatch.running && previewBatch.failed.length > 0 && html`
+                  <button type="button" class="btn ghost small" onClick=${onRetryMissingFailed}>
+                    重试失败 (${previewBatch.failed.length})
+                  </button>
+                `}
               </div>
-              ${biasName === s.name &&
-              html`<div class="range-editor" onClick=${(e) => e.stopPropagation()}>
-                <span class="range-label">偏好倍率</span>
-                <input type="number" min="0.1" max="10" step="0.1" value=${biasVal}
-                       placeholder="1"
-                       onInput=${(e) => setBiasVal(e.target.value)} />
-                <button class="btn ghost small"
-                        onClick=${() => {
-                          onBias(s.name, biasVal === '' ? null : Number(biasVal));
-                          setBiasName(null);
-                        }}>保存</button>
-                <button class="btn ghost small"
-                        title="清空，回到 1 倍"
-                        onClick=${() => {
-                          onBias(s.name, null);
-                          setBiasName(null);
-                        }}>复位</button>
-              </div>`}
-              ${editing &&
-              html`<div class="range-editor" onClick=${(e) => e.stopPropagation()}>
-                <span class="range-label">权重下限</span>
-                <input type="number" min="0" max="2" step="0.05" value=${rMin}
-                       placeholder=${String(settings?.weightMin ?? '')}
-                       onInput=${(e) => setRMin(e.target.value)} />
-                <span class="range-label">上限</span>
-                <input type="number" min="0" max="2" step="0.05" value=${rMax}
-                       placeholder=${String(settings?.weightMax ?? '')}
-                       onInput=${(e) => setRMax(e.target.value)} />
-                <button class="btn ghost small"
-                        onClick=${() => {
-                          onRange(s.name, rMin === '' ? null : Number(rMin), rMax === '' ? null : Number(rMax));
-                          setEditName(null);
-                        }}>保存</button>
-                <button class="btn ghost small"
-                        title="清空，恢复跟随全局"
-                        onClick=${() => {
-                          onRange(s.name, null, null);
-                          setEditName(null);
-                        }}>跟随全局</button>
-              </div>`}
             </div>
-          `;
-        })}
-      </div>
+          `}
+        </div>
 
-      <p class="ranking-tip">
-        点击行 = 加入/移出随机池 · ⇅ 单独设权重区间 · ⚖ 偏好倍率 · 悬停看预览 · ▣ 生成预览（缺失 ${missing}）
-      </p>
-      <div class="mini-row">
-        <button class="btn ghost small" onClick=${onRangeReset}>全部跟随全局权重</button>
-      </div>
+        <div class="ranking-list">
+          ${rows.map((s, i) => {
+            const meta = loraMap.get(s.name);
+            const isMissing = !!meta?.missing;
+            const on = !isMissing && meta?.enabled !== false;
+            const prev = previews?.[s.name];
+            const busy = busySet.has(s.name);
+            const barW = Math.max(2, (s.weightedAvg / maxAvg) * 42);
+            const custom = meta && (meta.weightMin !== undefined || meta.weightMax !== undefined);
+            const lo = meta?.weightMin ?? draft?.weightMin ?? 0.3;
+            const hi = meta?.weightMax ?? draft?.weightMax ?? 1;
+            const editing = editName === s.name;
+            return html`
+              <div class="rank-item rank-card ${on ? '' : 'off'} ${editing ? 'editing' : ''}" key=${s.name}>
+                <div class="rank-row-wrap">
+                  <${RankThumb}
+                    name=${s.name}
+                    prev=${prev}
+                    busy=${busy}
+                    editing=${editing}
+                    onShowTip=${onShowTip}
+                    onHideTip=${onHideTip}
+                    onZoom=${onZoomPreview}
+                    onGenerate=${onPreview}
+                  />
+                  <div class="rank-main">
+                    <div class="rank-row ${on ? '' : 'off'}"
+                         title=${isMissing ? '磁盘文件缺失，不可加入随机池' : on ? '点击移出随机池' : '点击加入随机池'}
+                         onClick=${() => !isMissing && onToggle(s.name, !on)}>
+                      <div class="rank-title-line">
+                        <span class="rank-idx">${i + 1}</span>
+                        <span class="rank-name" title=${s.name}>${s.name}</span>
+                        ${isMissing && html`<span class="rank-missing-tag">缺失</span>`}
+                      </div>
+                      <div class="rank-meta-line">
+                        <em class=${'range-chip ' + (custom ? 'custom' : '')}
+                            title="这个 LoRA 单独使用的权重区间">${lo}~${hi}</em>
+                        <span class="rank-score">
+                          <span class="score-bar" style=${{ width: barW + 'px' }}></span>
+                          ${s.n > 0 ? `${fmt(s.weightedAvg)} 分 · ${s.n} 次` : '0 次'}
+                        </span>
+                        ${s.n > 0 && s.n < 3 && html`<span class="rank-low-sample" title="评分次数较少">样本少</span>`}
+                      </div>
+                    </div>
+                    <div class="rank-actions">
+                      <button type="button" class="prev-btn ${meta?.pinned ? 'has pinned' : ''}"
+                              disabled=${isMissing && !meta?.pinned}
+                              aria-label=${meta?.pinned ? `取消固定 ${s.name}` : `固定 ${s.name}`}
+                              aria-pressed=${String(!!meta?.pinned)}
+                              title=${meta?.pinned ? '已固定，点一下取消' : '固定：必进结果，不进随机池'}
+                              onClick=${(e) => {
+                                e.stopPropagation();
+                                hideTip();
+                                onPin(s.name, !meta?.pinned);
+                              }}>📌</button>
+                      <button type="button" class="prev-btn ${meta?.bias ? 'has' : ''}"
+                              aria-label=${`设置 ${s.name} 手动偏好倍率`}
+                              aria-pressed=${String(biasName === s.name)}
+                              title="手动偏好倍率（手动加权模式下生效）"
+                              onClick=${(e) => {
+                                e.stopPropagation();
+                                hideTip();
+                                if (biasName === s.name) return setBiasName(null);
+                                setBiasName(s.name);
+                                setBiasVal(String(meta?.bias ?? ''));
+                              }}>⚖</button>
+                      <button type="button" class="prev-btn ${custom ? 'has' : ''}"
+                              aria-label=${`设置 ${s.name} 单独权重区间`}
+                              aria-pressed=${String(editing)}
+                              title="单独设置权重区间"
+                              onClick=${(e) => {
+                                e.stopPropagation();
+                                hideTip();
+                                if (editing) return setEditName(null);
+                                setEditName(s.name);
+                                setRMin(String(meta?.weightMin ?? ''));
+                                setRMax(String(meta?.weightMax ?? ''));
+                              }}>⇅</button>
+                      <button type="button" class="prev-btn ${prev ? 'has' : ''}" disabled=${busy || isMissing}
+                              aria-label=${prev ? `重新生成 ${s.name} 预览图` : `生成 ${s.name} 预览图`}
+                              title=${prev ? '重新生成预览图' : '生成预览图'}
+                              onClick=${(e) => {
+                                e.stopPropagation();
+                                onPreview(s.name);
+                              }}>
+                        ${busy ? html`<span class="spinner"></span>` : prev ? '⟳' : '▣'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                ${biasName === s.name && html`
+                  <div class="range-editor" onClick=${(e) => e.stopPropagation()}>
+                    <span class="range-label">偏好倍率 (0.1~10)</span>
+                    <input type="number" min="0.1" max="10" step="0.1" value=${biasVal}
+                           placeholder="1"
+                           onInput=${(e) => setBiasVal(e.target.value)} />
+                    <button type="button" class="btn ghost small"
+                            onClick=${() => {
+                              onBias(s.name, biasVal === '' ? null : biasVal);
+                              setBiasName(null);
+                            }}>保存</button>
+                    <button type="button" class="btn ghost small"
+                            onClick=${() => {
+                              onBias(s.name, null);
+                              setBiasName(null);
+                            }}>复位</button>
+                  </div>
+                `}
+                ${editing && html`
+                  <div class="range-editor" onClick=${(e) => e.stopPropagation()}>
+                    <span class="range-label">下限</span>
+                    <input type="number" min="0" max="2" step="0.05" value=${rMin}
+                           placeholder=${String(draft?.weightMin ?? '')}
+                           onInput=${(e) => setRMin(e.target.value)} />
+                    <span class="range-label">上限</span>
+                    <input type="number" min="0" max="2" step="0.05" value=${rMax}
+                           placeholder=${String(draft?.weightMax ?? '')}
+                           onInput=${(e) => setRMax(e.target.value)} />
+                    <button type="button" class="btn ghost small"
+                            onClick=${() => {
+                              onRange(s.name, rMin === '' ? null : rMin, rMax === '' ? null : rMax);
+                              setEditName(null);
+                            }}>保存</button>
+                    <button type="button" class="btn ghost small"
+                            onClick=${() => {
+                              onRange(s.name, null, null);
+                              setEditName(null);
+                            }}>跟随全局</button>
+                  </div>
+                `}
+              </div>
+            `;
+          })}
+        </div>
+
+        <p class="ranking-tip">
+          点击行切换随机池 · 点击缩略图放大 · ⟳ 重生成预览 · 缺失 ${missingAllNames.length}
+        </p>
+        <div class="mini-row" style="margin-top:6px">
+          <button type="button" class="btn ghost small" onClick=${onRangeReset}>全部跟随全局权重</button>
+        </div>
       `}
 
-      ${viewTab === 'combo' && html`<div class="combo-block">
+      ${viewTab === 'combo' && html`
+        <div class="combo-block">
           <div class="mini-row">
             <label class="combo-label">件数</label>
             <select value=${comboSize} onChange=${(e) => setComboSize(Number(e.target.value))}>
@@ -865,7 +1349,7 @@ function RankingPanel({
             </select>
             <label class="combo-label">样本≥</label>
             <input type="number" min="1" max="50" step="1" value=${comboMinN}
-                   onInput=${(e) => setComboMinN(Number(e.target.value) || 1)} />
+                   onInput=${(e) => setComboMinN(Math.max(1, Number(e.target.value) || 1))} />
           </div>
 
           ${comboData?.error
@@ -879,106 +1363,136 @@ function RankingPanel({
                   const opened = openCombo === c.key;
                   const rangeOf = (n) => {
                     const meta = loraMap.get(n);
-                    const lo = meta?.weightMin ?? settings?.weightMin ?? 0.3;
-                    const hi = meta?.weightMax ?? settings?.weightMax ?? 1;
+                    const lo = meta?.weightMin ?? draft?.weightMin ?? 0.3;
+                    const hi = meta?.weightMax ?? draft?.weightMax ?? 1;
                     return `${fmt(lo)}~${fmt(hi)}`;
                   };
                   return html`
-                  <div class="combo-item" key=${c.key}>
-                    <div class="combo-row ${opened ? 'open' : ''}" onClick=${() => setOpenCombo(opened ? null : c.key)}>
-                      <span class="combo-idx">${idx + 1}</span>
-                      <span class="combo-names">
-                        ${c.names.map((n) => html`<em class="combo-chip">${n}</em>`)}
-                      </span>
-                      <span class="combo-score">${fmt(c.shrunk)}</span>
-                      <span class="combo-n">n=${c.n}${c.best >= 5 ? ' ★' : ''}</span>
-                      <span class="combo-toggle">${opened ? '▾' : '▸'}</span>
-                    </div>
+                    <div class="combo-item" key=${c.key}>
+                      <div class="combo-row ${opened ? 'open' : ''}" onClick=${() => setOpenCombo(opened ? null : c.key)}>
+                        <span class="combo-idx">${idx + 1}</span>
+                        <span class="combo-names">
+                          ${c.names.map((n) => html`<em class="combo-chip">${n}</em>`)}
+                        </span>
+                        <span class="combo-score">${fmt(c.shrunk)}</span>
+                        <span class="combo-n">${c.n} 次${c.best >= 5 ? ' ★' : ''}</span>
+                        <span class="combo-toggle">${opened ? '▾' : '▸'}</span>
+                      </div>
 
-                    ${opened && html`<div class="combo-edit" onClick=${(e) => e.stopPropagation()}>
-                      <div class="combo-wrows">
-                        ${c.names.map((n) => html`
-                          <div class="combo-wrow">
-                            <span class="combo-wname" title=${n}>${n}</span>
-                            <span class="combo-wrange" title="固定后按这个区间自己抽权重">${rangeOf(n)}</span>
+                      ${opened && html`
+                        <div class="combo-edit" onClick=${(e) => e.stopPropagation()}>
+                          <div class="combo-wrows">
+                            ${c.names.map((n) => html`
+                              <div class="combo-wrow">
+                                <span class="combo-wname" title=${n}>${n}</span>
+                                <span class="combo-wrange" title="固定后按这个区间抽权重">${rangeOf(n)}</span>
+                              </div>
+                            `)}
                           </div>
-                        `)}
-                      </div>
 
-                      <p class="combo-hint">
-                        ${settings?.pinnedOnly
-                          ? '当前：只跑这组，不加随机（开关在右上「固定 LoRA」）'
-                          : `当前：固定这组后还会再随机抽 ${settings?.countMin ?? 2}~${settings?.countMax ?? 4} 个（开关在右上「固定 LoRA」）`}
-                      </p>
+                          <p class="combo-hint">
+                            ${draft?.pinnedOnly
+                              ? '当前：只跑这组，不加随机'
+                              : `当前：固定这组后再随机抽 ${draft?.countMin ?? 2}~${draft?.countMax ?? 4} 个`}
+                          </p>
 
-                      <div class="combo-actions">
-                        <button class="btn ghost small"
-                                onClick=${() => onPinCombo(c.names, true, !settings?.pinnedOnly)}>
-                          一键固定本组
-                        </button>
-                        <button class="btn ghost small"
-                                title="只固定本组，不加任何随机 LoRA，直接跑一张"
-                                onClick=${() => onPinCombo(c.names, true, false, true)}>
-                          只跑这组
-                        </button>
-                        <button class="btn ghost small"
-                                title="在图库里筛出同时包含这几个 LoRA 的图"
-                                onClick=${() => onSearchCombo(c.names)}>
-                          搜这组图
-                        </button>
-                      </div>
-                    </div>`}
-                  </div>`;
+                          <div class="combo-actions">
+                            <button type="button" class="btn ghost small"
+                                    onClick=${() => onPinCombo(c.names, true, !draft?.pinnedOnly, false)}>
+                              一键固定本组
+                            </button>
+                            <button type="button" class="btn ghost small"
+                                    title="仅固定本组并立即生成 1 张"
+                                    onClick=${() => onPinCombo(c.names, true, false, true)}>
+                              只跑这组
+                            </button>
+                            <button type="button" class="btn ghost small"
+                                    title="在图库里筛出同时包含这几个 LoRA 的图"
+                                    onClick=${() => onSearchCombo(c.names)}>
+                              搜这组图
+                            </button>
+                          </div>
+                        </div>
+                      `}
+                    </div>`;
                 })}
               </div>`}
 
           <p class="combo-tip">
-            均分已按全局 ${fmt(comboData?.globalAvg ?? 0)} 收缩 · 样本多的更靠前 · ★ = 出过满分 ·
-            只读统计，不参与抽卡
+            均分已按全局 ${fmt(comboData?.globalAvg ?? 0)} 收缩 · 样本多的更靠前 · ★ = 出过满分 · 评分后自动刷新
           </p>
-        </div>`}
+        </div>
+      `}
     </aside>
   `;
 }
 
 /* ------------------------------------------------------------------ */
-/* 详情弹窗                                                            */
+/* 存为画风预设弹窗（04：防静默截断权重 + 冲突显式确认 + 封面分开反馈）   */
 /* ------------------------------------------------------------------ */
 
 function SavePresetModal({ draft, onClose, onToast }) {
   const rec = draft?.record;
-  const loras = Array.isArray(draft?.loras) ? draft.loras : [];
+  const [loras, setLoras] = useState(() => (Array.isArray(draft?.loras) ? draft.loras.map((l) => ({ ...l })) : []));
   const [name, setName] = useState(rec ? `轮盘画风-${rec.id}` : '');
   const [desc, setDesc] = useState(rec ? `来自 LoRA 轮盘 #${rec.id}` : '');
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(null);
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
-  const submit = async (e) => {
-    if (e) e.preventDefault();
+  const overRange = useMemo(() => loras.filter((l) => {
+    const w = parseStrictNum(l.weight);
+    return !Number.isFinite(w) || w < 0 || w > 2;
+  }), [loras]);
+
+  const clampOverRange = () => {
+    setLoras((prev) => prev.map((l) => {
+      const w = parseStrictNum(l.weight);
+      const safeW = Number.isFinite(w) ? Math.max(0, Math.min(2, Math.round(w * 100) / 100)) : 1;
+      return { ...l, weight: safeW };
+    }));
+  };
+
+  const doSubmit = async (overwrite = false) => {
     const nm = name.trim();
     if (!nm) return onToast('请输入画风预设名称', 'err');
+    if (overRange.length) return onToast('请先将超范围的 LoRA 权重调整到 0~2 之内再保存', 'err');
     if (saving) return;
     setSaving(true);
     try {
-      const res = await api('/api/save-preset', {
-        method: 'POST',
-        body: { name: nm, desc: desc.trim(), recordId: rec?.id, loras },
-      });
+      const payload = { name: nm, desc: desc.trim(), recordId: rec?.id, loras };
+      if (overwrite && conflict?.existing) {
+        payload.overwrite = true;
+        payload.targetId = conflict.existing.id;
+        payload.expectedUpdated = conflict.existing.updated || '';
+      }
+      const res = await api('/api/save-preset', { method: 'POST', body: payload });
       if (!res.ok) throw Error(res.error || '未收到保存确认');
+      const coverNote = rec?.image
+        ? (res.coverCopied ? ' · 封面已保存' : ` · 封面未复制（${res.coverError || '原因未知'}）`)
+        : '';
       onToast(
-        `已${res.replaced ? '更新' : '保存'}画风预设「${res.name}」（${res.count} 条 LoRA${res.coverCopied ? ' · 已存封面' : ''}）`,
-        'ok'
+        `已${res.replaced ? '覆盖更新' : '新建'}画风预设「${res.name}」（${res.count} 条 LoRA${coverNote}）`,
+        res.coverError ? '' : 'ok'
       );
       onClose();
     } catch (err) {
-      onToast('保存预设失败：' + err.message, 'err');
+      if (err.status === 409 && err.data?.existing) {
+        setConflict(err.data);
+      } else {
+        onToast('保存预设失败：' + err.message, 'err');
+      }
     } finally {
       setSaving(false);
     }
@@ -986,7 +1500,8 @@ function SavePresetModal({ draft, onClose, onToast }) {
 
   return html`
     <div class="modal-backdrop preset-modal-backdrop" onClick=${onClose}>
-      <form class="inst-modal preset-save-modal" onClick=${(e) => e.stopPropagation()} onSubmit=${submit}>
+      <form class="inst-modal preset-save-modal" onClick=${(e) => e.stopPropagation()}
+            onSubmit=${(e) => { e.preventDefault(); doSubmit(false); }}>
         <div class="inst-modal-head">
           <h3>保存为画风预设</h3>
           <button type="button" class="close-btn" onClick=${onClose} title="关闭">×</button>
@@ -997,15 +1512,46 @@ function SavePresetModal({ draft, onClose, onToast }) {
               <img src=${rec.image} alt=${'#' + rec.id} />
               <div class="preset-save-meta">
                 <b>记录 #${rec.id}</b>
-                <span>共 ${loras.length} 条 LoRA（保留权重并自动设为封面）</span>
+                <span>共 ${loras.length} 条 LoRA（主菜单预设权重支持 0~2）</span>
               </div>
             </div>
           `}
+
+          ${overRange.length > 0 && html`
+            <div class="preset-warn-box err">
+              <div>
+                以下 ${overRange.length} 条权重超出主菜单预设支持范围（0~2），禁止静默截断：
+                ${overRange.map((l) => `${l.name} (${l.weight} → 建议 ${Math.max(0, Math.min(2, Number(l.weight) || 0))})`).join('、')}
+              </div>
+              <div class="preset-warn-actions">
+                <button type="button" class="btn ghost small" onClick=${clampOverRange}>调整越界项到 0~2</button>
+              </div>
+            </div>
+          `}
+
+          ${conflict && html`
+            <div class="preset-warn-box">
+              <div>
+                ${conflict.error || `已存在同名预设「${conflict.existing?.name}」`}
+                （已有 ${conflict.existing?.count ?? '?'} 条 LoRA${conflict.existing?.hasManualPrompt ? ' · 含手写触发词，覆盖时会自动保留' : ''}）。
+              </div>
+              <div class="preset-warn-actions">
+                <button type="button" class="btn small danger-btn" disabled=${saving}
+                        onClick=${() => doSubmit(true)}>
+                  明确覆盖「${conflict.existing?.name}」
+                </button>
+                <button type="button" class="btn ghost small" onClick=${() => setConflict(null)}>
+                  修改名称另存
+                </button>
+              </div>
+            </div>
+          `}
+
           <label class="preset-field">
             <span>预设名称（自定义）</span>
             <input type="text" value=${name} autofocus
                    placeholder="例如：晚霞薄涂、冷白写实..."
-                   onInput=${(e) => setName(e.target.value)} />
+                   onInput=${(e) => { setName(e.target.value); setConflict(null); }} />
           </label>
           <label class="preset-field">
             <span>备注（可选）</span>
@@ -1014,16 +1560,25 @@ function SavePresetModal({ draft, onClose, onToast }) {
                    onInput=${(e) => setDesc(e.target.value)} />
           </label>
           <div class="preset-chain-preview">
-            ${loras.map((l) => html`
-              <span class="preset-chain-chip">${l.name} <b>${l.weight}</b></span>
-            `)}
+            ${loras.map((l, idx) => {
+              const w = parseStrictNum(l.weight);
+              const over = !Number.isFinite(w) || w < 0 || w > 2;
+              return html`
+                <span class=${'preset-chain-chip' + (over ? ' over' : '')} key=${`${l.name}-${idx}`}>
+                  ${l.name}
+                  <input type="number" min="0" max="2" step="0.05" style="width:52px;padding:1px 4px;margin-left:4px;font-size:11px"
+                         value=${l.weight}
+                         onInput=${(e) => setLoras((prev) => prev.map((it, i) => (i === idx ? { ...it, weight: e.target.value } : it)))} />
+                </span>
+              `;
+            })}
           </div>
           <div class="preset-save-foot">
-            <span class="preset-hint">保存后可在「LoRA」/「构图工坊」的画风预设中直接使用</span>
+            <span class="preset-hint">默认按新建保存；同名需手动确认覆盖</span>
             <div class="preset-foot-btns">
               <button type="button" class="btn ghost small" onClick=${onClose}>取消</button>
-              <button type="submit" class="btn small" disabled=${saving || !name.trim() || !loras.length}>
-                ${saving ? '保存中…' : '保存预设'}
+              <button type="submit" class="btn small" disabled=${saving || !name.trim() || !loras.length || overRange.length > 0}>
+                ${saving ? '保存中…' : '新建预设'}
               </button>
             </div>
           </div>
@@ -1033,6 +1588,10 @@ function SavePresetModal({ draft, onClose, onToast }) {
   `;
 }
 
+/* ------------------------------------------------------------------ */
+/* 实例设置弹窗（05 .empty-state + 顶层 Esc）                           */
+/* ------------------------------------------------------------------ */
+
 function InstancesModal({ onClose, onSaved, onToast }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1040,6 +1599,18 @@ function InstancesModal({ onClose, onSaved, onToast }) {
   const [testing, setTesting] = useState('');
   const testVersion = useRef(0);
   const [results, setResults] = useState({});
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
 
   useEffect(() => {
     api('/api/instances/edit')
@@ -1053,14 +1624,12 @@ function InstancesModal({ onClose, onSaved, onToast }) {
     if (key === 'url') {
       testVersion.current++;
       setTesting('');
-      setResults(r => ({ ...r, [i]: null }));
+      setResults((r) => ({ ...r, [i]: null }));
     }
     setRows((list) => list.map((it, idx) => (idx === i ? { ...it, [key]: v } : it)));
   };
 
-  const addRow = () => {
-    setRows((list) => [...list, { id: '', name: '', url: '' }]);
-  };
+  const addRow = () => setRows((list) => [...list, { id: '', name: '', url: '' }]);
 
   const delRow = (i) => {
     testVersion.current++;
@@ -1090,10 +1659,7 @@ function InstancesModal({ onClose, onSaved, onToast }) {
     if (saving) return;
     setSaving(true);
     try {
-      const res = await api('/api/instances/replace', {
-        method: 'POST',
-        body: { list: rows },
-      });
+      const res = await api('/api/instances/replace', { method: 'POST', body: { list: rows } });
       onToast?.('实例已保存', 'ok');
       onSaved?.(res);
       onClose?.();
@@ -1112,46 +1678,28 @@ function InstancesModal({ onClose, onSaved, onToast }) {
             <h3>实例设置</h3>
             <div class="modal-time">每行填名称和地址；地址只在编辑框里显示，列表和记录里不会带出去。</div>
           </div>
-          <button class="close-btn" onClick=${() => onClose?.()}>×</button>
+          <button type="button" class="close-btn" onClick=${() => onClose?.()}>×</button>
         </div>
 
         ${loading
-          ? html`<div class="empty">读取中…</div>`
+          ? html`<div class="empty-state">读取中…</div>`
           : html`<div class="inst-rows">
               ${rows.map((row, i) => {
                 const key = String(i);
                 const r = results[key];
                 return html`<div class="inst-edit-row" key=${i}>
-                  <input
-                    class="inst-name-input"
-                    type="text"
-                    placeholder="名称，例如 云端"
-                    value=${row.name}
-                    onInput=${setField(i, 'name')}
-                  />
-                  <input
-                    class="inst-url-input"
-                    type="text"
-                    spellcheck="false"
-                    placeholder="http://127.0.0.1:8188"
-                    value=${row.url}
-                    onInput=${setField(i, 'url')}
-                  />
-                  <button class="btn ghost small" onClick=${() => testRow(i)} disabled=${!!testing}>
+                  <input class="inst-name-input" type="text" placeholder="名称，例如 云端"
+                         value=${row.name} onInput=${setField(i, 'name')} />
+                  <input class="inst-url-input" type="text" spellcheck="false" placeholder="http://127.0.0.1:8188"
+                         value=${row.url} onInput=${setField(i, 'url')} />
+                  <button type="button" class="btn ghost small" onClick=${() => testRow(i)} disabled=${!!testing}>
                     ${testing === key ? '测试中…' : '测'}
                   </button>
-                  <button
-                    class="btn ghost small danger"
-                    onClick=${() => delRow(i)}
-                    disabled=${rows.length <= 1}
-                    title=${rows.length <= 1 ? '至少留一条' : '删掉这条'}
-                  >删</button>
+                  <button type="button" class="btn ghost small danger" onClick=${() => delRow(i)}
+                          disabled=${rows.length <= 1} title=${rows.length <= 1 ? '至少留一条' : '删掉这条'}>删</button>
                   <div class="inst-row-result ${r ? (r.ok ? 'ok' : 'bad') : ''}">
-                    ${!r
-                      ? ''
-                      : r.ok
-                      ? `${r.ms}ms · ComfyUI ${r.version || '?'}` +
-                        (r.models?.length ? ` · 底模 ${r.models.length} 个` : '')
+                    ${!r ? '' : r.ok
+                      ? `${r.ms}ms · ComfyUI ${r.version || '?'}` + (r.models?.length ? ` · 底模 ${r.models.length} 个` : '')
                       : r.error}
                   </div>
                 </div>`;
@@ -1159,10 +1707,10 @@ function InstancesModal({ onClose, onSaved, onToast }) {
             </div>`}
 
         <div class="inst-modal-foot">
-          <button class="btn ghost small" onClick=${addRow}>+ 加一条</button>
+          <button type="button" class="btn ghost small" onClick=${addRow}>+ 加一条</button>
           <div class="spacer"></div>
-          <button class="btn ghost small" onClick=${() => onClose?.()}>取消</button>
-          <button class="btn small" onClick=${save} disabled=${saving || loading}>
+          <button type="button" class="btn ghost small" onClick=${() => onClose?.()}>取消</button>
+          <button type="button" class="btn small" onClick=${save} disabled=${saving || loading}>
             ${saving ? '保存中…' : '保存'}
           </button>
         </div>
@@ -1170,6 +1718,10 @@ function InstancesModal({ onClose, onSaved, onToast }) {
     </div>
   `;
 }
+
+/* ------------------------------------------------------------------ */
+/* 详情弹窗（05 / 06 / 07 / 08 / 09 / 14）                             */
+/* ------------------------------------------------------------------ */
 
 function RecordModal({
   record,
@@ -1181,6 +1733,8 @@ function RecordModal({
   hasNext,
   loras,
   previews,
+  workflowCaps,
+  hasHigherModal,
   onClose,
   onScore,
   onLorasChange,
@@ -1193,8 +1747,10 @@ function RecordModal({
   onSavePreset,
   onToast,
   onRefresh,
+  askConfirm,
 }) {
-  const [items, setItems] = useState(record.loras || []);
+  // 08：默认编辑副本，绝不悄悄改写历史统计依据
+  const [items, setItems] = useState(() => (record.loras || []).map((l) => ({ name: l.name, weight: String(l.weight) })));
   const [addName, setAddName] = useState('');
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1202,9 +1758,16 @@ function RecordModal({
   const [promptText, setPromptText] = useState(record.prompt || '');
   const [promptLoading, setPromptLoading] = useState(!record.prompt);
 
-  useEffect(() => setItems(record.loras || []), [record.id]);
+  useEffect(() => {
+    setItems((record.loras || []).map((l) => ({ name: l.name, weight: String(l.weight) })));
+  }, [record.id, record.loras]);
 
-  // 正面提示词：记录里有就直接用，没有让后端去 ComfyUI 历史里反查
+  const isEditedCopy = useMemo(() => {
+    const orig = record.loras || [];
+    if (items.length !== orig.length) return true;
+    return items.some((it, i) => it.name !== orig[i].name || Number(it.weight) !== Number(orig[i].weight));
+  }, [items, record.loras]);
+
   useEffect(() => {
     let alive = true;
     const cached = record.prompt || '';
@@ -1218,30 +1781,47 @@ function RecordModal({
     return () => { alive = false; };
   }, [record.id]);
 
-  const copyPrompt = async () => {
-    if (!promptText) return;
-    const ok = await copyText(promptText);
-    if (!ok) window.prompt('自动复制失败，请手动复制：', promptText);
-  };
-
-  // 键盘左右翻页：只在弹窗打开时挂，输入框里打字不拦截
+  // 14：只响应最上层弹窗 Esc，且输入框与下拉框内方向键绝不触发翻图
   useEffect(() => {
     const onKey = (e) => {
+      if (hasHigherModal) return;
       const t = e.target;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const inControl = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+      if (inControl) return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); if (hasPrev) onPrev(); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); if (hasNext) onNext(); }
-      else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hasPrev, hasNext, onPrev, onNext, onClose]);
+  }, [hasHigherModal, hasPrev, hasNext, onPrev, onNext, onClose]);
 
-  const doReroll = async (mode) => {
+  const parseEditedItems = () => {
+    const out = [];
+    for (const it of items) {
+      const w = parseStrictNum(it.weight);
+      if (!Number.isFinite(w) || w < 0 || w > 3) {
+        onToast(`LoRA「${it.name}」的权重应为 0~3 的数值`, 'err');
+        return null;
+      }
+      out.push({ name: it.name, weight: Math.round(w * 100) / 100 });
+    }
+    return out;
+  };
+
+  const doReroll = async (mode, useCopyLoras = false) => {
     if (rerolling) return;
-    setRerolling(mode);
+    let lorasOverride = null;
+    if (useCopyLoras) {
+      lorasOverride = parseEditedItems();
+      if (!lorasOverride || !lorasOverride.length) {
+        if (lorasOverride) onToast('修改后的 LoRA 组合为空，无法生成', 'err');
+        return;
+      }
+    }
+    setRerolling(mode + (useCopyLoras ? ':copy' : ''));
     try {
-      const rec = await onReroll(record.id, mode);
+      const rec = await onReroll(record.id, mode, lorasOverride);
       await onRefresh();
       onOpenNew(rec.id);
     } catch (e) {
@@ -1251,130 +1831,152 @@ function RecordModal({
     }
   };
 
-  const copyLoras = async () => {
-    const text = formatLoraWLr(items);
-    const ok = await copyText(text);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } else {
-      // 剪贴板被浏览器拦住时，弹出来让用户手动复制
-      window.prompt('自动复制失败，请手动复制：', text);
-    }
-  };
-
-  const commit = async (next) => {
-    setItems(next);
+  const commitHistoryOverwrite = async () => {
+    const parsed = parseEditedItems();
+    if (!parsed) return;
+    const ans = await askConfirm({
+      title: '纠正历史记录的 LoRA 组合',
+      message: `此操作会覆写记录 #${record.id} 的 LoRA 列表，并重新影响排行榜统计（首次修改会自动保留原始快照）。确定继续吗？`,
+      okText: '确认覆写历史',
+      danger: true,
+    });
+    if (ans !== 'ok') return;
     setSaving(true);
     try {
-      await onLorasChange(record.id, next);
+      await onLorasChange(record.id, parsed);
+    } catch {
+      setItems((record.loras || []).map((l) => ({ name: l.name, weight: String(l.weight) })));
     } finally {
       setSaving(false);
     }
   };
 
-  const changeWeight = (name, value) => {
-    const next = items.map((l) =>
-      l.name === name ? { ...l, weight: Number(value) || 0 } : l
-    );
-    setItems(next);
+  const copyPrompt = async () => {
+    if (!promptText) return;
+    const ok = await copyText(promptText);
+    onToast(ok ? '已复制提示词' : '自动复制被拦截，请手动选中复制', ok ? 'ok' : 'err');
   };
 
-  const removeLora = (name) => commit(items.filter((l) => l.name !== name));
-
-  const addLora = () => {
-    if (!addName) return;
-    if (items.some((l) => l.name === addName)) return;
-    commit([...items, { name: addName, weight: 0.6 }]);
-    setAddName('');
+  const copyLoras = async () => {
+    const parsed = parseEditedItems();
+    if (!parsed) return;
+    const ok = await copyText(formatLoraWLr(parsed));
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } else {
+      onToast('自动复制被拦截，请手动复制', 'err');
+    }
   };
 
   const available = loras.filter((l) => !items.some((x) => x.name === l.name));
   const scored = typeof record.score === 'number';
+  const showIndex = index >= 0 ? `${index + 1} / ${total}` : `— / ${total}`;
 
   return html`
     <div class="modal-backdrop" onClick=${onClose}>
-      <div class="modal" onClick=${(e) => e.stopPropagation()}>
+      <div class="modal" role="dialog" aria-modal="true" onClick=${(e) => e.stopPropagation()}>
         <div class="modal-left">
-          <button class="nav-btn nav-prev" disabled=${!hasPrev}
-                  title="上一张（←）" onClick=${() => hasPrev && onPrev()}>‹</button>
+          <button type="button" class="nav-btn nav-prev" disabled=${!hasPrev}
+                  aria-label="上一张" title="上一张（←）" onClick=${() => hasPrev && onPrev()}>‹</button>
           <img src=${record.image} alt=${'#' + record.id} />
-          <button class="nav-btn nav-next" disabled=${!hasNext}
-                  title="下一张（→）" onClick=${() => hasNext && onNext()}>›</button>
-          ${total > 1 && html`<span class="nav-count">${index + 1} / ${total}</span>`}
+          <button type="button" class="nav-btn nav-next" disabled=${!hasNext}
+                  aria-label="下一张" title="下一张（→）" onClick=${() => hasNext && onNext()}>›</button>
+          ${total > 0 && html`<span class="nav-count">${showIndex}</span>`}
         </div>
 
         <div class="modal-right">
           <header class="modal-head">
             <div>
               <h3>记录 #${record.id}</h3>
-              <span class="modal-time">${fmtTime(record.createdAt)}</span>
+              <span class="modal-time">${fmtTime(record.createdAt)}${record.instance ? ` · ${record.instance}` : ''}</span>
             </div>
             <div class="modal-head-actions">
-              <button class="fav-btn ${record.favorite ? 'on' : ''}"
+              <button type="button" class="fav-btn ${record.favorite ? 'on' : ''}"
+                      aria-label=${record.favorite ? '取消收藏' : '收藏这张'}
                       title=${record.favorite ? '取消收藏' : '收藏这张'}
                       onClick=${() => onFavorite(record.id, !record.favorite)}>
                 ${record.favorite ? '★' : '☆'}
               </button>
-              <button class="close-btn" onClick=${onClose} title="关闭">×</button>
+              <button type="button" class="close-btn" aria-label="关闭" onClick=${onClose} title="关闭">×</button>
             </div>
           </header>
 
           <div class="modal-section">
             <label class="section-label">评分</label>
             <div class="score-row">
-              ${SCORE_STEPS.map(
-                (s) => html`
-                  <button class="score-btn ${record.score === s ? 'active' : ''}"
-                          onClick=${() => onScore(record.id, s)}>${s}</button>
-                `
-              )}
-              <button class="score-btn clear" onClick=${() => onScore(record.id, null)}>清除</button>
+              ${SCORE_STEPS.map((s) => html`
+                <button type="button" class="score-btn ${record.score === s ? 'active' : ''}"
+                        onClick=${() => onScore(record.id, s)}>${s}</button>
+              `)}
+              <button type="button" class="score-btn clear" onClick=${() => onScore(record.id, null)}>清除</button>
               <span class="cur-score">${scored ? record.score + ' 分' : '未打分'}</span>
             </div>
           </div>
 
           <div class="modal-section">
             <label class="section-label">
-              LoRA 与权重
+              LoRA 与权重${isEditedCopy ? '（已编辑副本）' : ''}
               ${saving ? html`<span class="saving">保存中…</span>` : ''}
-              <button class="copy-btn ${copied ? 'done' : ''}" onClick=${copyLoras}
-                      title="复制为 WeiLin 格式 <wlr:名称:权重:1:1>，逗号分隔">
+              <button type="button" class="copy-btn ${copied ? 'done' : ''}" onClick=${copyLoras}
+                      title="复制为 WeiLin 格式 <wlr:名称:权重:1:1>">
                 ${copied ? '✓ 已复制' : '复制 lora 串'}
               </button>
-              <button class="copy-btn preset-save-btn"
-                      onClick=${() => onSavePreset && onSavePreset({ record, loras: items })}
-                      title="把当前这张图的 LoRA 串保存到画风预设库（可自定义命名）">
+              <button type="button" class="copy-btn preset-save-btn"
+                      onClick=${() => {
+                        const parsed = parseEditedItems();
+                        if (parsed && onSavePreset) onSavePreset({ record, loras: parsed });
+                      }}
+                      title="把当前列表保存到画风预设库">
                 存为预设
               </button>
             </label>
             <div class="lora-edit-list">
-              ${items.map(
-                (l) => html`
-                  <div class="lora-edit-row" key=${l.name}
-                       onMouseEnter=${(e) => onShowTip(l.name, e)}
-                       onMouseLeave=${onHideTip}>
-                    <span class="lora-edit-name" title=${l.name}>
-                      ${previews?.[l.name] ? html`<i class="has-prev" title="有预览图">●</i>` : null}
-                      ${l.name}
-                    </span>
-                    <input type="number" min="0" max="3" step="0.1" value=${l.weight}
-                           onChange=${(e) => commit(items.map((x) =>
-                             x.name === l.name ? { ...x, weight: Number(e.target.value) || 0 } : x))}
-                           onInput=${(e) => changeWeight(l.name, e.target.value)} />
-                    <button class="del-btn" onClick=${() => removeLora(l.name)} title="移除">×</button>
-                  </div>
-                `
-              )}
+              ${items.map((l) => html`
+                <div class="lora-edit-row" key=${l.name}
+                     onMouseEnter=${(e) => onShowTip(l.name, e)}
+                     onMouseLeave=${onHideTip}>
+                  <span class="lora-edit-name" title=${l.name}>
+                    ${previews?.[l.name] ? html`<i class="has-prev" title="有预览图">●</i>` : null}
+                    ${l.name}
+                  </span>
+                  <input type="number" min="0" max="3" step="0.1" value=${l.weight}
+                         onInput=${(e) => setItems((prev) => prev.map((x) => (x.name === l.name ? { ...x, weight: e.target.value } : x)))} />
+                  <button type="button" class="del-btn" aria-label=${`从副本移除 ${l.name}`}
+                          onClick=${() => setItems((prev) => prev.filter((x) => x.name !== l.name))} title="从副本移除">×</button>
+                </div>
+              `)}
             </div>
 
             <div class="add-lora-row">
               <select value=${addName} onChange=${(e) => setAddName(e.target.value)}>
-                <option value="">+ 添加 LoRA…</option>
+                <option value="">+ 添加 LoRA 到副本…</option>
                 ${available.map((l) => html`<option value=${l.name}>${l.name}</option>`)}
               </select>
-              <button class="btn ghost small" onClick=${addLora} disabled=${!addName}>添加</button>
+              <button type="button" class="btn ghost small" disabled=${!addName}
+                      onClick=${() => {
+                        if (!addName || items.some((l) => l.name === addName)) return;
+                        setItems((prev) => [...prev, { name: addName, weight: '0.6' }]);
+                        setAddName('');
+                      }}>添加</button>
             </div>
+
+            ${isEditedCopy && html`
+              <div class="edit-copy-bar">
+                <button type="button" class="btn small" disabled=${!!rerolling}
+                        onClick=${() => doReroll('record', true)}>
+                  用修改后的组合生成
+                </button>
+                <button type="button" class="btn ghost small" disabled=${saving}
+                        onClick=${commitHistoryOverwrite}>
+                  覆写历史记录
+                </button>
+                <button type="button" class="btn ghost small"
+                        onClick=${() => setItems((record.loras || []).map((l) => ({ name: l.name, weight: String(l.weight) })))}>
+                  放弃修改
+                </button>
+              </div>
+            `}
           </div>
 
           <div class="modal-section">
@@ -1385,7 +1987,8 @@ function RecordModal({
               <span>cfg</span><b>${record.cfg ?? '—'}</b>
               <span>尺寸</span><b>${record.width ? record.width + '×' + record.height : '—'}</b>
               <span>耗时</span><b>${record.elapsedMs ? Math.round(record.elapsedMs / 1000) + 's' : '—'}</b>
-              <span>底模</span><b class="ellipsis">${record.model || '—'}</b>
+              <span>底模</span><b class="ellipsis" title=${record.model || ''}>${record.model || '—'}</b>
+              <span>负向生效</span><b>${record.negativeApplied === false ? '零负向（未注入采样器）' : (record.negativeApplied === true ? '已注入' : '历史记录未标记')}</b>
             </div>
           </div>
 
@@ -1395,13 +1998,18 @@ function RecordModal({
             <label class="section-label">
               正面提示词
               ${promptLoading && html`<span class="saving">读取中…</span>`}
-              ${!promptLoading && promptText && html`<button class="copy-btn" onClick=${copyPrompt}>复制提示词</button>`}
+              ${!promptLoading && promptText && html`<button type="button" class="copy-btn" onClick=${copyPrompt}>复制提示词</button>`}
             </label>
             ${promptLoading
               ? html`<p class="prompt-empty">读取中…</p>`
               : promptText
                 ? html`<pre class="prompt-text">${promptText}</pre>`
                 : html`<p class="prompt-empty">这张图的提示词找不到了（记录里没存，ComfyUI 历史也可能清了）</p>`}
+            ${record.negative && html`
+              <div class="neg-cap-note">
+                记录负向：${record.negative}${record.negativeApplied === false ? '（该图生成时工作流为零负向，仅保存原文）' : ''}
+              </div>
+            `}
           </div>
 
           <div class="modal-section reroll-sec">
@@ -1409,20 +2017,24 @@ function RecordModal({
               ${rerolling && html`<span class="saving">生成中…</span>`}
             </label>
             <p class="reroll-hint">
-              LoRA 串、权重、尺寸、步数、cfg、底模都照这张图来，只换种子
+              精确保留原图权重、步数、CFG（含 0）、尺寸和底模，只换随机种子
+              ${workflowCaps && !workflowCaps.negativeSupported ? '（当前工作流零负向，负向仅记录）' : ''}
             </p>
             <div class="reroll-actions">
-              <button class="btn ghost small" disabled=${!!rerolling}
-                      title="用这张图生成时的提示词"
-                      onClick=${() => doReroll('record')}>以原提示词生成</button>
-              <button class="btn ghost small" disabled=${!!rerolling}
-                      title="用左侧设置里现在填的提示词"
-                      onClick=${() => doReroll('current')}>以当前提示词生成</button>
+              <button type="button" class="btn ghost small" disabled=${!!rerolling}
+                      title="用这张图生成时的正负向提示词"
+                      onClick=${() => doReroll('record', false)}>以原提示词生成</button>
+              <button type="button" class="btn ghost small" disabled=${!!rerolling}
+                      title="使用左侧草稿的正向提示词 + 原图负向"
+                      onClick=${() => doReroll('current-pos', false)}>用当前正向生成</button>
+              <button type="button" class="btn ghost small" disabled=${!!rerolling}
+                      title="使用左侧草稿的正向 + 负向提示词"
+                      onClick=${() => doReroll('current-both', false)}>用当前正负向生成</button>
             </div>
           </div>
 
           <div class="modal-foot">
-            <button class="btn ghost danger" onClick=${() => onDelete(record.id)}>删除这条记录</button>
+            <button type="button" class="btn ghost danger" onClick=${() => onDelete(record.id)}>移除这条记录（保留原图）</button>
           </div>
         </div>
       </div>
@@ -1431,7 +2043,7 @@ function RecordModal({
 }
 
 /* ------------------------------------------------------------------ */
-/* App                                                                 */
+/* App（草稿提升 / 异步批次 / 断点恢复 / 智能翻页 / 补图控制）            */
 /* ------------------------------------------------------------------ */
 
 function parseHashId() {
@@ -1441,11 +2053,16 @@ function parseHashId() {
 
 function App() {
   const [data, setData] = useState(null);
+  const [savedSettings, setSavedSettings] = useState(null);
+  const [draft, setDraft] = useState(() => settingsToDraft({}));
+  const [batchStr, setBatchStr] = useState('1');
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [drawnResult, setDrawnResult] = useState(null);
+  const [statsVersion, setStatsVersion] = useState(0);
+
   const [toast, setToast] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState('');
+  const [activeJob, setActiveJob] = useState(null);
   const [openId, setOpenId] = useState(parseHashId);
-  const [preview, setPreview] = useState('');
   const [filters, setFilters] = useState({
     sort: 'new',
     status: 'all',
@@ -1459,26 +2076,39 @@ function App() {
   const [modelsBusy, setModelsBusy] = useState(false);
   const [instOpen, setInstOpen] = useState(false);
   const [presetDraft, setPresetDraft] = useState(null);
+  const [zoomPreview, setZoomPreview] = useState(null);
+  const [confirmDlg, setConfirmDlg] = useState(null);
+  const confirmResolver = useRef(null);
   const [probeMap, setProbeMap] = useState({});
   const [tip, setTip] = useState(null);
   const [previewBusy, setPreviewBusy] = useState([]);
-  const [batchRunning, setBatchRunning] = useState(false);
+  const [previewBatch, setPreviewBatch] = useState({ running: false, total: 0, done: 0, succeeded: 0, skipped: 0, failed: [] });
+  const previewStopRef = useRef(false);
+
   const [cols, setColsState] = useState(() => {
     try {
       const v = Number(localStorage.getItem('gallery.cols'));
       return v >= 2 && v <= 8 ? v : 4;
     } catch { return 4; }
   });
-  // 窄屏时按断点自动降列，用户设的列数仍留在大屏上
+  const [fitMode, setFitModeState] = useState(() => {
+    try { return localStorage.getItem('gallery.fit') === 'contain' ? 'contain' : 'cover'; }
+    catch { return 'cover'; }
+  });
+  const setFitMode = useCallback((m) => {
+    setFitModeState(m);
+    try { localStorage.setItem('gallery.fit', m); } catch {}
+  }, []);
+
   const [vw, setVw] = useState(() => (typeof window === 'undefined' ? 1600 : window.innerWidth));
   useEffect(() => {
     const onResize = () => setVw(window.innerWidth);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+  const isNarrow = vw <= 1100;
   const effCols = useMemo(() => {
     if (vw <= 780) return Math.min(cols, 2);
-    if (vw <= 1100) return Math.min(cols, 3);
     if (vw <= 1500) return Math.min(cols, 3);
     return cols;
   }, [cols, vw]);
@@ -1487,9 +2117,11 @@ function App() {
     setColsState(v);
     try { localStorage.setItem('gallery.cols', String(v)); } catch {}
   }, []);
+
   const [rankCollapsed, setRankCollapsed] = useState(() => {
     try { return localStorage.getItem('rank.collapsed') === '1'; } catch { return false; }
   });
+  const [settingsCollapsed, setSettingsCollapsed] = useState(false);
   const toggleRankCollapsed = useCallback(() => {
     setRankCollapsed((v) => {
       const nv = !v;
@@ -1497,49 +2129,116 @@ function App() {
       return nv;
     });
   }, []);
-  const toastTimer = useRef(null);
 
+  const toastTimer = useRef(null);
   const showToast = useCallback((msg, kind = '') => {
     setToast({ msg, kind });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), kind === 'err' ? 6000 : 2600);
+    toastTimer.current = setTimeout(() => setToast(null), kind === 'err' ? 6000 : 3000);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const askConfirm = useCallback((cfg) => new Promise((resolve) => {
+    if (confirmResolver.current) {
+      const prev = confirmResolver.current;
+      confirmResolver.current = null;
+      prev('cancel');
+    }
+    confirmResolver.current = resolve;
+    setConfirmDlg(cfg);
+  }), []);
+  const resolveConfirm = useCallback((val) => {
+    const fn = confirmResolver.current;
+    confirmResolver.current = null;
+    setConfirmDlg(null);
+    if (fn) fn(val);
+  }, []);
+
+  // 06：计算未保存草稿字段，刷新时绝不冲掉用户未保存的草稿
+  const dirtyKeys = useMemo(() => {
+    if (!savedSettings) return [];
+    const base = settingsToDraft(savedSettings);
+    return SETTINGS_KEYS.filter((k) => draft[k] !== base[k]);
+  }, [draft, savedSettings]);
+
+  const draftRef = useRef(draft);
+  const savedRef = useRef(savedSettings);
+  const batchStrRef = useRef(batchStr);
+  const deletedIdsRef = useRef(new Set());
+  const recordMutInflightRef = useRef(new Set());
+  const startingBatchRef = useRef(false);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
+  useEffect(() => { savedRef.current = savedSettings; }, [savedSettings]);
+  useEffect(() => { batchStrRef.current = batchStr; }, [batchStr]);
+
+  const markDeletedIds = useCallback((ids) => {
+    const set = deletedIdsRef.current;
+    for (const id of ids) set.add(id);
+    if (set.size > 500) {
+      for (const old of set) {
+        set.delete(old);
+        if (set.size <= 300) break;
+      }
+    }
+  }, []);
+
+  const updateBatchStr = useCallback((v) => {
+    const s = String(v ?? '');
+    batchStrRef.current = s;
+    setBatchStr(s);
+    setFieldErrors((p) => { if (!p.batch) return p; const c = { ...p }; delete c.batch; return c; });
+  }, []);
+
+  const syncSettingsPreservingDraft = useCallback((nextSaved, forceAll = false) => {
+    const prevBase = savedRef.current ? settingsToDraft(savedRef.current) : null;
+    const nextBase = settingsToDraft(nextSaved);
+    savedRef.current = nextSaved;
+    setSavedSettings(nextSaved);
+    if (forceAll || !prevBase) {
+      draftRef.current = nextBase;
+      setDraft(nextBase);
+      if (nextSaved?.batch != null) {
+        batchStrRef.current = String(nextSaved.batch);
+        setBatchStr(String(nextSaved.batch));
+      }
+      return;
+    }
+    setDraft((cur) => {
+      const merged = { ...cur };
+      for (const k of SETTINGS_KEYS) {
+        if (cur[k] === prevBase[k]) merged[k] = nextBase[k];
+      }
+      draftRef.current = merged;
+      return merged;
+    });
+  }, []);
+
+  const onDraftChange = useCallback((key, value) => {
+    draftRef.current = { ...draftRef.current, [key]: value };
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }, []);
+
+  const onResetDraft = useCallback(() => {
+    if (!savedSettings) return;
+    setDraft(settingsToDraft(savedSettings));
+    setFieldErrors({});
+    showToast('已还原为已保存设置', 'ok');
+  }, [savedSettings, showToast]);
+
+  const refresh = useCallback(async (forceDraft = false) => {
     const d = await api('/api/state');
     setData(d);
+    syncSettingsPreservingDraft(d.settings, forceDraft);
+    if (d.activeJob && (d.activeJob.status === 'running' || d.activeJob.status === 'stopping')) {
+      setActiveJob(d.activeJob);
+    }
     return d;
-  }, []);
-
-  useEffect(() => {
-    refresh()
-      .then(() => reloadModels())
-      .catch((e) => showToast('加载失败: ' + e.message, 'err'));
-    // 只在首屏读一次；后面靠「读底模」按钮或切实例刷新
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh]);
-
-  useEffect(() => {
-    let busy = false, stopped = false;
-    const stop = () => { stopped = true; clearInterval(t); };
-    const expired = ev => {
-      if (ev.source === window.parent && ev.data?.type === 'seraph-auth-expired') stop();
-    };
-    const check = async () => {
-      if (busy || stopped) return;
-      busy = true;
-      try {
-        const h = await api('/api/health');
-        if (!stopped) setHealth(h);
-      } catch {
-        if (!stopped) setHealth({ ok: false });
-      } finally { busy = false; }
-    };
-    const t = setInterval(check, 30000);
-    window.addEventListener('message', expired);
-    check();
-    return () => { stop(); window.removeEventListener('message', expired); };
-  }, []);
+  }, [syncSettingsPreservingDraft]);
 
   const reloadModels = useCallback(async () => {
     if (modelsBusy) return;
@@ -1555,26 +2254,111 @@ function App() {
     }
   }, [modelsBusy, showToast]);
 
-  const switchInstance = useCallback(
-    async (id) => {
-      const prev = data?.activeInstance;
+  useEffect(() => {
+    refresh(true)
+      .then(() => reloadModels())
+      .catch((e) => showToast('加载失败: ' + e.message, 'err'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 健康检查轮询
+  useEffect(() => {
+    let busyH = false, stopped = false;
+    const stop = () => { stopped = true; clearInterval(t); };
+    const expired = (ev) => {
+      if (ev.source === window.parent && ev.data?.type === 'seraph-auth-expired') stop();
+    };
+    const check = async () => {
+      if (busyH || stopped) return;
+      busyH = true;
       try {
-        const res = await api('/api/instances/active', { method: 'POST', body: { id } });
-        setData((d) => ({ ...d, activeInstance: res.active, comfy: res.instance }));
-        showToast(`切到「${res.instance?.name || id}」了`, 'ok');
-        // 换个实例就把健康状态重新探一次
-        const h = await api('/api/health').catch(() => ({ ok: false }));
-        setHealth(h);
-        // 换了实例，底模清单也得重新读
-        const m = await api('/api/models').catch(() => null);
-        if (m) setModelsState(m);
-      } catch (e) {
-        setData((d) => ({ ...d, activeInstance: prev }));
-        showToast(e.message, 'err');
+        const h = await api('/api/health');
+        if (!stopped) setHealth(h);
+      } catch {
+        if (!stopped) setHealth({ ok: false });
+      } finally { busyH = false; }
+    };
+    const t = setInterval(check, 30000);
+    window.addEventListener('message', expired);
+    check();
+    return () => { stop(); window.removeEventListener('message', expired); };
+  }, []);
+
+  // 12：异步批次任务轮询与断点恢复（绝不触发 120s 桥接超时）
+  const jobBusy = !!(activeJob && (activeJob.status === 'running' || activeJob.status === 'stopping'));
+  useEffect(() => {
+    if (!activeJob || (activeJob.status !== 'running' && activeJob.status !== 'stopping')) return;
+    let alive = true;
+    const poll = async () => {
+      try {
+        const res = await api(`/api/jobs/${encodeURIComponent(activeJob.id)}`);
+        if (!alive || !res.job) return;
+        const job = res.job;
+        setActiveJob(job);
+        if (job.records?.length) {
+          setData((d) => {
+            if (!d) return d;
+            const seen = new Set(d.records.map((r) => r.id));
+            const added = job.records.filter((r) => !seen.has(r.id) && !deletedIdsRef.current.has(r.id));
+            if (!added.length && !res.stats) return d;
+            return {
+              ...d,
+              records: added.length ? [...d.records, ...added] : d.records,
+              stats: res.stats || d.stats,
+            };
+          });
+        }
+        if (job.status !== 'running' && job.status !== 'stopping') {
+          setStatsVersion((v) => v + 1);
+          if (job.status === 'done') {
+            showToast(`生成完成：共 ${job.done}/${job.total} 张`, 'ok');
+          } else if (job.status === 'stopped') {
+            showToast(`已停止批次：已完成 ${job.done}/${job.total} 张`, 'ok');
+          } else if (job.status === 'partial') {
+            showToast(`部分完成：成功 ${job.done}/${job.total} 张，错误：${job.errors?.[0] || ''}`, 'err');
+          } else {
+            showToast(`生成失败：${job.errors?.[0] || '未知错误'}`, 'err');
+          }
+          refresh(false).catch(() => {});
+        }
+      } catch {
+        /* 断线继续下轮重查，保持「结果待确认」而非假解除忙碌 */
       }
-    },
-    [data?.activeInstance, showToast]
-  );
+    };
+    const timer = setInterval(poll, 1500);
+    poll();
+    return () => { alive = false; clearInterval(timer); };
+  }, [activeJob?.id, activeJob?.status, refresh, showToast]);
+
+  const stopActiveJob = useCallback(async (mode) => {
+    if (!activeJob) return;
+    try {
+      const res = await api(`/api/jobs/${encodeURIComponent(activeJob.id)}/stop`, {
+        method: 'POST',
+        body: { mode },
+      });
+      if (res.job) setActiveJob(res.job);
+      showToast(mode === 'interrupt' ? '已发送中断指令给当前任务' : '将在当前这一张完成后停止后续生成', 'ok');
+    } catch (e) {
+      showToast('停止失败：' + e.message, 'err');
+    }
+  }, [activeJob, showToast]);
+
+  const switchInstance = useCallback(async (id) => {
+    const prev = data?.activeInstance;
+    try {
+      const res = await api('/api/instances/active', { method: 'POST', body: { id } });
+      setData((d) => ({ ...d, activeInstance: res.active, comfy: res.instance }));
+      showToast(`切到「${res.instance?.name || id}」了`, 'ok');
+      const h = await api('/api/health').catch(() => ({ ok: false }));
+      setHealth(h);
+      const m = await api('/api/models').catch(() => null);
+      if (m) setModelsState(m);
+    } catch (e) {
+      setData((d) => ({ ...d, activeInstance: prev }));
+      showToast(e.message, 'err');
+    }
+  }, [data?.activeInstance, showToast]);
 
   const probeAll = useCallback(async () => {
     if (probing) return;
@@ -1593,356 +2377,416 @@ function App() {
     }
   }, [probing, showToast]);
 
-  const saveSettings = useCallback(
-    async (form) => {
-      try {
-        const res = await api('/api/settings', { method: 'POST', body: form });
+  // 02 + 06：保存设置（强校验，失败发出 0 请求）
+  const saveSettings = useCallback(async () => {
+    const v = validateDraftSettings(draftRef.current, batchStrRef.current, false);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      return showToast(v.error, 'err');
+    }
+    setFieldErrors({});
+    try {
+      const res = await api('/api/settings', { method: 'POST', body: v.settings });
+      setData((d) => ({ ...d, settings: res.settings }));
+      syncSettingsPreservingDraft(res.settings, true);
+      showToast('设置已保存', 'ok');
+    } catch (e) {
+      if (e.data?.fields) setFieldErrors(e.data.fields);
+      showToast(e.message, 'err');
+    }
+  }, [syncSettingsPreservingDraft, showToast]);
+
+  // 06：「只抽不画」仅传草稿临时参数，绝不改全局已保存设置
+  const drawPreview = useCallback(async () => {
+    const v = validateDraftSettings(draftRef.current, batchStrRef.current, false);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      return showToast(v.error, 'err');
+    }
+    setFieldErrors({});
+    try {
+      const res = await api('/api/draw', { method: 'POST', body: { settings: v.settings } });
+      setDrawnResult({
+        loras: res.loras || [],
+        text: (res.loras || []).map((l) => `${l.name} → ${l.weight}`).join('\n') + '\n\n' + (res.loraData || ''),
+      });
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [showToast]);
+
+  const startBatch = useCallback(async ({ count, settings, saveFlag = true, lorasOverride = null, label = '' }) => {
+    if (jobBusy || startingBatchRef.current) return showToast('已有正在执行的生成批次，请先等待或停止', 'err');
+    startingBatchRef.current = true;
+    const clientBatchId = 'b_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    try {
+      const res = await api('/api/jobs/start', {
+        method: 'POST',
+        body: {
+          count,
+          settings,
+          saveSettings: saveFlag,
+          clientBatchId,
+          lorasOverride,
+          label,
+        },
+      });
+      if (res.settings) {
         setData((d) => ({ ...d, settings: res.settings }));
-        showToast('设置已保存', 'ok');
-      } catch (e) {
-        showToast(e.message, 'err');
+        if (saveFlag) syncSettingsPreservingDraft(res.settings, true);
       }
-    },
-    [showToast]
+      setActiveJob(res.job);
+    } catch (e) {
+      if (e.data?.fields) setFieldErrors(e.data.fields);
+      showToast('启动生成失败：' + e.message, 'err');
+    } finally {
+      startingBatchRef.current = false;
+    }
+  }, [jobBusy, syncSettingsPreservingDraft, showToast]);
+
+  // 02 + 03 + 12：抽卡生成前严格校验张数、参数与池
+  const generate = useCallback(async () => {
+    const v = validateDraftSettings(draftRef.current, batchStrRef.current, true);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      return showToast(v.error, 'err');
+    }
+    setFieldErrors({});
+    const counts = computePoolCounts(data?.loras, v.settings);
+    if (v.settings.pinnedOnly && !counts.pinned.length) {
+      return showToast('当前固定组为空（或文件已缺失），请先固定可用 LoRA 或关闭「只跑固定的」', 'err');
+    }
+    if (!v.settings.pinnedOnly && !counts.randomPool.length && !counts.pinned.length) {
+      return showToast('随机池和固定组都为空，请先启用或固定至少一个可用 LoRA', 'err');
+    }
+    await startBatch({
+      count: v.batch,
+      settings: { ...v.settings, batch: v.batch },
+      saveFlag: true,
+      label: `抽卡生成 ${v.batch} 张`,
+    });
+  }, [data?.loras, startBatch, showToast]);
+
+  const generateDrawn = useCallback(async (drawnLoras) => {
+    if (!Array.isArray(drawnLoras) || !drawnLoras.length) return;
+    const v = validateDraftSettings(draftRef.current, '1', false);
+    if (!v.ok) {
+      setFieldErrors(v.errors);
+      return showToast(v.error, 'err');
+    }
+    setFieldErrors({});
+    await startBatch({
+      count: 1,
+      settings: v.settings,
+      saveFlag: false,
+      lorasOverride: drawnLoras,
+      label: '按抽卡结果生成 1 张',
+    });
+  }, [startBatch, showToast]);
+
+  // 09：筛选中评分 / 取消收藏后智能翻页
+  const openRecordById = useCallback((id) => {
+    const scrollY = window.scrollY;
+    setOpenId(id);
+    try {
+      const url = id ? `#r${id}` : location.pathname + location.search;
+      history.replaceState(null, '', url);
+    } catch {}
+    window.scrollTo(0, scrollY);
+    requestAnimationFrame(() => window.scrollTo(0, scrollY));
+  }, []);
+
+  const navList = useMemo(
+    () => (data ? applyFilters(data.records, filters) : []),
+    [data, filters]
   );
 
-  const drawPreview = useCallback(
-    async (form) => {
-      try {
-        await api('/api/settings', { method: 'POST', body: form });
-        const res = await api('/api/draw', { method: 'POST' });
-        setPreview(
-          res.loras.map((l) => `${l.name} → ${l.weight}`).join('\n') +
-            '\n\n' +
-            res.loraData
-        );
-      } catch (e) {
-        showToast(e.message, 'err');
+  const advanceAfterFilterChange = useCallback((updatedRecords, targetId, prevNavIds) => {
+    if (openId !== targetId) return;
+    const nextNav = applyFilters(updatedRecords, filters);
+    if (nextNav.some((r) => r.id === targetId)) return; // 仍在筛选结果中，保持定位
+    if (!nextNav.length) {
+      openRecordById(null);
+      showToast('当前筛选已全部处理完成', 'ok');
+      return;
+    }
+    const prevIdx = prevNavIds.indexOf(targetId);
+    const nextIds = new Set(nextNav.map((r) => r.id));
+    // 优先找原下一条，再找原上一条
+    let pick = null;
+    for (let i = prevIdx + 1; i < prevNavIds.length; i++) {
+      if (nextIds.has(prevNavIds[i])) { pick = prevNavIds[i]; break; }
+    }
+    if (pick == null) {
+      for (let i = prevIdx - 1; i >= 0; i--) {
+        if (nextIds.has(prevNavIds[i])) { pick = prevNavIds[i]; break; }
       }
-    },
-    [showToast]
-  );
+    }
+    openRecordById(pick != null ? pick : nextNav[0].id);
+  }, [filters, openId, openRecordById, showToast]);
 
-  const generate = useCallback(
-    async (form, batch) => {
-      if (busy) return;
-      const enabled = (data?.loras || []).filter((l) => l.enabled !== false);
-      const pinnedAny = (data?.loras || []).some((l) => l.pinned === true);
-      if (!enabled.length && !(form?.pinnedOnly && pinnedAny))
-        return showToast('随机池是空的，先点右侧排行里的行加入', 'err');
+  const score = useCallback(async (id, value) => {
+    const mutKey = `score:${id}`;
+    if (recordMutInflightRef.current.has(mutKey)) return;
+    recordMutInflightRef.current.add(mutKey);
+    const prevNavIds = navList.map((r) => r.id);
+    try {
+      const res = await api(`/api/records/${id}/score`, { method: 'POST', body: { score: value } });
+      let nextRecords = null;
+      setData((d) => {
+        if (!d) return d;
+        nextRecords = d.records.map((r) => (r.id === id ? res.record : r));
+        return { ...d, records: nextRecords, stats: res.stats };
+      });
+      setStatsVersion((v) => v + 1);
+      if (nextRecords) advanceAfterFilterChange(nextRecords, id, prevNavIds);
+    } catch (e) {
+      showToast(e.message, 'err');
+    } finally {
+      recordMutInflightRef.current.delete(mutKey);
+    }
+  }, [navList, advanceAfterFilterChange, showToast]);
 
-      setBusy(true);
-      try {
-        await api('/api/settings', { method: 'POST', body: form });
-        for (let i = 0; i < batch; i++) {
-          setProgress(`${i + 1}/${batch}`);
-          const res = await api('/api/generate', { method: 'POST', body: { count: 1 } });
-          if (res.errors?.length) throw new Error(res.errors[0]);
-          if (res.created?.length) {
-            setData((d) => ({
-              ...d,
-              records: [...d.records, ...res.created],
-              stats: res.stats,
-            }));
-          }
-        }
-        setData((d) => ({ ...d }));
-        showToast('生成完成', 'ok');
-      } catch (e) {
-        showToast('生成失败: ' + e.message, 'err');
-      } finally {
-        setBusy(false);
-        setProgress('');
-        refresh().catch(() => {});
-      }
-    },
-    [busy, data, showToast, refresh]
-  );
+  const favorite = useCallback(async (id, value) => {
+    const mutKey = `fav:${id}`;
+    if (recordMutInflightRef.current.has(mutKey)) return;
+    recordMutInflightRef.current.add(mutKey);
+    const prevNavIds = navList.map((r) => r.id);
+    try {
+      const res = await api(`/api/records/${id}/favorite`, { method: 'POST', body: { favorite: value } });
+      let nextRecords = null;
+      setData((d) => {
+        if (!d) return d;
+        nextRecords = d.records.map((r) => (r.id === id ? res.record : r));
+        return { ...d, records: nextRecords };
+      });
+      if (nextRecords) advanceAfterFilterChange(nextRecords, id, prevNavIds);
+    } catch (e) {
+      showToast(e.message, 'err');
+    } finally {
+      recordMutInflightRef.current.delete(mutKey);
+    }
+  }, [navList, advanceAfterFilterChange, showToast]);
 
-  const score = useCallback(
-    async (id, value) => {
-      try {
-        const res = await api(`/api/records/${id}/score`, {
-          method: 'POST',
-          body: { score: value },
-        });
-        setData((d) => ({
-          ...d,
-          records: d.records.map((r) => (r.id === id ? res.record : r)),
-          stats: res.stats,
-        }));
-      } catch (e) {
-        showToast(e.message, 'err');
-      }
-    },
-    [showToast]
-  );
+  const changeLoras = useCallback(async (id, loras) => {
+    try {
+      const res = await api(`/api/records/${id}/loras`, { method: 'POST', body: { loras } });
+      setData((d) => ({
+        ...d,
+        records: d.records.map((r) => (r.id === id ? res.record : r)),
+        stats: res.stats,
+      }));
+      setStatsVersion((v) => v + 1);
+      showToast(`已覆写记录 #${id} 的 LoRA 列表`, 'ok');
+    } catch (e) {
+      showToast(e.message, 'err');
+      throw e;
+    }
+  }, [showToast]);
 
-  const changeLoras = useCallback(
-    async (id, loras) => {
-      try {
-        const res = await api(`/api/records/${id}/loras`, {
-          method: 'POST',
-          body: { loras },
-        });
-        setData((d) => ({
-          ...d,
-          records: d.records.map((r) => (r.id === id ? res.record : r)),
-          stats: res.stats,
-        }));
-      } catch (e) {
-        showToast(e.message, 'err');
-      }
-    },
-    [showToast]
-  );
+  const deleteRecord = useCallback(async (id) => {
+    const ans = await askConfirm({
+      title: '移除记录',
+      message: `确定移除记录 #${id}？\n仅删除记录索引，磁盘原图文件会保留。`,
+      okText: '确认移除',
+      danger: true,
+    });
+    if (ans !== 'ok') return;
+    try {
+      const res = await api(`/api/records/${id}`, { method: 'DELETE' });
+      markDeletedIds([id]);
+      setData((d) => ({
+        ...d,
+        records: d.records.filter((r) => r.id !== id),
+        stats: res.stats,
+      }));
+      setStatsVersion((v) => v + 1);
+      openRecordById(null);
+      showToast('已移除 1 条记录（原图已保留）', 'ok');
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [askConfirm, markDeletedIds, openRecordById, showToast]);
 
-  const favorite = useCallback(
-    async (id, value) => {
-      try {
-        const res = await api(`/api/records/${id}/favorite`, {
-          method: 'POST',
-          body: { favorite: value },
-        });
-        setData((d) => ({
-          ...d,
-          records: d.records.map((r) => (r.id === id ? res.record : r)),
-        }));
-      } catch (e) {
-        showToast(e.message, 'err');
-      }
-    },
-    [showToast]
-  );
+  // 01：批量删除冻结可见交集，部分失败显示成功/失败数并保留失败项重试
+  const deleteManyRecords = useCallback(async (ids) => {
+    const frozen = Array.isArray(ids) ? [...new Set(ids)] : [];
+    if (!frozen.length) return { cancelled: true, okCount: 0, failedIds: [] };
+    const ans = await askConfirm({
+      title: '批量移除记录',
+      message: `确定移除当前筛选下已选中的 ${frozen.length} 条记录？\n仅移除记录索引，保留磁盘原图，移除后索引无法恢复。`,
+      okText: `移除 ${frozen.length} 条记录`,
+      danger: true,
+    });
+    if (ans !== 'ok') return { cancelled: true, okCount: 0, failedIds: frozen };
 
-  const deleteRecord = useCallback(
-    async (id) => {
-      if (!confirm(`确定删除记录 #${id}？`)) return;
+    let lastStats = null;
+    const deletedSet = new Set();
+    const failedIds = [];
+    for (const id of frozen) {
       try {
         const res = await api(`/api/records/${id}`, { method: 'DELETE' });
-        setData((d) => ({
-          ...d,
-          records: d.records.filter((r) => r.id !== id),
-          stats: res.stats,
-        }));
-        openRecordById(null);
-        showToast('已删除', 'ok');
-      } catch (e) {
-        showToast(e.message, 'err');
+        deletedSet.add(id);
+        if (res?.stats) lastStats = res.stats;
+      } catch {
+        failedIds.push(id);
       }
-    },
-    [showToast]
-  );
-
-  const deleteManyRecords = useCallback(
-    async (ids) => {
-      const list = Array.isArray(ids) ? [...new Set(ids)] : [];
-      if (!list.length) return false;
-      if (!confirm(`确定批量删除选中的 ${list.length} 条记录？删除后无法恢复。`)) return false;
-      let okCount = 0;
-      let lastStats = null;
-      const deletedSet = new Set();
-      for (const id of list) {
-        try {
-          const res = await api(`/api/records/${id}`, { method: 'DELETE' });
-          deletedSet.add(id);
-          if (res && res.stats) lastStats = res.stats;
-          okCount++;
-        } catch (e) {
-          showToast(`删除 #${id} 失败: ${e.message}`, 'err');
-        }
-      }
-      if (deletedSet.size) {
-        setData((d) => ({
-          ...d,
-          records: d.records.filter((r) => !deletedSet.has(r.id)),
-          stats: lastStats || d.stats,
-        }));
-        if (deletedSet.has(openId)) openRecordById(null);
-        showToast(`已删除 ${okCount} 张图片`, 'ok');
-      }
-      return okCount > 0;
-    },
-    [showToast, openId]
-  );
-
-  const toggleLora = useCallback(
-    async (name, enabled) => {
+    }
+    if (deletedSet.size) {
+      markDeletedIds(deletedSet);
       setData((d) => ({
         ...d,
-        loras: d.loras.map((l) => (l.name === name ? { ...l, enabled } : l)),
+        records: d.records.filter((r) => !deletedSet.has(r.id)),
+        stats: lastStats || d.stats,
       }));
-      try {
-        await api('/api/loras/toggle', { method: 'POST', body: { name, enabled } });
-      } catch (e) {
-        showToast(e.message, 'err');
-        refresh().catch(() => {});
-      }
-    },
-    [showToast, refresh]
-  );
+      setStatsVersion((v) => v + 1);
+      if (deletedSet.has(openId)) openRecordById(null);
+    }
+    if (failedIds.length) {
+      showToast(`已移除 ${deletedSet.size} 条记录，失败 ${failedIds.length} 条（已保留失败项供重试）`, 'err');
+    } else {
+      showToast(`已移除 ${deletedSet.size} 条记录（原图已保留）`, 'ok');
+    }
+    return { cancelled: false, okCount: deletedSet.size, failedIds };
+  }, [askConfirm, markDeletedIds, openId, openRecordById, showToast]);
 
-  const bulk = useCallback(
-    async (enabled) => {
-      try {
-        const res = await api('/api/loras/enable-all', { method: 'POST', body: { enabled } });
-        setData((d) => ({ ...d, loras: res.loras }));
-      } catch (e) {
-        showToast(e.message, 'err');
-      }
-    },
-    [showToast]
-  );
+  const toggleLora = useCallback(async (name, enabled) => {
+    setData((d) => ({
+      ...d,
+      loras: d.loras.map((l) => (l.name === name ? { ...l, enabled } : l)),
+    }));
+    try {
+      await api('/api/loras/toggle', { method: 'POST', body: { name, enabled } });
+    } catch (e) {
+      showToast(e.message, 'err');
+      refresh(false).catch(() => {});
+    }
+  }, [showToast, refresh]);
 
-  const setRange = useCallback(
-    async (name, weightMin, weightMax) => {
+  const bulk = useCallback(async (enabled, names = null) => {
+    try {
+      const res = await api('/api/loras/enable-all', { method: 'POST', body: { enabled, ...(names ? { names } : {}) } });
+      setData((d) => ({ ...d, loras: res.loras }));
+      showToast(names ? `已对当前命中 ${names.length} 项执行${enabled ? '启用' : '禁用'}` : (enabled ? '已全部启用' : '已全部禁用'), 'ok');
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [showToast]);
+
+  const setRange = useCallback(async (name, weightMin, weightMax) => {
+    try {
+      const res = await api('/api/loras/range', { method: 'POST', body: { name, weightMin, weightMax } });
+      setData((d) => ({ ...d, loras: d.loras.map((l) => (l.name === name ? res.lora : l)) }));
+      showToast(
+        weightMin === null && weightMax === null
+          ? '已恢复跟随全局权重'
+          : `权重区间：${res.lora.weightMin ?? '全局'} ~ ${res.lora.weightMax ?? '全局'}`,
+        'ok'
+      );
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [showToast]);
+
+  const setBias = useCallback(async (name, bias) => {
+    try {
+      const res = await api('/api/loras/bias', { method: 'POST', body: { name, bias } });
+      setData((d) => ({ ...d, loras: d.loras.map((l) => (l.name === name ? res.lora : l)) }));
+      showToast(bias === null ? '已复位为 1 倍' : `偏好倍率：${res.lora.bias}`, 'ok');
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [showToast]);
+
+  // 03 + 06：固定开关仅同步 pinnedOnly 字段，绝不覆盖左侧未保存草稿
+  const syncPinnedOnlyField = useCallback((nextSettings) => {
+    if (!nextSettings) return;
+    setData((d) => (d ? { ...d, settings: nextSettings } : d));
+    setSavedSettings((prev) => (prev ? { ...prev, pinnedOnly: !!nextSettings.pinnedOnly } : nextSettings));
+    setDraft((prev) => ({ ...prev, pinnedOnly: !!nextSettings.pinnedOnly }));
+  }, []);
+
+  const pinLora = useCallback(async (name, pinned) => {
+    try {
+      const res = await api('/api/loras/pin', { method: 'POST', body: { name, pinned } });
       setData((d) => ({
         ...d,
-        loras: d.loras.map((l) =>
-          l.name === name
-            ? { ...l, weightMin: weightMin ?? undefined, weightMax: weightMax ?? undefined }
-            : l
-        ),
+        loras: res.loras || d.loras.map((l) => (l.name === name ? res.lora : l)),
       }));
-      try {
-        const res = await api('/api/loras/range', {
-          method: 'POST',
-          body: { name, weightMin, weightMax },
-        });
-        setData((d) => ({
-          ...d,
-          loras: d.loras.map((l) => (l.name === name ? res.lora : l)),
-        }));
-        showToast(
-          weightMin === null && weightMax === null
-            ? '已恢复跟随全局权重'
-            : `权重区间：${res.lora.weightMin ?? '全局'} ~ ${res.lora.weightMax ?? '全局'}`,
-          'ok'
-        );
-      } catch (e) {
-        showToast(e.message, 'err');
-        refresh().catch(() => {});
-      }
-    },
-    [showToast, refresh]
-  );
-
-  const setBias = useCallback(
-    async (name, bias) => {
-      setData((d) => ({
-        ...d,
-        loras: d.loras.map((l) =>
-          l.name === name ? { ...l, bias: bias ?? undefined } : l
-        ),
-      }));
-      try {
-        const res = await api('/api/loras/bias', {
-          method: 'POST',
-          body: { name, bias },
-        });
-        setData((d) => ({
-          ...d,
-          loras: d.loras.map((l) => (l.name === name ? res.lora : l)),
-        }));
-        showToast(
-          bias === null ? '已复位为 1 倍' : `偏好倍率：${res.lora.bias}`,
-          'ok'
-        );
-      } catch (e) {
-        showToast(e.message, 'err');
-        refresh().catch(() => {});
-      }
-    },
-    [showToast, refresh]
-  );
-
-  const pinLora = useCallback(
-    async (name, pinned) => {
-      setData((d) => ({
-        ...d,
-        loras: d.loras.map((l) => (l.name === name ? { ...l, pinned: pinned || undefined } : l)),
-      }));
-      try {
-        const res = await api('/api/loras/pin', { method: 'POST', body: { name, pinned } });
-        setData((d) => ({
-          ...d,
-          loras: d.loras.map((l) => (l.name === name ? res.lora : l)),
-        }));
+      if (res.settings) syncPinnedOnlyField(res.settings);
+      if (res.pinnedOnlyAutoCleared) {
+        showToast(`已取消固定「${name}」，固定组已空并自动关闭「只跑固定的」`, 'ok');
+      } else {
         showToast(pinned ? `已固定：${name}` : `已取消固定：${name}`, 'ok');
-      } catch (e) {
-        showToast(e.message, 'err');
-        refresh().catch(() => {});
       }
-    },
-    [showToast, refresh]
-  );
+    } catch (e) {
+      showToast(e.message, 'err');
+      refresh(false).catch(() => {});
+    }
+  }, [syncPinnedOnlyField, showToast, refresh]);
 
-  const pinCombo = useCallback(
-    async (names, replace = true, extra = false, runNow = false) => {
-      try {
-        // 不再传 weights：固定后各 LoRA 按自己保存的权重区间抽
-        const res = await api('/api/loras/pin-combo', {
-          method: 'POST',
-          body: { names, replace },
+  // 03 + 06：组合固定使用接口返回的新列表校验，缺成员时拒绝且保留原固定组；只跑这组使用草稿参数
+  const pinCombo = useCallback(async (names, replace = true, extra = false, runNow = false) => {
+    try {
+      const wantPinnedOnly = !extra;
+      const res = await api('/api/loras/pin-combo', {
+        method: 'POST',
+        body: { names, replace, pinnedOnly: wantPinnedOnly },
+      });
+      setData((d) => ({ ...d, loras: res.loras }));
+      if (res.settings) syncPinnedOnlyField(res.settings);
+      showToast(`已固定 ${res.pinned.length} 个${extra ? '（会再加随机）' : '（只跑这组）'}`, 'ok');
+      if (runNow) {
+        const nextDraft = { ...draftRef.current, pinnedOnly: wantPinnedOnly };
+        const v = validateDraftSettings(nextDraft, '1', false);
+        if (!v.ok) {
+          setFieldErrors(v.errors);
+          return showToast('组合已固定，但当前设置存在非法项未能启动生成：' + v.error, 'err');
+        }
+        await startBatch({
+          count: 1,
+          settings: v.settings,
+          saveFlag: false,
+          label: '只跑固定组合 1 张',
         });
-        setData((d) => ({ ...d, loras: res.loras }));
-        // 只跑这组：关掉额外随机；勾了「再加别的」就按设置里的数量抽
-        await api('/api/settings', { method: 'POST', body: { pinnedOnly: !extra } });
-        setData((d) => ({ ...d, settings: { ...d.settings, pinnedOnly: !extra } }));
-        showToast(
-          `已固定 ${res.pinned.length} 个${extra ? '（会再加随机）' : '（只跑这组）'}`,
-          'ok'
-        );
-        if (runNow) generate({ ...(data?.settings || {}), pinnedOnly: !extra }, 1);
-      } catch (e) {
-        showToast(e.message, 'err');
       }
-    },
-    [setData, showToast, generate, data]
-  );
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [syncPinnedOnlyField, startBatch, showToast]);
 
+  // 06：切「只跑固定的」只更新 pinnedOnly 字段，左侧未保存草稿丝毫不动
   const setPinnedOnly = useCallback(async (on) => {
     try {
-      await api('/api/settings', { method: 'POST', body: { pinnedOnly: !!on } });
-      setData((d) => ({ ...d, settings: { ...d.settings, pinnedOnly: !!on } }));
+      const res = await api('/api/settings', { method: 'POST', body: { pinnedOnly: !!on } });
+      syncPinnedOnlyField(res.settings);
       showToast(on ? '只跑固定组，不加随机' : '固定组 + 随机', 'ok');
     } catch (e) {
       showToast(e.message, 'err');
     }
-  }, [showToast]);
+  }, [syncPinnedOnlyField, showToast]);
 
-  // 弹窗里的重跑也走同一条生成队列，避免和抽卡生成抢，同时让左上进度条看得见
-  const runReroll = useCallback(
-    async (recordId, mode) => {
-      if (busy) throw new Error('正在生成中，等这一张跑完再来');
-      setBusy(true);
-      setProgress('重跑 1/1');
-      try {
-        const res = await api(`/api/records/${recordId}/reroll`, {
-          method: 'POST',
-          body: { promptMode: mode },
-        });
-        setData((d) => ({ ...d, records: [...d.records, res.record] }));
-        showToast(`已生成 #${res.record.id}（种子 ${res.record.seed}）`, 'ok');
-        return res.record;
-      } finally {
-        setBusy(false);
-        setProgress('');
-        refresh().catch(() => {});
-      }
-    },
-    [busy, showToast, refresh]
-  );
-
-  const clearPinnedOnly = useCallback(async () => {
-    try {
-      await api('/api/settings', { method: 'POST', body: { pinnedOnly: false } });
-      setData((d) => ({ ...d, settings: { ...d.settings, pinnedOnly: false } }));
-      showToast('已恢复：固定项 + 随机', 'ok');
-    } catch (e) {
-      showToast(e.message, 'err');
+  // 06 + 08：重跑支持传入左侧当前草稿正向/负向与副本 LoRA，回退差异明确提示
+  const runReroll = useCallback(async (recordId, mode, lorasOverride = null) => {
+    if (jobBusy) throw new Error('正在生成中，等当前批次完成后再来');
+    const curDraft = draftRef.current;
+    const body = { promptMode: mode };
+    if (mode === 'current-pos' || mode === 'current' || mode === 'current-both') {
+      body.prompt = curDraft.prompt;
     }
-  }, [showToast]);
+    if (mode === 'current-both') {
+      body.negative = curDraft.negative;
+    }
+    if (Array.isArray(lorasOverride) && lorasOverride.length) {
+      body.loras = lorasOverride;
+    }
+    const res = await api(`/api/records/${recordId}/reroll`, { method: 'POST', body });
+    setData((d) => ({ ...d, records: [...d.records, res.record] }));
+    setStatsVersion((v) => v + 1);
+    const fbNote = res.fallbacks?.length ? `（${res.fallbacks.join('；')}）` : '';
+    showToast(`已生成 #${res.record.id}（种子 ${res.record.seed}）${fbNote}`, 'ok');
+    return res.record;
+  }, [jobBusy, showToast]);
 
   const searchCombo = useCallback((names) => {
     setFilters((f) => ({ ...f, loraSet: names.slice(), lora: '' }));
@@ -1950,147 +2794,177 @@ function App() {
   }, [showToast]);
 
   const clearPins = useCallback(async () => {
-    if (!confirm('取消所有固定项？')) return;
+    const ans = await askConfirm({
+      title: '清空固定组',
+      message: '确定取消所有固定 LoRA？若当前勾选了「只跑固定的」将同步退出。',
+      okText: '全部取消',
+    });
+    if (ans !== 'ok') return;
     try {
-      await api('/api/loras/pin-clear', { method: 'POST' });
-      setData((d) => ({ ...d, loras: d.loras.map((l) => ({ ...l, pinned: undefined })) }));
-      showToast('已清空固定项', 'ok');
+      const res = await api('/api/loras/pin-clear', { method: 'POST' });
+      setData((d) => ({ ...d, loras: res.loras || d.loras.map((l) => ({ ...l, pinned: undefined })) }));
+      if (res.settings) syncPinnedOnlyField(res.settings);
+      showToast(res.pinnedOnlyAutoCleared ? '已清空固定项并退出「只跑固定的」' : '已清空固定项', 'ok');
     } catch (e) {
       showToast(e.message, 'err');
     }
-  }, [showToast]);
+  }, [askConfirm, syncPinnedOnlyField, showToast]);
 
   const resetRanges = useCallback(async () => {
-    if (!confirm('把所有 LoRA 的权重区间清空，全部跟随全局？')) return;
+    const ans = await askConfirm({
+      title: '重置权重区间',
+      message: '把所有 LoRA 的自定义权重区间清空，全部恢复跟随全局？',
+      okText: '确认重置',
+    });
+    if (ans !== 'ok') return;
     try {
       const res = await api('/api/loras/range-reset', { method: 'POST' });
       setData((d) => ({ ...d, loras: res.loras }));
-      showToast('已全部跟随全局', 'ok');
+      showToast('已全部跟随全局权重', 'ok');
+    } catch (e) {
+      showToast(e.message, 'err');
+    }
+  }, [askConfirm, showToast]);
+
+  const enableTop = useCallback(async (rawLimit, names = null) => {
+    const n = parseStrictNum(rawLimit);
+    if (!Number.isInteger(n) || n < 1 || n > 200) {
+      return showToast('前 N 名请输入 1~200 的整数', 'err');
+    }
+    try {
+      const res = await api('/api/loras/enable-top', {
+        method: 'POST',
+        body: { limit: n, ...(names ? { names } : {}) },
+      });
+      setData((d) => ({ ...d, loras: res.loras }));
+      showToast(names ? `已在当前命中项中启用前 ${n} 名` : `已只启用前 ${n} 名`, 'ok');
     } catch (e) {
       showToast(e.message, 'err');
     }
   }, [showToast]);
-
-  const enableTop = useCallback(
-    async (limit) => {
-      if (!limit) return showToast('请输入 N', 'err');
-      try {
-        const res = await api('/api/loras/enable-top', { method: 'POST', body: { limit } });
-        setData((d) => ({ ...d, loras: res.loras }));
-        showToast(`已只启用前 ${limit} 名`, 'ok');
-      } catch (e) {
-        showToast(e.message, 'err');
-      }
-    },
-    [showToast]
-  );
 
   const syncLoras = useCallback(async () => {
     try {
       const res = await api('/api/loras/sync', { method: 'POST' });
       setData((d) => ({ ...d, loras: res.loras }));
+      if (res.settings) syncPinnedOnlyField(res.settings);
       const srcLabel = res.source === 'menu' ? '（已同步 LoRA 界面）' : res.source === 'local' ? '（本地目录直扫）' : '';
       const pLabel = res.previewsSynced ? ` · 补图 ${res.previewsSynced}` : '';
-      showToast(`已同步 ${res.loras.length} 个 LoRA${srcLabel}${pLabel}`, 'ok');
-      refresh().catch(() => {});
+      const clearNote = res.pinnedOnlyAutoCleared ? ' · 固定项已失效，已退出仅固定模式' : '';
+      showToast(`已同步 ${res.loras.length} 个 LoRA${srcLabel}${pLabel}${clearNote}`, 'ok');
+      refresh(false).catch(() => {});
     } catch (e) {
       showToast('同步失败: ' + e.message, 'err');
     }
-  }, [showToast, refresh]);
+  }, [syncPinnedOnlyField, showToast, refresh]);
 
-  const openRecordById = useCallback((id) => {
-    // 记录当前滚动位置：直接用 location.hash 赋值会触发锚点滚动，导致回到顶部
-    const scrollY = window.scrollY;
-    setOpenId(id);
-    try {
-      const url = id ? `#r${id}` : location.pathname + location.search;
-      history.replaceState(null, '', url);
-    } catch {
-      /* 某些环境不允许改 URL，忽略 */
-    }
-    window.scrollTo(0, scrollY);
-    requestAnimationFrame(() => window.scrollTo(0, scrollY));
+  const showTip = useCallback((name, e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ name, left: r.left, top: r.top, width: r.width, height: r.height });
   }, []);
+  const hideTip = useCallback(() => setTip(null), []);
 
-  // 大图翻页：列表用同一套筛选口径，翻页顺序与图库里看到的一致
-  const navList = useMemo(
-    () => (data ? applyFilters(data.records, filters) : []),
-    [data, filters]
-  );
+  // 10：并发按实例+名称去重，返回成功布尔供批量汇总
+  const previewInflightRef = useRef(new Set());
+  const makePreview = useCallback(async (name, weight = 1, silent = false) => {
+    const instKey = `${data?.activeInstance || 'default'}::${name}`;
+    if (previewInflightRef.current.has(instKey)) return { ok: false, skipped: true };
+    previewInflightRef.current.add(instKey);
+    setPreviewBusy((list) => (list.includes(name) ? list : [...list, name]));
+    hideTip();
+    try {
+      const res = await api(`/api/previews/${encodeURIComponent(name)}`, {
+        method: 'POST',
+        body: { weight },
+      });
+      setData((d) => ({ ...d, previews: { ...(d.previews || {}), [name]: res.preview } }));
+      if (!silent) showToast(`预览图已生成: ${name}`, 'ok');
+      return { ok: true, skipped: false };
+    } catch (e) {
+      if (!silent) showToast(`生成预览失败 (${name}): ` + e.message, 'err');
+      return { ok: false, skipped: false, error: e.message };
+    } finally {
+      previewInflightRef.current.delete(instKey);
+      setPreviewBusy((list) => list.filter((n) => n !== name));
+    }
+  }, [data?.activeInstance, hideTip, showToast]);
+
+  // 10：冻结候选快照，统计成功/失败/跳过，支持停止与仅重试失败项
+  const runMissingBatch = useCallback(async (namesSnapshot, scopeLabel) => {
+    const frozen = [...new Set(namesSnapshot || [])];
+    if (!frozen.length) return showToast('没有需要补齐预览图的 LoRA', 'ok');
+    const ans = await askConfirm({
+      title: `补齐预览图（${scopeLabel}）`,
+      message: `将为「${scopeLabel}」中的 ${frozen.length} 个缺失预览图 LoRA 依次生成预览（预计约 ${Math.ceil((frozen.length * 28) / 60)} 分钟）。期间可随时点「停止后续」。继续？`,
+      okText: `开始补图 (${frozen.length})`,
+    });
+    if (ans !== 'ok') return;
+
+    previewStopRef.current = false;
+    setPreviewBatch({ running: true, total: frozen.length, done: 0, succeeded: 0, skipped: 0, failed: [] });
+    let succeeded = 0, skipped = 0, done = 0;
+    const failed = [];
+    try {
+      for (const name of frozen) {
+        if (previewStopRef.current) break;
+        const r = await makePreview(name, 1, true);
+        done += 1;
+        if (r.ok) succeeded += 1;
+        else if (r.skipped) skipped += 1;
+        else failed.push(name);
+        setPreviewBatch({ running: true, total: frozen.length, done, succeeded, skipped, failed: failed.slice() });
+      }
+      const stopped = previewStopRef.current && done < frozen.length;
+      if (stopped) {
+        showToast(`补图已停止：成功 ${succeeded}，失败 ${failed.length}，跳过 ${skipped}`, 'ok');
+      } else if (succeeded === 0 && failed.length > 0) {
+        showToast(`预览图补齐全部失败（${failed.length} 项）`, 'err');
+      } else if (failed.length > 0) {
+        showToast(`预览图部分完成：成功 ${succeeded}，失败 ${failed.length}（可点重试失败）`, 'err');
+      } else {
+        showToast(`预览图补齐完成：成功 ${succeeded}${skipped ? `，跳过 ${skipped}` : ''}`, 'ok');
+      }
+    } finally {
+      setPreviewBatch({ running: false, total: frozen.length, done, succeeded, skipped, failed });
+    }
+  }, [askConfirm, makePreview, showToast]);
+
+  const stopMissingBatch = useCallback(() => {
+    previewStopRef.current = true;
+    showToast('将在当前预览图完成后停止后续补图', 'ok');
+  }, [showToast]);
+
+  const retryMissingFailed = useCallback(() => {
+    if (!previewBatch.failed.length || previewBatch.running) return;
+    runMissingBatch(previewBatch.failed, '失败项重试');
+  }, [previewBatch.failed, previewBatch.running, runMissingBatch]);
+
+  const handleCopyText = useCallback(async (text, label) => {
+    const ok = await copyText(text);
+    showToast(ok ? `已复制${label}` : `复制${label}失败`, ok ? 'ok' : 'err');
+  }, [showToast]);
+
+  const poolCounts = useMemo(() => computePoolCounts(data?.loras, draft), [data?.loras, draft]);
+
   const navIdx = openId == null ? -1 : navList.findIndex((r) => r.id === openId);
   const navPrev = navIdx > 0 ? navList[navIdx - 1] : null;
   const navNext = navIdx >= 0 && navIdx < navList.length - 1 ? navList[navIdx + 1] : null;
   const goPrev = useCallback(() => { if (navPrev) openRecordById(navPrev.id); }, [navPrev, openRecordById]);
   const goNext = useCallback(() => { if (navNext) openRecordById(navNext.id); }, [navNext, openRecordById]);
 
-
-  const showTip = useCallback((name, e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    setTip({ name, left: r.left, top: r.top, width: r.width, height: r.height });
-  }, []);
-
-  const hideTip = useCallback(() => setTip(null), []);
-
-  const makePreview = useCallback(
-    async (name, weight = 1) => {
-      // 允许多个预览同时跑：只标记这一个，不阻塞其他
-      setPreviewBusy((list) => (list.includes(name) ? list : [...list, name]));
-      hideTip();
-      try {
-        const res = await api(`/api/previews/${encodeURIComponent(name)}`, {
-          method: 'POST',
-          body: { weight },
-        });
-        setData((d) => ({
-          ...d,
-          previews: { ...(d.previews || {}), [name]: res.preview },
-        }));
-        showToast(`预览图已生成: ${name}`, 'ok');
-      } catch (e) {
-        showToast(`生成预览失败 (${name}): ` + e.message, 'err');
-      } finally {
-        setPreviewBusy((list) => list.filter((n) => n !== name));
-      }
-    },
-    [hideTip, showToast]
-  );
-
-  const makeMissingPreviews = useCallback(async () => {
-    if (batchRunning) return;
-    const missing = (data?.stats || [])
-      .filter((s) => !data.previews?.[s.name])
-      .map((s) => s.name);
-    if (!missing.length) return showToast('所有 LoRA 都有预览图了', 'ok');
-    const ok = confirm(
-      `将依次为 ${missing.length} 个 LoRA 生成预览图，每个约 25-30 秒，总计约 ${Math.ceil(
-        (missing.length * 28) / 60
-      )} 分钟（排队执行）。期间你仍可以单独点其他行并发生成。继续？`
-    );
-    if (!ok) return;
-    setBatchRunning(true);
-    try {
-      for (const name of missing) {
-        await makePreview(name);
-      }
-      showToast('预览图批量生成完成', 'ok');
-    } finally {
-      setBatchRunning(false);
-    }
-  }, [data, makePreview, showToast, batchRunning]);
-
   if (!data) {
-    return html`<div class="loading">加载中…</div>
-          <${Toast} toast=${toast} />`;
+    return html`<div class="loading">加载中…</div><${Toast} toast=${toast} />`;
   }
 
   const openRecord = data.records.find((r) => r.id === openId);
+  const hasHigherOverRecord = !!(confirmDlg || presetDraft || instOpen || zoomPreview);
 
   return html`
     <header class="topbar">
       <div class="brand">
         <span class="dot ${health?.ok ? 'ok' : health ? 'bad' : ''}"></span>
         <h1>LoRA Roulette</h1>
-        ${busy && html`<span class="progress">生成中 ${progress}</span>`}
+        ${jobBusy && html`<span class="progress">生成中 ${activeJob.done}/${activeJob.total}</span>`}
       </div>
       <div class="top-actions">
         <span class="inst-pick">
@@ -2098,49 +2972,79 @@ function App() {
           <select
             value=${data.activeInstance}
             onChange=${(e) => switchInstance(e.currentTarget.value)}
-            disabled=${busy}
-            title="切换 ComfyUI 实例"
+            disabled=${jobBusy}
+            title=${jobBusy ? '批次生成期间已锁定实例' : '切换 ComfyUI 实例'}
           >
-            ${(data.instances || []).map(
-              (it) => html`<option value=${it.id}>
+            ${(data.instances || []).map((it) => html`
+              <option value=${it.id}>
                 ${(probeMap[it.id]?.ok ? '🟢 ' : probeMap[it.id] ? '🔴 ' : '') + it.name}
-              </option>`
-            )}
+              </option>
+            `)}
           </select>
         </span>
-        <button class="btn ghost small" onClick=${probeAll} disabled=${probing}>
+        <button type="button" class="btn ghost small" onClick=${probeAll} disabled=${probing}>
           ${probing ? '探活中…' : '探活'}
         </button>
-        <button class="btn ghost small" onClick=${() => setInstOpen(true)} title="增删改实例地址">
+        <button type="button" class="btn ghost small" onClick=${() => setInstOpen(true)} disabled=${jobBusy} title="增删改实例地址">
           实例…
         </button>
-        <button class="btn ghost small" onClick=${syncLoras}>同步 LoRA 列表</button>
+        <button type="button" class="btn ghost small" onClick=${syncLoras} disabled=${jobBusy}>同步 LoRA 列表</button>
       </div>
     </header>
 
-    <main class=${"layout" + (rankCollapsed ? " rank-collapsed" : "")}>
+    ${jobBusy && html`
+      <div class="job-bar">
+        <span class="job-msg">
+          <b>${activeJob.label || '生成批次'}</b> · 已完成 ${activeJob.done}/${activeJob.total} 张 · 实例「${activeJob.instanceName || data.comfy?.name || '默认'}」（参数与池已冻结，下一批才用新设置）
+        </span>
+        <button type="button" class="btn ghost small" disabled=${activeJob.stopMode === 'after-current'}
+                onClick=${() => stopActiveJob('after-current')}>
+          ${activeJob.stopMode === 'after-current' ? '等待当前张结束…' : '停止后续'}
+        </button>
+        <button type="button" class="btn small danger-btn" onClick=${() => stopActiveJob('interrupt')}>
+          中断当前
+        </button>
+      </div>
+    `}
+
+    <main class=${'layout' + (rankCollapsed ? ' rank-collapsed' : '')}>
       <${SettingsPanel}
-        settings=${data.settings}
+        draft=${draft}
+        batchStr=${batchStr}
+        setBatchStr=${updateBatchStr}
+        dirtyKeys=${dirtyKeys}
+        fieldErrors=${fieldErrors}
+        onDraftChange=${onDraftChange}
+        onResetDraft=${onResetDraft}
         onSave=${saveSettings}
         onDrawPreview=${drawPreview}
         onGenerate=${generate}
-        busy=${busy}
-        preview=${preview}
+        onGenerateDrawn=${generateDrawn}
+        drawnResult=${drawnResult}
+        busy=${jobBusy}
         modelsState=${modelsState}
         modelsBusy=${modelsBusy}
         onReloadModels=${reloadModels}
+        workflowCaps=${data.workflowCaps}
+        poolCounts=${poolCounts}
+        onCopyText=${handleCopyText}
+        narrowCollapsed=${settingsCollapsed}
+        onToggleNarrowCollapse=${() => setSettingsCollapsed((v) => !v)}
+        isNarrow=${isNarrow}
       />
 
       <${RankingPanel}
         stats=${data.stats}
+        statsVersion=${statsVersion}
         loras=${data.loras}
         previews=${data.previews || {}}
         previewBusy=${previewBusy}
-        batchRunning=${batchRunning}
+        previewBatch=${previewBatch}
+        draft=${draft}
+        poolCounts=${poolCounts}
         onToggle=${toggleLora}
         onBulk=${bulk}
         onEnableTop=${enableTop}
-        settings=${data.settings}
         onRange=${setRange}
         onRangeReset=${resetRanges}
         onBias=${setBias}
@@ -2148,12 +3052,14 @@ function App() {
         onClearPins=${clearPins}
         onPinCombo=${pinCombo}
         onSearchCombo=${searchCombo}
-        onClearPinnedOnly=${clearPinnedOnly}
         onSetPinnedOnly=${setPinnedOnly}
         onPreview=${makePreview}
+        onZoomPreview=${(name, preview) => setZoomPreview({ name, preview })}
         onShowTip=${showTip}
         onHideTip=${hideTip}
-        onMakeMissing=${makeMissingPreviews}
+        onMakeMissing=${runMissingBatch}
+        onStopMissing=${stopMissingBatch}
+        onRetryMissingFailed=${retryMissingFailed}
         collapsed=${rankCollapsed}
         onToggleCollapse=${toggleRankCollapsed}
       />
@@ -2163,69 +3069,83 @@ function App() {
         filters=${filters}
         setFilters=${setFilters}
         onOpen=${openRecordById}
-        onSavePreset=${(draft) => setPresetDraft(draft)}
+        onSavePreset=${(d) => setPresetDraft(d)}
         onDeleteMany=${deleteManyRecords}
         loras=${data.loras}
         cols=${effCols}
         setCols=${setCols}
         chosenCols=${cols}
+        fitMode=${fitMode}
+        setFitMode=${setFitMode}
       />
-
     </main>
 
-    ${openRecord &&
-    html`<${RecordModal}
-      record=${openRecord}
-      onOpenNew=${openRecordById}
-      onToast=${showToast}
-      onRefresh=${refresh}
-      onReroll=${runReroll}
-      onSavePreset=${(draft) => setPresetDraft(draft)}
-      index=${navIdx}
-      total=${navList.length}
-      onPrev=${goPrev}
-      onNext=${goNext}
-      hasPrev=${!!navPrev}
-      hasNext=${!!navNext}
-      loras=${data.loras}
-      previews=${data.previews || {}}
-      onClose=${() => openRecordById(null)}
-      onScore=${score}
-      onLorasChange=${changeLoras}
-      onDelete=${deleteRecord}
-      onFavorite=${favorite}
-      onShowTip=${showTip}
-      onHideTip=${hideTip}
-    />`}
+    ${openRecord && html`
+      <${RecordModal}
+        record=${openRecord}
+        onOpenNew=${openRecordById}
+        onToast=${showToast}
+        onRefresh=${() => refresh(false)}
+        onReroll=${runReroll}
+        onSavePreset=${(d) => setPresetDraft(d)}
+        workflowCaps=${data.workflowCaps}
+        hasHigherModal=${hasHigherOverRecord}
+        index=${navIdx}
+        total=${navList.length}
+        onPrev=${goPrev}
+        onNext=${goNext}
+        hasPrev=${!!navPrev}
+        hasNext=${!!navNext}
+        loras=${data.loras}
+        previews=${data.previews || {}}
+        onClose=${() => openRecordById(null)}
+        onScore=${score}
+        onLorasChange=${changeLoras}
+        onDelete=${deleteRecord}
+        onFavorite=${favorite}
+        onShowTip=${showTip}
+        onHideTip=${hideTip}
+        askConfirm=${askConfirm}
+      />
+    `}
 
     <${HoverTip} tip=${tip} previews=${data.previews || {}} />
 
-    ${presetDraft &&
-    html`<${SavePresetModal}
-      draft=${presetDraft}
-      onClose=${() => setPresetDraft(null)}
-      onToast=${showToast}
-    />`}
+    <${PreviewZoomModal}
+      item=${zoomPreview}
+      busy=${!!(zoomPreview && previewBusy.includes(zoomPreview.name))}
+      onClose=${() => setZoomPreview(null)}
+      onRegenerate=${makePreview}
+    />
 
-    ${instOpen &&
-    html`<${InstancesModal}
-      onClose=${() => setInstOpen(false)}
-      onToast=${showToast}
-      onSaved=${async (res) => {
-        setData((d) => ({
-          ...d,
-          instances: res.instances || d.instances,
-          activeInstance: res.active || d.activeInstance,
-        }));
-        setProbeMap({});
-        // 地址变了，健康和底模都要重读
-        const h = await api('/api/health').catch(() => ({ ok: false }));
-        setHealth(h);
-        const m = await api('/api/models').catch(() => null);
-        if (m) setModelsState(m);
-      }}
-    />`}
+    ${presetDraft && html`
+      <${SavePresetModal}
+        draft=${presetDraft}
+        onClose=${() => setPresetDraft(null)}
+        onToast=${showToast}
+      />
+    `}
 
+    ${instOpen && html`
+      <${InstancesModal}
+        onClose=${() => setInstOpen(false)}
+        onToast=${showToast}
+        onSaved=${async (res) => {
+          setData((d) => ({
+            ...d,
+            instances: res.instances || d.instances,
+            activeInstance: res.active || d.activeInstance,
+          }));
+          setProbeMap({});
+          const h = await api('/api/health').catch(() => ({ ok: false }));
+          setHealth(h);
+          const m = await api('/api/models').catch(() => null);
+          if (m) setModelsState(m);
+        }}
+      />
+    `}
+
+    <${ConfirmModal} dialog=${confirmDlg} onResolve=${resolveConfirm} />
     <${Toast} toast=${toast} />
   `;
 }

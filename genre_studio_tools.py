@@ -258,37 +258,55 @@ def _find_genre_card(genres: list[dict[str, Any]], query: str) -> dict[str, Any]
     return None
 
 
+def _safe_float(v: Any, default: float) -> float:
+    if v is None or isinstance(v, bool):
+        return default
+    try:
+        n = float(str(v).strip().rstrip("%"))
+        return n if math.isfinite(n) else default
+    except Exception:
+        return default
+
+
 def _build_probe_fallback_fields(probe_data: dict[str, Any]) -> dict[str, Any]:
     m = probe_data.get("metrics") or {}
-    pct = lambda v: f"{float(v) * 100:.1f}%" if v is not None else "—"
-    mean_v = float(m.get("mean") or 0.5)
+    def pct(v: Any) -> str:
+        n = _safe_float(v, float("nan"))
+        return f"{n * 100:.1f}%" if math.isfinite(n) else "—"
+    mean_v = _safe_float(m.get("mean"), 0.5)
     tone = "高调清透" if mean_v >= 0.60 else ("低调暗调" if mean_v <= 0.38 else "中调均衡")
-    p1_v = float(m.get("p1") or 0.0)
+    p1_v = _safe_float(m.get("p1"), 0.0)
     dark_note = (
         f"全图无纯黑（最暗 p1={m.get('p1')}，暗部占 {pct(m.get('dark'))}）"
         if p1_v >= 0.13
         else f"保留深黑锚点（p1={m.get('p1')}，暗部占 {pct(m.get('dark'))}）"
     )
-    lit_v = m.get("lit")
-    shadow_v = m.get("shadow")
+    lit_raw = m.get("lit")
+    shadow_raw = m.get("shadow")
+    lit_f = _safe_float(lit_raw, float("nan"))
+    shadow_f = _safe_float(shadow_raw, float("nan"))
     sat_note = (
-        f"暗部色彩更浓（shadow {shadow_v} > lit {lit_v}）"
-        if lit_v is not None and shadow_v is not None and float(lit_v) < float(shadow_v)
-        else f"亮面色彩更鲜明（lit {lit_v} > shadow {shadow_v}）"
+        f"暗部色彩更浓（shadow {shadow_raw} > lit {lit_raw}）"
+        if math.isfinite(lit_f) and math.isfinite(shadow_f) and lit_f < shadow_f
+        else f"亮面色彩更鲜明（lit {lit_raw} > shadow {shadow_raw}）"
     )
-    flat_v = float(m.get("flat") or 0.45)
+    flat_v = _safe_float(m.get("flat"), 0.45)
     edge_note = (
         f"大面积柔雾/平涂光晕（flat {flat_v}）"
         if flat_v > 0.55
         else (f"硬光硬边为主（flat {flat_v}）" if flat_v < 0.35 else f"软硬过渡适中（flat {flat_v}）")
     )
     top_pal = extract_top_palette(probe_data.get("hex"), 6)
+    mid_f = _safe_float(m.get("mid"), 0.0)
+    bright_f = _safe_float(m.get("bright"), 0.0)
+    nw_f = _safe_float(m.get("nw"), 0.0)
+    p99_f = _safe_float(m.get("p99"), 0.0)
     return {
         "title": f"{tone}题材卡 ({m.get('size') or 'custom'})",
         "feature": f"- {tone}风格，{dark_note}\n- {edge_note}，{sat_note}",
         "layers_md": (
             f"| 底 / 背景 | 大面积基调区（中调 {pct(m.get('mid'))} / 亮部 {pct(m.get('bright'))}） | "
-            f"{pct((float(m.get('mid') or 0)) + float(m.get('bright') or 0) * 0.6)} |\n"
+            f"{pct(mid_f + bright_f * 0.6)} |\n"
             f"| 主体层 | 主体受光面与明暗交界（{sat_note}） | 约 30% |\n"
             f"| 暗部 / 高光 | 最暗落点（{pct(m.get('dark'))}）与高光（nw {pct(m.get('nw'))}） | 约 15% |"
         ),
@@ -296,7 +314,7 @@ def _build_probe_fallback_fields(probe_data: dict[str, Any]) -> dict[str, Any]:
         "key_points": f"1. 保持 mean≈{m.get('mean')} 的{tone}定调，{dark_note}。\n2. 主光与层次符合 {edge_note}。",
         "pitfalls": (
             f"| 亮面过曝飘白 | nw={m.get('nw')}, p99={m.get('p99')}，写词需避开 pure white |"
-            if float(m.get("nw") or 0) > 0.04 or float(m.get("p99") or 0) >= 0.98
+            if nw_f > 0.04 or p99_f >= 0.98
             else f"| 破坏三档比例 | 暗 {pct(m.get('dark'))} / 中 {pct(m.get('mid'))} / 亮 {pct(m.get('bright'))} 失衡 |"
         ),
         "english_style": "",
@@ -612,7 +630,9 @@ async def run_genre_diff_fix(
     explicit = [r for r in (orig_ref, gen_ref) if (r or "").strip()]
     imgs = await collect_event_images_b64(event, explicit or None, limit=2, hub=hub)
     if len(imgs) < 2:
-        return "双图对比需要 2 张图片（图1=原图参考，图2=当前生成的图）。请同时发送两张图，或引用原图并在消息里附上生成图。"
+        if len(imgs) == 1 and len(explicit) >= 2:
+            return "检测到提供的两张图片内容完全相同，请分别提供 1 张原图参考和 1 张不同的生成图再做对比。"
+        return "双图对比需要 2 张不同的图片（图1=原图参考，图2=当前生成的图）。请同时发送两张不同图片，或引用原图并在消息里附上生成图。"
     orig_b64, gen_b64 = imgs[0], imgs[1]
 
     card_fields: dict[str, Any] | None = None

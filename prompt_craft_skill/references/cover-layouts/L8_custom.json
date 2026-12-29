@@ -7,7 +7,7 @@
     "canvas": "collage",
     "meta": [
       "doujinshi cover",
-      "anime illustration"
+      "multi-panel layout"
     ],
     "palette": [
       "#F8D3DC",
@@ -15,16 +15,16 @@
       "#FFF4F6",
       "#D9435A"
     ],
-    "caption": "Soft pastel anime-style cover illustration in blush pink and cream tones, glossy airbrushed shading with delicate linework. Framed by a full-bleed central portrait, three white-bordered circular inset vignettes stacked down the left edge, and a curved clothesline of tilted white photo prints across the bottom; red handwritten accents and stamp graphics. All characters are adult women in their twenties."
+    "caption": "Soft pastel cel-shaded-style cover illustration in blush pink and cream tones, glossy airbrushed shading with delicate linework. Framed by a full-bleed central portrait, three white-bordered circular inset vignettes stacked down the left edge, and a curved clothesline of tilted white photo prints across the bottom; red handwritten accents and stamp graphics. All characters are adult women in their twenties."
   },
   "items": [
     {
       "label": "character",
       "caption": "Central full-body portrait of a standing figure at eye level, cropped at mid-thigh, shot from a slightly low frontal angle with soft diffused window light and glossy skin highlights.",
       "bbox": [
-        184,
-        24,
-        824,
+        192,
+        32,
+        832,
         1296
       ]
     },
@@ -48,7 +48,7 @@
         16,
         304,
         208,
-        504
+        512
       ],
       "tags": [
         "inset_panel_2"
@@ -59,7 +59,7 @@
       "caption": "Circular white-bordered inset panel, tight close-up of a flustered face with a finger pressed to the lips, pink cheeks, shallow depth of field.",
       "bbox": [
         16,
-        520,
+        512,
         208,
         704
       ],
@@ -72,9 +72,9 @@
       "caption": "Circular white-bordered inset panel, high-angle wide view of a reclining pose on bedding with a small speech bubble at the upper right.",
       "bbox": [
         16,
-        712,
+        704,
         208,
-        904
+        896
       ],
       "tags": [
         "inset_panel_4"
@@ -85,9 +85,9 @@
       "caption": "Small tilted instant-photo print clipped with a wooden peg to the curved clothesline, showing a candid waist-up reaction shot with soft pink bloom.",
       "bbox": [
         16,
-        1256,
+        1248,
         176,
-        1496
+        1504
       ],
       "tags": [
         "inset_panel_5"
@@ -98,9 +98,9 @@
       "caption": "Tilted instant-photo print on the clothesline, framed slightly lower, capturing a shy side glance with hand near chest and warm pink backlight.",
       "bbox": [
         176,
-        1272,
+        1280,
         352,
-        1512
+        1504
       ],
       "tags": [
         "inset_panel_6"
@@ -111,8 +111,8 @@
       "caption": "Tilted instant-photo print hung at the lowest point of the clothesline, a centered close-up expression with bright pink highlight and white border.",
       "bbox": [
         352,
-        1288,
-        504,
+        1280,
+        512,
         1520
       ],
       "tags": [
@@ -123,9 +123,9 @@
       "label": "object",
       "caption": "Tilted instant-photo print on the clothesline, mid-close reaction shot with flushed cheeks, soft bloom, wooden peg visible at the top edge.",
       "bbox": [
-        504,
-        1288,
-        648,
+        512,
+        1280,
+        640,
         1520
       ],
       "tags": [
@@ -161,10 +161,10 @@
       "caption": "Small pale mint rounded label tag at the top-right corner with dark small Japanese characters.",
       "text": "娘・エイメス",
       "bbox": [
-        648,
+        640,
         16,
         768,
-        72
+        64
       ]
     },
     {
@@ -172,10 +172,10 @@
       "caption": "Red circular stamp badge below the top-right tag, distressed ink ring with rotated handwritten characters inside.",
       "text": "撮りおろし",
       "bbox": [
-        696,
-        56,
+        704,
+        64,
         800,
-        136
+        128
       ]
     },
     {
@@ -184,9 +184,9 @@
       "text": "内緒の夜",
       "bbox": [
         16,
-        936,
-        168,
-        1016
+        928,
+        160,
+        1024
       ]
     },
     {
@@ -196,7 +196,7 @@
       "bbox": [
         32,
         1072,
-        168,
+        160,
         1200
       ]
     },
@@ -205,8 +205,8 @@
       "caption": "Small vertical handwritten pink onomatopoeia with tiny heart accents beside the upper-left circular inset.",
       "text": "ドキ♡",
       "bbox": [
-        232,
-        296,
+        224,
+        288,
         288,
         384
       ]
@@ -216,10 +216,10 @@
       "caption": "Vertical pink handwritten onomatopoeia with a heart mark along the right side of the figure.",
       "text": "ドキ♡",
       "bbox": [
-        696,
-        280,
-        744,
-        360
+        704,
+        288,
+        736,
+        352
       ]
     },
     {
@@ -227,9 +227,9 @@
       "caption": "Thin white handwritten Japanese line placed horizontally at mid-right over the pink hair.",
       "text": "もう、止まらない…",
       "bbox": [
-        632,
+        640,
         480,
-        776,
+        768,
         528
       ]
     },
@@ -239,9 +239,9 @@
       "text": "わくわく",
       "bbox": [
         640,
-        520,
+        512,
         688,
-        616
+        608
       ]
     },
     {
@@ -249,10 +249,10 @@
       "caption": "Tiny white speech-bubble caption text in the upper-right area of the third circular inset.",
       "text": "おえっ でね…？",
       "bbox": [
-        104,
-        712,
-        168,
-        760
+        96,
+        704,
+        160,
+        768
       ]
     }
   ]

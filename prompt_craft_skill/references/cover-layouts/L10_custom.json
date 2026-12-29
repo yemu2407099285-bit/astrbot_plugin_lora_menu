@@ -1,0 +1,139 @@
+{
+  "width": 864,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": [
+      "doujinshi cover",
+      "multi-panel layout"
+    ],
+    "palette": [
+      "#131A2E",
+      "#FF4FA8",
+      "#FFD64A",
+      "#2FC9E8"
+    ],
+    "caption": "Framed by a dark navy poster border, a large central full-body figure bursts forward out of a neon street backdrop, ringed by a top-left chibi sticker badge, a tilted browser-window inset at upper right and a bottom-right chibi sticker; bold yellow-to-pink title lettering crowns the top, vertical side text runs down the left edge, and a diagonal caution tape anchors the bottom. Halftone dots, thick white sticker outlines and comic burst callouts. All characters are adult women in their twenties."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Center-frame low-angle full-body shot, subject leaping toward camera with a peace sign pushed into the foreground, hip-level camera slightly below, backlit by neon city glow with pink rim light and halftone speed lines.",
+      "bbox": [
+        64,
+        336,
+        688,
+        1344
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "White die-cut chibi sticker panel at upper left, front-facing, showing a winking small figure hugging a glowing star with heart doodles around the outline.",
+      "bbox": [
+        32,
+        288,
+        256,
+        576
+      ],
+      "tags": [
+        "inset_panel_1"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Slightly tilted browser-window panel with a [PLAY] 99% title bar at upper right, straight-on close-up, showing a winking eye and open-mouth grin.",
+      "bbox": [
+        480,
+        224,
+        848,
+        608
+      ],
+      "tags": [
+        "inset_panel_2"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "White die-cut chibi sticker at lower right with sparkle accents, front view, showing a small figure with star-shaped eyes giving two thumbs up.",
+      "bbox": [
+        560,
+        1104,
+        832,
+        1472
+      ],
+      "tags": [
+        "inset_panel_3"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Translucent soap bubbles, a chrome spray can and a heart-dotted star charm float across the panel seams, while the diagonal hazard tape and blue neon street signage break the frame edges.",
+      "bbox": [
+        16,
+        128,
+        848,
+        1504
+      ],
+      "tags": [
+        "overlapping_props"
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Oversized two-line display title across the top, yellow-to-pink gradient with cyan outline and star sparkles",
+      "text": "POP! BOOM!!",
+      "bbox": [
+        96,
+        32,
+        784,
+        320
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical rotated side caption running down the left margin in white and cyan",
+      "text": "OVERDRIVE /// 2026",
+      "bbox": [
+        32,
+        160,
+        96,
+        896
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Jagged comic burst callout sticker on the right side, pink letters on yellow starburst with music note",
+      "text": "BANG!!",
+      "bbox": [
+        608,
+        608,
+        848,
+        816
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Window title bar label inside the browser-frame inset, monospace white text with window buttons",
+      "text": "[PLAY] 99%",
+      "bbox": [
+        656,
+        224,
+        848,
+        288
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Diagonal yellow-and-black hazard tape strip cutting across the bottom-left corner with bold dark lettering",
+      "text": "CAUTION // MAX ENERGY",
+      "bbox": [
+        16,
+        1376,
+        336,
+        1520
+      ]
+    }
+  ]
+}

@@ -1,0 +1,257 @@
+{
+  "width": 864,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": [
+      "doujinshi cover",
+      "multi-panel layout"
+    ],
+    "palette": [
+      "#e83a8e",
+      "#ffe11a",
+      "#f2c3a6",
+      "#28222e"
+    ],
+    "caption": "Framed by a full-height central standing figure, the layout rings it with white-bordered circular insets down the left, a circular and two hexagonal insets stacked at right, and a bold pink-and-yellow display title across the top. Glossy bathing illustration, halftone shadows, steam haze, heavy bubble lettering and heart doodles. All characters are adult women in their twenties."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Central foreground main figure: full-body standing seen from behind at eye level, over-the-shoulder shower view, warm rim light on wet skin, soap lather tracing legs and shoulders.",
+      "bbox": [
+        224,
+        160,
+        800,
+        1440
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "White-bordered circular inset at upper left, slight low angle, showing a front view of a soaked girl held up with legs spread around her partner's waist.",
+      "bbox": [
+        16,
+        208,
+        256,
+        448
+      ],
+      "tags": [
+        "inset_panel_1"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "White-bordered circular inset mid-left, high angle from above, showing a blushing girl leaning forward on her elbows with her back arched.",
+      "bbox": [
+        16,
+        448,
+        256,
+        672
+      ],
+      "tags": [
+        "inset_panel_2"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "White-bordered circular inset lower left, medium shot at hip height, showing two figures seated on a wooden bath stool amidst gentle steam.",
+      "bbox": [
+        16,
+        704,
+        272,
+        944
+      ],
+      "tags": [
+        "inset_panel_3"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Tilted white-bordered oval inset at the bottom-left corner, rear low-angle close-up, showing two hands gripping a soapy hip with a red scribble mark.",
+      "bbox": [
+        16,
+        960,
+        256,
+        1520
+      ],
+      "tags": [
+        "inset_panel_4"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "White-bordered circular inset at right-middle, extreme close rear view, showing a bent-over figure with a red handprint over the hip.",
+      "bbox": [
+        544,
+        432,
+        816,
+        672
+      ],
+      "tags": [
+        "inset_panel_5"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Tilted hexagonal white-bordered inset lower right, frontal medium shot through fogged glass, showing a standing figure raising one hand against the steam.",
+      "bbox": [
+        544,
+        672,
+        768,
+        1024
+      ],
+      "tags": [
+        "inset_panel_6"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Tilted hexagonal white-bordered inset at the bottom-right corner, eye-level wide angle, showing two figures kneeling face to face on the wet tiled floor.",
+      "bbox": [
+        512,
+        1056,
+        768,
+        1520
+      ],
+      "tags": [
+        "inset_panel_7"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "A tilted yellow tape banner crosses the right edge between panels, a red stamped label and pink circular badge overlap the main art at top right, and pink heart doodles scatter across the steam and borders.",
+      "bbox": [
+        16,
+        128,
+        848,
+        1504
+      ],
+      "tags": [
+        "overlapping_props"
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Full-width hot pink and yellow bubble-letter title with white outline across the top edge",
+      "text": "お風呂、一緒に入ろ？",
+      "bbox": [
+        16,
+        16,
+        800,
+        96
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small pink outlined romanized subtitle ribbon directly under the main title, left aligned",
+      "text": "22ban sokaer secret",
+      "bbox": [
+        32,
+        96,
+        448,
+        160
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Gradient pink-to-blue name plate banner at upper left under the subtitle",
+      "text": "小悪魔・るな",
+      "bbox": [
+        16,
+        160,
+        320,
+        192
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Red stamped rectangular label box at upper right over the art",
+      "text": "撮りおろし",
+      "bbox": [
+        608,
+        112,
+        832,
+        160
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Pink circular badge with white text at top right below the red label",
+      "text": "完全保存版",
+      "bbox": [
+        672,
+        160,
+        784,
+        256
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical white oval speech balloon at right edge with black dialogue text",
+      "text": "覗くだけじゃ足りないの？",
+      "bbox": [
+        704,
+        240,
+        832,
+        352
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "White spiky shout balloon below the oval balloon with bold black text",
+      "text": "もっと、ぬるくして",
+      "bbox": [
+        672,
+        320,
+        784,
+        416
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Tilted yellow tape strip banner crossing the right side between panels",
+      "text": "今夜だけの潜入",
+      "bbox": [
+        576,
+        512,
+        816,
+        560
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small black caption line sitting between the middle-left and lower-left circles",
+      "text": "湯気の向こうは秘密",
+      "bbox": [
+        32,
+        672,
+        224,
+        720
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical pink onomatopoeia lettering along the inner left rim of the top-left circle",
+      "text": "どきどき",
+      "bbox": [
+        32,
+        320,
+        80,
+        416
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Hand-drawn black onomatopoeia text at the upper right of the middle-left circle",
+      "text": "ああっ",
+      "bbox": [
+        160,
+        480,
+        224,
+        512
+      ]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+{
+  "width": 1024,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "single",
+    "meta": [
+      "doujinshi cover",
+      "multi-panel layout"
+    ],
+    "palette": [
+      "#FF0A8C",
+      "#08080C",
+      "#FF9BE6",
+      "#FFFFFF"
+    ],
+    "caption": "Framed by a full-bleed vertical cover with oversized hot-pink title typography behind the centered figure, halftone dot fields at the upper left, upper right, and lower left, and stacked chevron accents along the right edge. The composition uses glossy illustration, stark black-and-magenta contrast, white microtext, and crisp graphic borders. All characters are adult women in their twenties."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "A centered, front-facing medium-full portrait fills the cover from horn tips to thighs, viewed at eye level, with bright frontal lighting, glossy highlights, and strong magenta rim light against the typographic halftone background.",
+      "bbox": [
+        16,
+        16,
+        1008,
+        1520
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Bold hot-pink Japanese headline spanning the upper-left and upper-center edge, partially crossed by the horns.",
+      "text": "甘カ誠ヲ時售",
+      "bbox": [
+        32,
+        16,
+        528,
+        80
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Oversized hot-pink block title extending across the upper cover behind the character's head and horns.",
+      "text": "TA…RN",
+      "bbox": [
+        16,
+        96,
+        1008,
+        288
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Compact three-line white label aligned to the upper-right corner.",
+      "text": "MAM SRUCTION AFRAKE 円々交してろ",
+      "bbox": [
+        832,
+        16,
+        1008,
+        80
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Large pale-pink issue number positioned along the left side below the main title.",
+      "text": "23",
+      "bbox": [
+        32,
+        352,
+        192,
+        480
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small white caption line directly beneath the issue number.",
+      "text": "骨架違見隧道",
+      "bbox": [
+        32,
+        496,
+        192,
+        544
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Second small white caption line beneath the issue-number subtitle.",
+      "text": "アンイシンフード",
+      "bbox": [
+        32,
+        528,
+        208,
+        576
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Large pale-pink display word occupying the lower-left area.",
+      "text": "NEAN",
+      "bbox": [
+        32,
+        1120,
+        352,
+        1232
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Second pale-pink display word stacked beneath the lower-left title.",
+      "text": "DOR",
+      "bbox": [
+        32,
+        1248,
+        320,
+        1360
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small white footer text line near the bottom-left corner, ending with a heart symbol.",
+      "text": "アタヌークックリールス♥",
+      "bbox": [
+        32,
+        1408,
+        320,
+        1456
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Small white footer text line directly below the first bottom-left caption.",
+      "text": "牡丹クルモフリー",
+      "bbox": [
+        32,
+        1440,
+        256,
+        1504
+      ]
+    }
+  ]
+}

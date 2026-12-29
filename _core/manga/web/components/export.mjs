@@ -276,6 +276,7 @@ export function loadJsPdf() {
   jsPdfLoader = new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = '/vendor/jspdf.umd.min.js';
+    script.crossOrigin = 'anonymous';
     script.async = true;
     script.onload = () => {
       const ctor = globalThis.jspdf?.jsPDF;

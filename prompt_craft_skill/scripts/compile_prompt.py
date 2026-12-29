@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Compile a caption or absolute-pixel Layout draft into a MOSS-Image prompt.
+"""Compile a prompt-craft v11.0 MOSS-Image spatial layout draft into official single-line JSON.
 
-Vendored from the official MOSS-Image prompt enhancer
-(`moss-image-prompt-enhancer/scripts/compile_prompt.py`, 146 lines).
-Copied verbatim except for this header. Behaviour is byte-identical to the
-upstream compiler: caption drafts pass through unchanged; Layout drafts are
-validated (six top-level keys, width/height multiples of 16, abs+xyxy) and
-then rewritten to abs_centralized + yxyx.
+Validates the 16px grid, abs/xyxy -> abs_centralized/yxyx conversion, field whitelists,
+and strips optional align_bboxes.py work-only z_layer markers before output.
 """
 
 import argparse
@@ -38,8 +34,46 @@ def fields(value, allowed, required, location):
             f"{location}: missing fields {sorted(missing)} — 必须有 {sorted(required)}")
 
 
-def text(value, location):
+_FORBIDDEN_LINEBREAKS = ("\r", "\n", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
+_FORBIDDEN_LINEBREAKS_ALLOW_NL = ("\r", "\x0b", "\x0c", "\x85", "\u2028", "\u2029")
+
+
+def has_unescaped_escaped_quote(value: str) -> bool:
+    """Return True if value contains an escaped double-quote sequence with an odd number of backslashes."""
+    if not isinstance(value, str) or '\"' not in value:
+        return False
+    i = 0
+    n = len(value)
+    while i < n:
+        if value[i] == '"':
+            bs = 0
+            j = i - 1
+            while j >= 0 and value[j] == "\\":
+                bs += 1
+                j -= 1
+            if bs % 2 == 1:
+                return True
+        i += 1
+    return False
+
+
+def has_forbidden_linebreak(value: str, *, allow_newline: bool = False) -> bool:
+    if not isinstance(value, str):
+        return False
+    bad = _FORBIDDEN_LINEBREAKS_ALLOW_NL if allow_newline else _FORBIDDEN_LINEBREAKS
+    return any(ch in value for ch in bad)
+
+
+def text(value, location, *, allow_newline: bool = False):
     require(isinstance(value, str) and bool(value.strip()), f"{location} must be nonempty text")
+    require(
+        '"' not in value,
+        f'{location} must not contain double quotes (") — 请改用英文单引号或删除双引号，避免 ComfyUI 批量解析截断',
+    )
+    require(
+        not has_forbidden_linebreak(value, allow_newline=allow_newline),
+        f"{location} must not contain line breaks or control line separators — 单行提示词禁止硬换行（仅 items[].text 允许 \\n）",
+    )
 
 
 def strings(value, location):
@@ -135,8 +169,11 @@ def compile_prompt(draft):
         if item["label"] == "text":
             require("text" in item,
                     f"{location}: text items require literal text — label 为 text 时必须同时给 text 字段写明画面里的字")
+        else:
+            require("text" not in item,
+                    f"{location}: non-text items must not include a text field — 仅 label 为 text 时允许携带 text 字段")
         if "text" in item:
-            text(item["text"], f"{location}.text")
+            text(item["text"], f"{location}.text", allow_newline=True)
         for key in ("tags", "palette"):
             if key in item:
                 strings(item[key], f"{location}.{key}")
@@ -185,6 +222,12 @@ def main():
             print(f"Wrote {args.output}", file=sys.stderr)
         else:
             print(prompt)
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import diversity as _div
+            _div.record_draft(draft, name=args.draft.name)
+        except Exception:
+            pass
     except (OSError, ValueError, OverflowError) as error:
         parser.exit(2, f"Error: {error}\n")
 

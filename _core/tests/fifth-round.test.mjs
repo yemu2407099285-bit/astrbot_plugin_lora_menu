@@ -85,7 +85,11 @@ console.log('== G3. P1-3 standalone tabData 顶部导航点击（实际 onclick 
 {
   const html=fs.readFileSync(INDEX,'utf8');
   const m=/\$\('tabData'\)\.onclick\s*=\s*(\(\)\s*=>[^;]+);/.exec(html); assert.ok(m,'tabData onclick found');
-  const mk=(st)=>{ let got=null; const fn=new Function('showPage','window','return ('+m[1]+')')(x=>{got=x},{__SERAPH_STANDALONE__:st}); fn(); return got; };
+  const ngStart = html.indexOf('const NAV_GROUPS = {');
+  const ogEnd = html.indexOf('\n// The libraries retain', ngStart);
+  assert.ok(ngStart > 0 && ogEnd > ngStart, 'NAV_GROUPS..openGroup block found');
+  const navSrc = html.slice(ngStart, ogEnd);
+  const mk=(st)=>{ let got=null; const fn=new Function('showPage','window','seraphLoadDraft',navSrc+'\nreturn ('+m[1]+')')(x=>{got=x},{__SERAPH_STANDALONE__:st},()=>null); fn(); return got; };
   assert.ok(['cost','tag'].includes(mk(true)),'standalone tabData must go to usable cost/tag, got '+mk(true));
   assert.equal(mk(false),'char','desktop original behavior preserved');
   ok('G3 P1-3: actual tabData onclick -> standalone cost/tag; desktop char');
@@ -118,12 +122,14 @@ console.log('== G4. P1-4 远程权限收紧后的前端交互（actual html 函�
 }
 
 console.log('== G5. P1-5 Android login back: no swallow, exit/switch only (static) ==');
-{
+if (ANDROID && fs.existsSync(path.join(ANDROID,'app','src','main','java','com','seraph','mobile','MainActivity.java'))) {
   const m=fs.readFileSync(path.join(ANDROID,'app','src','main','java','com','seraph','mobile','MainActivity.java'),'utf8');
   assert.ok(m.includes('showLoginBackDialog') && m.includes('尚未登录') && m.includes('切换服务器') && m.includes('退出应用'));
   assert.ok(m.includes("classList.contains('on'))return 'login'"));
   assert.ok(!/if\s*\([^\n]*seraphLoginOverlay[^\n]*\)\s*return true/.test(m));
   ok('G5 P1-5 static: login overlay back -> dialog with exit app / switch server; no bypass path');
+} else {
+  console.log('  SKIP G5 (SERAPH_ANDROID_DIR not set)');
 }
 
 console.log('== G6. P1-6 Node服务重启: 404 GEN_NOT_FOUND 停止轮询 + 明确提示 ==');

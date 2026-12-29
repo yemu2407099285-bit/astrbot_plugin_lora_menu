@@ -1,286 +1,166 @@
-# 提示词工坊（prompt-craft）
+# 🎬 prompt-craft v11.0 · 一句话原生导演
 
-**一份能单独交付的提示词写作方法**：从「想画什么」到「可编译的提示词」，再到「出图后判断它错在哪一句」。
+> **开源协议**：MIT License · **版本**：v11.0（Director-First 原生导演版）
 
-规则全部来自 174 张出图实验（G1–G98 编号，每条带实测数值），不是审美偏好。合并自 `moss-replica` 与 `aesthetic-core` 两个包。
+## 一、一句话介绍
 
-**下载**：[最新发行版](https://github.com/Luxvanyu/prompt-craft/releases/latest)——附件名形如 `prompt-craft-v<版本>.zip`，同目录有 `.sha256` 可核对。也可以直接 clone 本仓库：`main` 是完整版，`lite` 分支是轻量版。
+**你只需要用大白话说一句“想画什么”，AI 就会像电影导演一样，先想清楚画面里此刻正在发生的瞬间，再配好光影、构图和材质，直接给你一段复制就能出大片的提示词。**
 
----
+不用背英文词库，不用记复杂的摄影参数，也不用跟 AI 来回拉扯十几轮——复杂的设计逻辑与防翻车检查全部藏在后台，你只管提想法。
 
-## 1. 装到哪里
+## 二、核心亮点
 
-```
-<skills 根目录>/prompt-craft/
-├── SKILL.md                入口：七维决策 + 反默认清单 + 模型翻译 + 自检
-├── references/
-│   ├── eye.md                       动笔之前：找那个不对劲的地方 / 把感受翻成物理量 / 只偷一件 / 什么时候停（1600 字，无检查项）
-│   ├── entry.md                     填空式入口：00 三问 + 01–08 八槽 + 09/10 两闸，填完就是草稿
-│   ├── aesthetic.md                 审美内核正文：为什么不好看、七维决策的哲学层
-│   ├── aesthetic/                   附录 A–I（九个专题，按需加载）
-│   │   ├── a-value-and-light.md     附录 A 明度与光
-│   │   ├── b-composition.md         附录 B 构图
-│   │   ├── c-color.md               附录 C 色彩
-│   │   ├── d-material.md            附录 D 材质
-│   │   ├── e-moment.md              附录 E 瞬间
-│   │   ├── f-recipes.md             附录 F 配方（12 套调好参数的方案）
-│   │   ├── g-translate.md           附录 G 翻译（七维如何压进 35 个标签）
-│   │   ├── h-style-extraction.md    附录 H 风格提取（学这个风格的提取流程）
-│   │   └── i-critique.md            附录 I 批评（出图后的诊断法）
-│   ├── style-heads.md               12 个风格主头 + 6 层质感 + 互斥纪律
-│   ├── genres.md                    题材卡：只收多张样本互相印证的（现 G-01 图形海报式插画）；单张参考图走反推
-│   ├── reverse-engineer.md          反推流程（参考图 → 提示词：先量再写、默认出 Layout、色号不是色名、返图差值改哪句）
-│   ├── reverse-patterns.md          换角色与易退化构图（角色识别度 / 清理替换 / 五类配方，逐条标证据等级）
-│   ├── word-budget.md               字数预算（450–1100 词三档怎么切、超了按什么顺序删）
-│   ├── composition.md               景别 8 级 / 视角 5 种 / 构图 9 种 / 改构图症状表
-│   ├── symptoms.md                  症状 → 改哪句 → 规则编号（出图不对时看这个）
-│   ├── moss-rules.md                MOSS 实测规则正文 + 完整索引 G1–G98
-│   ├── casebook.md                  G1–G98 的实测实录（证据层，要判据来这里）
-│   ├── gap-audit.md                 缺口台账（已验证 / 判死 / 按规矩不做）
-│   ├── lexicon.md                   法典词典：7526 条中英词表 + 三条翻译纪律 + 词表反用法
-│   ├── real-corpus.md               一万条真提示词的实测分布：tag 密度 / 画师数 / 质量词 / 参数基线
-│   ├── scene-anatomy.md             64 条 NAI 串的切片分析（参考用；SKILL 里不再索引，从 lexicon.md §八 进）
-│   ├── decoupling.md                [P1] 强先验解绑协议：翅膀去光环、饮品去手拿、白裙去头纱三重切断法
-│   ├── action-and-motion.md         [P2] 大动态与动作格斗库：四大动作相位、双手解剖闭环、羽翼气动力学
-│   ├── multi-character.md           [P3] 双人战术对峙系统：四手全清点（Quad-Lock）、空间属性防火墙
-│   ├── medium-and-optics.md         [P4] 介质成像与物理光学：水洼倒影物理证据链、雨窗防避让、纯物理光学
-│   ├── battle-damage-and-couture.md [P5] 战损物理与机能装束：三级战损体系、焦羽抽丝、机能四层穿搭法
-│   ├── mixed-lighting-and-split-tones.md [P6] 混合光源与色温分裂：主副光权力阶梯、暗部脊梁色彩隔离
-│   ├── cinematic-geometries.md      [P7] 21:9宽银幕与极端机位：翼展全屏填塞、60度陡峭大俯拍四事实
-│   ├── storyboard-and-continuity.md [P8] 序列叙事与漫画多格分镜：跨格角色硬锚定、BBox坐标硬隔离
-│   ├── scenery-and-scale.md         [P9] 无人空景与静物尺度：建筑模数不可动物理尺、厘米级三合一锁定
-│   └── moss-pages.md                MOSS 分格页版面引擎：页面 JSON 七条铁律、角色卡 base+variants、scene-roll（重活在 moss-manga 技能）
-└── scripts/
-    ├── crop.py                      切块看图：九宫格 + 指定局部，放大到可辨认尺寸（反推第一步）
-    ├── look.py                      第二双眼睛：图 + 二十问发给视觉更强的模型，换回可核对答案与 UNCLEAR
-    ├── probe.py                     测一张图：mean/dark/mid/nw/p1/p99/sat/lit/shadow/soft/strong/flat + 6×6 网格
-    ├── lint.py                      草稿十三道关工业级自检（含先验解绑、动作解剖闭环、双人防串色、美学质感巡检）
-    ├── align_bboxes.py              Layout 框对齐：算 16 倍数分辨率 / 铺网格读框 / 16px 吸附 + 层级排序 + 主色采样 + 叠框
-    ├── preview.py                   把草稿的 bbox 画出来看
-    ├── compile_prompt.py            草稿 → MOSS 官方编译格式（abs+xyxy → abs_centralized+yxyx）
-    ├── verify.py                    参考图 vs 出图：逐项对照 + 6×6 差值矩阵 + 诊断清单 + 三联色差热图
-    ├── render_krea2_html.py         Krea 2 独立渲染器：生成带一键复制与拆解表的 HTML 海报
-    ├── translate.py                 多引擎通用编译器：一键转 MOSS / NAI v5 3-tier / Anima 9-slot / Krea 2
-    ├── lexicon.py                   词表查询：中英模糊查 / --exact / --cat / --in / --scene / --neg
-    ├── corpus.py                    真提示词查询：概况 / --stat / --find / --show / --params
-    └── fetch_lexicon.py             一次性下载五部法典（+ `--packs` 两个图包），建索引，不入库
-```
+- **首次上手自动引导 + 9 维个人审美建档**：新用户第一次用时，AI 自动发 3 行大白话上手说明，并主动推出 3 轮×3 题的 9 维正交审美体检卡片（空间尺度、镜头畸变、信息密度、光色反差、人物状态、画风态度、排版、雷区、主力引擎），建出专属审美选项池；所有选择环节在支持卡片的客户端一律主动推交互卡片，纯文本端自动降级为编号快选。
+- **双气口两轮点火，全程大白话**：从零创作时先用两轮轻互动卡片对齐心动瞬间（混搭日常呼吸感抓拍与白日梦高概念，不提前自我阉割）+ 果断机位与极端主色光影，写前自动过一遍 5 行物理排雷便签，一出手就是成片级张力；题材覆盖日常电影、极简留白、潮流海报、超现实微缩乃至中式民俗/千禧年恐怖等 6 大簇。
+- **普通想法也能写出花来**：跳过千篇一律的“人物站中间看镜头”，专抓动作微张力、意外光学机位、前史残痕潜台词、触觉材质对冲与单一物理主光，把最日常的画面拍出电影质感。
+- **反推换角一次一遍过**：默认 **100% 去画风**（`summary`/`meta`/`items` 零画风、笔触、颗粒与渲染词，风格全交本地底模/LoRA；仅显式要求复刻时开启 `--intent keep_style`），专注**布光、构图、主体位置/姿态、空间分层**四大物理对齐；二次元/游戏 IP 规范独立收口按需挂载。
+- **角色自然融入，彻底去掉“抠图贴纸感”**：自动把“角色外貌”和“原设服装”分开，日常换装不串味；全题材避开生硬的“二次元质量词套话”，既认得出人，又有大片氛围。
+- **轻装上阵，按需翻卡**：平时只保留轻巧的核心指令，画单人特写、极端鱼眼、双人互动、大场景、海报或连环分镜时，才按需翻开对应的导演卡，不占上下文，让 AI 把全部注意力都用来打磨画面。
+- **一套想法，通吃六大主流生图引擎**：说同一句中文，可以一键切换适配 **MOSS-Image、Gemini、Flux、Midjourney、NovelAI、Anima** 六大引擎的原生写法；MOSS 默认按 `### 标题 | 宽x高` + 单行 JSON 输出，装了批量解析节点可整块直跑，未装节点的用户直接复制 `{...}` 单行 JSON 同样即插即用。
 
-依赖：`python` + `numpy` + `Pillow`。`preview.py` 找不到字体时会自动降级，不必改。
-`lexicon.py` 需要先跑一次 `fetch_lexicon.py` 抓数据（可选，7 MB，不入库）。
-`corpus.py` 需要先跑 `fetch_lexicon.py --packs`（可选，42 MB，不入库）。
+## 三、目录结构
 
----
+解压后你会看到一个清爽的技能文件夹。**普通用户无需手动操作里面的任何文件**，导入后 AI 会自动按需读取：
 
-## 2. 五分钟上手
-
-```bash
-# ① 起草：按 entry.md 的 00–10 填槽位，产出 draft.json
-# ② 看布局：bbox 画出来，检查人物有没有压中线、有没有超出画框
-python scripts/preview.py draft.json --out layout.png
-# ③ 自检：十三道关，退出码 1 = 有 FAIL
-python scripts/lint.py draft.json
-# ④ 编译成 MOSS 官方格式
-python scripts/compile_prompt.py draft.json --output out.txt
-# ⑤ 或一键跨引擎转译到 NAI v5 / Anima / Krea 2
-python scripts/translate.py draft.json --target all
-# ⑥ 出图后：先量，再对照症状表
-python scripts/probe.py out.png
+```text
+prompt-craft/
+├── SKILL.md                             # 核心入口：一句话原生导演与多引擎分轨总控
+├── README.md                            # 使用说明书（就是你正在看的这份）
+├── LICENSE                              # MIT 开源协议
+├── references/                          # 按需查阅的导演参考卡与数据资产
+│   ├── director-core.md                 # 核心底座：视觉事件、平庸命题升维五杆、底层画理、角色融入
+│   ├── genre-playbooks.md               # 6 大簇题材联想与场景对撞速查（A–F 按需查 1 簇）
+│   ├── directing-tensions.md            # 题材导演卡：单人镜头、双人互动、大场景、海报防乱码
+│   ├── aesthetic-craft.md               # 质感强化卡：材质×光响应矩阵、胶片/印刷与自然破缺感
+│   ├── east-asian-poster.md             # 东亚实拍留白海报专精卡（M1/M2 双模与负空间几何）
+│   ├── kinetic-type-poster.md           # 潮流大字与压肩咬合海报专精卡
+│   ├── cinematic-lighting.md            # 电影自然光 / 阴天 / 雨夜 / 暮色布光与明暗截止线专精卡
+│   ├── perspectives-27.md               # 5 档变形强度 27 镜大白话透视速查（与 3D 视锥网页一一对齐）
+│   ├── moss-layout.md                   # MOSS 精确空间布局格式、S/M/L 三档 32px 画幅与批量规范
+│   ├── multi-engine-guide.md            # 五引擎极简格式转换表与独立小 Skill 扩展钩子
+│   ├── reverse-engineer.md              # 看图反推、参考图换角（默认去画风 + 四大物理对齐）与显式风格复刻
+│   ├── micro-anatomy.md                 # 特写表情、手势持物与脚趾/袜材微观控制（按需加载）
+│   ├── manga-and-storyboard.md          # 多格漫画与连续分镜一致性指南
+│   ├── anime-ip-pack.md                 # 二次元/游戏 IP 角色特征核验与非人类特征（按需挂载）
+│   ├── critique-and-rules.md            # 交付前自审、出图一票否决诊断与微创止损指南
+│   ├── onboarding-aesthetic.md          # 首次上手指南、9 维个人审美体检卡与主动推卡协议（按需加载）
+│   ├── structure-bank.md                # 双层骨架库与四维智能召回（情绪/构图/角度/光照）说明
+│   ├── starter_bank.json                # 内置 45 套跨题材去角色公开灵感种子（人物/建筑/静物/风光/海报）
+│   ├── user_bank.json                   # 个人脱敏灵感抽屉
+│   └── moss_pitfalls.json               # MOSS 动态避坑账本（自动随 lint 加载）
+├── scripts/                             # 后台辅助脚本（可选，纯写词零依赖）
+│   ├── deliver_prompt.py                # MOSS 自动门禁检查与提示词编译交付
+│   ├── batch_deliver.py                 # 4–10 张批量编译、去重、归档与 --fix-ids 局部返修
+│   ├── compile_prompt.py                # MOSS 精确空间布局编译器
+│   ├── lint.py                          # 提示词防翻车自动质检（纯文本模式零依赖）
+│   ├── frustum_preview.py               # 3D 机位视锥预览工具
+│   ├── align_bboxes.py                  # 参考图网格对齐与主色采样
+│   ├── verify.py                        # 参考图与出图效果对比诊断
+│   ├── draft_archive.py                 # 原稿归档回溯与微创锁区 diff
+│   ├── pitfall_ledger.py                # MOSS 动态避坑账本管理工具
+│   ├── ignite_roll.py                   # 公开种子与沙漏矩阵盲抽（支持 --collide 与 --exclude-tag）
+│   ├── diversity.py                     # 批量出图防雷同检查
+│   ├── bank_manage.py                   # 骨架库四维召回（recall）、查看、脱敏、评分、校验与幂等迁移工具
+│   ├── non_moss_check.py                # 非 MOSS 五引擎轻量静态校验（与 MOSS lint.py 解耦）
+│   ├── health_check.py                  # 一键工程体检（资产/防死链/CLI/库/回归测试）
+│   └── _metrics.py                      # 内部字数与相似度指标工具
+└── assets/
+    └── frustum_3d_moss.html             # 交互式 3D 机位构图可视化页面
 ```
 
-**顺序不能换**：预览 → 调 y → lint → 编译/转译。反过来会出现「lint 过了但 bbox 把人放在画面外」。
+## 四、3 步安装导入指南
 
----
+### 第 1 步：解压技能包
 
-## 3. 三条铁律
+将拿到的压缩包解压，确保里面是一个完整的 `prompt-craft/` 文件夹（根目录直接包含 `SKILL.md`）。
 
-1. **一图一主张**：一张图只讲一件事，每件道具都是这件事的证据物。两件事同时发生，人物就会被拆成两个。
-2. **明度先于色彩**：先分配暗 / 中 / 亮三档各占多少面积，再谈颜色。颜色写在暗部等于没写。
-3. **阴影最亮处必须暗于亮部最暗处**：这是硬光成立的定义。做不到就是阴天。
+### 第 2 步：按你的 AI 工具导入
 
----
+| 你使用的工具 | 导入方式 |
+|---|---|
+| **Gemini Skills** | 打开 Gemini 的 **Skills（技能）管理界面**，选择导入/上传本地技能目录，将整个 `prompt-craft` 文件夹导入并启用。 |
+| **Claude Code** | 将整个 `prompt-craft` 文件夹复制到全局技能目录 `~/.claude/skills/prompt-craft/`（或当前项目的 `.claude/skills/prompt-craft/`），新开对话即可自动识别。 |
+| **Cursor** | 将 `prompt-craft` 文件夹放入项目的 `.cursor/skills/prompt-craft/`（或全局 Cursor Skills 目录）；若使用旧版规则，也可在聊天中直接 `@SKILL.md` 引用。 |
+| **通用 Agent / 聊天机器人** | 凡是支持 **Agent Skills 规范** 的工具，直接把整个文件夹放入其 `skills/` 目录即可；若仅支持“自定义系统提示词（System Prompt）”，直接复制 `SKILL.md` 与 `references/director-core.md` 的内容贴进设定里就能用。 |
 
-## 4. 十二条最容易翻车的
+> **关于 Python 环境的说明（完全可选）**：只让 AI 帮你写提示词时，**完全不需要安装任何编程环境**。如果你在本地使用 Claude Code / Cursor，希望 AI 在后台顺手运行盲抽、纯文本质检，只需系统自带的 Python 3.9+（零第三方依赖）；只有在需要生成 2D/3D 预览图或参考图色温诊断时，才需要额外安装 `pip install numpy Pillow`。
 
-| # | 坑 | 一句话正解 |
+### 第 3 步：发一句话验证是否生效
+
+新开一段对话，直接输入：
+
+> “帮我写一张提示词：夏夜便利店门口，刚买完冰棍准备回家。”
+
+如果 AI 没有丢给你一堆枯燥的标签词，而是直接给出一整段有画面、有光影、有电影感的自然语言提示词（或者用 1 句大白话跟你确认氛围后立刻出词），说明已经安装成功！
+
+## 五、快速上手示例
+
+你不需要学任何指令格式，像平时聊天一样提要求就行。下面是最常用的 5 种玩法：
+
+### 1. 一句话直出（最常用）
+
+- **你这样说**：
+  > “写一张提示词：傍晚放学后，教室里只剩她一个人趴在课桌上打盹，夕阳把窗框影子拉得很长，用 Flux。”
+- **效果亮点**：
+  AI 会自动避开“正脸大头照”，用侧后方中景、长长的暖金色窗格斜影、空气里漂浮的细小粉尘来营造安静的余温感，直接输出一段流畅、可直接贴进 Flux 的英文提示词。
+
+### 2. 极端 8mm 鱼眼（夸张透视与张力）
+
+- **你这样说**：
+  > “来一张超级夸张的 8mm 鱼眼镜头，女孩俯身凑近满桌热气腾腾的满汉全席，举着筷子朝镜头伸过来，星星眼流口水。”
+- **效果亮点**：
+  AI 会自动启用极端鱼眼可见形变锚点：凸球状圆桌、向内弯成穹顶的酒楼木柱、直怼镜头的近大远小手部透视，绝不只是干巴巴写个 `fisheye` 词。
+
+### 3. 创意海报（带文字、防乱码）
+
+- **你这样说**：
+  > “做一张复古夏日音乐节海报，大标题写 ‘SUMMER WAVE 2026’，副标题 ‘TOKYO BAY’，低饱和胶片印刷质感。”
+- **效果亮点**：
+  AI 会严格锁死你给出的准确文案，**绝不胡乱添加“角落写着看不清的排版小字”**（这是导致 AI 海报出现鬼画符乱码的头号元凶），改用干净的几何细线、小色块或留白来压角。
+
+### 4. 局部微调（出图后只改一小块）
+
+- **你这样说**：
+  > “刚才那张整体很棒，但光线太亮了，帮我改成蓝调阴雨天，人物表情稍微收一点，其他画风、衣服和构图完全不要动。”
+- **效果亮点**：
+  进入微调模式后，AI 会像外科手术一样**锁死原有的画风载体、构图和角色特征**，只精准替换光影与神态那几句，不会把你原本满意的整张画面改得面目全非。
+
+### 5. 盲抽 45 套跨题材种子与沙漏纯内容矩阵（没灵感时开盲盒）
+
+- **你这样说**：
+  > “我今天完全没思路，帮我从内置公开种子里盲抽 3 个不同风格的构图灵感，我要画一个短发机械师女孩。”
+- **效果亮点**：
+  AI 支持从内置 **45 套跨题材去角色种子**（涵盖人像叙事、建筑空间、编辑静物、风光气象、瑞士/东亚海报）或 **沙漏三层纵深纯内容矩阵（`--lane matrix`）** 中随机抽取 3 组物理自洽、零画风依赖的高上限构图方案，并支持随时将满意作品脱敏沉淀进个人灵感抽屉。
+
+## 六、支持的六大生图引擎
+
+只要在话尾顺口提一句目标引擎（例如“给 Midjourney 用”或“转成 NovelAI”），AI 就会自动按对应引擎的最佳习惯改写：
+
+| 生图引擎 | 适配特点 | 适合怎么用 |
 |---|---|---|
-| 1 | 人物总是画大 | **提示词长度是尺寸主因**：1000 词以上放大 1.3–2.9 倍；**character 块** 控到 200–320 词即回 1.0 倍（G64）。整份 caption 长度见 `references/word-budget.md` 三档 |
-| 2 | 给比例句没用 | 比例句只是安全带；真正管用的是「头顶比某件同深度物体的哪条边低多少」，且那条边必须**水平贯穿**（G54/G56） |
-| 3 | 人总是居中 | 模型听 bbox 不听形容词；bbox 中心要真的偏出 0.42–0.58 禁区（G65） |
-| 4 | 灯被画进画面 | 光源不许给名词（tube/lamp/bulb/fixture 全禁），只写落点 + 衰减 + 未照亮区（G41） |
-| 5 | 硬光变阴天 | 必须写边缘硬度：`cut like a blade, with no gradient at all`（G6） |
-| 6 | 整张发灰 | 压亮度只能靠**暗部面积**；写「不是白是浅蓝灰」反而更亮 |
-| 7 | 高调图飘 | 高调必须有黑锚点：`the darkest thing in the whole picture`（G4） |
-| 8 | 小道具变巨物 | 名字先验 > bbox；占画面 2% 以下**不给 bbox**，写进它所在那块的 caption（G47/G67） |
-| 9 | 场景自带的东西画错 | 「没有」一定失败，只能认下先验再规定它的样子（路面必有画线、水面必有涟漪、容器里必有东西）（G27/G42/G44） |
-| 10 | 角色带着官方配件 | 光环 / 兽耳 / 校徽是「作品级通用件」，跨作品一律不继承（G66）；按 `decoupling.md` 解绑 |
-| 11 | 光斑出来是窗格 | 四重否认也压不住；要给光一个**会产出正确形状的出处**（G80 补二） |
-| 12 | 介质风格做不出来 | 细小重复单元（网点/像素/dither）判死（G97）；能活的是错位套印、线稿排线（G96/G98） |
+| **MOSS-Image** | 支持 Light 轨与 Spatial 轨，内置 **S/M/L 三档 32px 画幅**（常规默认 S 档 `~1.0M px` 省本地耗时，复杂图按需升 M/L 档）；可选兼容 ComfyUI 批量解析格式 | 日常高质量直出、批量跑图、复杂多人构图或海报排版 |
+| **Gemini（原生生图）** | 自动转为连贯、细节丰满的电影叙事型自然语言长句，发挥其极强的语义与物理常识理解力 | 一句话直出故事感大片、复杂场景与精准文字渲染 |
+| **Flux** | 强化相机视角、自然光影衰减与真实材质纹理描述，去除多余修饰词（无负面词需求） | 写实摄影感、复古胶片、高质感光影与设计感画面 |
+| **Midjourney** | 自动精炼为高信息密度视觉短语，前重后轻，按需补齐 `--ar`、`--style raw` 等常用参数 | 概念设计、强烈风格化插画、创意视觉探索 |
+| **NovelAI** | 自动拆分为清晰的 `Base Prompt` + `Character 1/2` + `UC` 模块，做好角色特征锚定与防串色控制 | 二次元角色插画、轻小说封面、精细人设绘制 |
+| **Anima** | 140–200 token Danbooru 规范标签优先 + 独立 Negative（避开多人 `BREAK` 克隆） | 二次元同人、高可控风格化动漫与精细人设绘制 |
 
----
+## 七、常见问题 FAQ
 
-## 5. 脚本速查
+**Q1：我完全不懂英文、摄影布光和美术术语，能用得顺手吗？**
+完全可以。这个技能包就是为了“把专业门槛藏在后台”而设计的。你只需要用中文说出想画的场景、情绪或故事，剩下的镜头选择、光影搭配和英文表达全部由 AI 自动完成。
 
-### crop.py — 切块看图
+**Q2：一定要懂代码、装 Python 才能用吗？**
+不需要。**纯文本写提示词 100% 不依赖任何代码环境**，直接导入到 Gemini、Claude Code、Cursor 或其他对话工具就能开用。`scripts/` 目录里的脚本只是给喜欢本地预览构图、批量自检的进阶用户准备的加分项（本地开发可用 `python3 -B scripts/health_check.py` 一键体检）。
 
-反推一张参考图时，第一件事不是写提示词，也不是跑 probe，是**把图切开看**。整图扫一眼只能拿到印象，细节全是猜的。
+**Q3：想画我喜欢的角色或原创角色（OC），怎么避免画面像“抠图贴纸”？**
+直接把角色的外貌特征告诉 AI（或直接发一张参考图），再说明你想让她出现在什么新场景里。AI 会自动只保留外貌特征、换掉不搭调的原设服装，并把明暗截止线直写进人物与衣物描述里，告别违和的“立绘贴图感”。
 
-```bash
-python scripts/crop.py REF.png --grid 3 --out ./crops
-python scripts/crop.py REF.png --region hands,0.05,0.55,0.45,0.85 --region face,0.30,0.10,0.60,0.40
-```
+**Q4：出图后觉得某个细节不对（比如太亮、手势怪、背景太乱），要从头重写吗？**
+不用。直接把刚生成的图发给 AI，或者用大白话告诉它哪里看着别扭（比如“脸太暗了”“人物太大占满屏幕了”）。AI 会自动对照审图指南定位出问题所在，只修那一句，保住你原本喜欢的画风和角色。
 
-- `--grid N` 切 N×N，自带 12% 重叠（`--overlap` 可调），防止关键东西正好落在两块中间
-- `--region 名字,x0,y0,x1,y1` 全部用画幅比例，可重复多次
-- `--long` 输出长边目标像素，默认 900，只会放大不会缩小
-- 只看长边 ≥900 的块下判断；更小的细节宁可标「看不清」
+**Q5：为什么我以前画海报总是满屏乱码？用这个会好吗？**
+AI 画海报出乱码，十有八九是因为提示词里写了“底部有一排小字”“角落带排版文案”却没给具体内容，模型只能自己瞎编字形。`prompt-craft` 内置了海报防乱码规则，**只写你明确指定的文字，严禁生成无内容的占位小字**，成图干净很多。
 
-### look.py — 第二双眼睛
-
-我的视觉前端会把大图压到长边 ~1000px，鞘上一行十几像素宽的字、手指、绳结，在那个尺度上根本不存在。这不是「不够仔细」，是物理上看不见。`look.py` 换一个压得没那么狠的视觉模型来看同一张图。
-
-```bash
-python scripts/look.py REF.png --sop                  # 内置二十问，一次读完
-python scripts/look.py REF.png -q "左手在哪？握着什么？"
-python scripts/look.py crops/Ghip.png crops/Ghead.png -Q questions.txt
-```
-
-- 每个问题都必须是**离散、可验证**的（「几个」「在哪」「朝哪」），连续形容词问不出东西
-- 它的 system prompt 强制：只答看得见的，答不出就写 `UNCLEAR` 加「哪里看不清、为什么」，**不许用这类图通常长什么样的先验填空**
-- 用 `GEMINI_API_KEY`（本机 `.credentials.yaml` 里已有），`LOOK_MODEL` 或 `-m` 换模型
-- 它不是答案，是**第二意见**：两边一致才直接写，不一致就回去看裁切块或降粒度
-- Gemini 3 默认开思考，思考 token 会把答案挤断，脚本已带 `thinkingConfig.thinkingBudget = 0`
-
-### probe.py — 单张实测
-
-```bash
-python scripts/probe.py IMG
-python scripts/probe.py IMG --patch "0.1,0.2,0.3,0.4@左墙"
-```
-
-输出：`mean med dark mid bright nw p1 p99 rgb sat lit shadow soft strong flat`、6×6 明度网格、16×11 色块十六进制。
-
-### lint.py — 十三道关
-
-```bash
-python scripts/lint.py draft.json
-python scripts/lint.py draft.json --ref ref.png            # 加参考图对照（关 2/关 4）
-python scripts/lint.py draft.json --intent blown,leak,tilt,soft   # 有意的过曝/漏光/歪/失焦
-```
-
-关：1 结构 / 2 数值 / 3 矛盾 / 4 覆盖 / 5 禁用 / 6 机位 / 7 世界逻辑 / 8 曝光 / 9 色彩落点 / 10 构图落位 / 11 先验解绑 / 12 动作与解剖锁定 / 13 美学质感与反八股（全 WARN，不拦交付）。
-
-### verify.py — 参考图 vs 出图
-
-```bash
-python scripts/verify.py 参考图.png 出图.png --out-dir . --tag 名字
-python scripts/verify.py 参考图.png 出图.png --no-map       # 只打表，不出热图
-```
-
-输出四块：逐项对照表（mean/med/dark/mid/bright/nw/p1/p99/sat/lit/shadow/soft/strong/hue/rgb）、
-6×6 明度矩阵三张并排（参考 | 出图 | 差值）、诊断清单（`[严重]/[明显]/[轻微]`，每条带「该改哪句话」）、
-三联对比图 `_verify_<tag>.jpg`（参考 | 出图 | 色差热图，**红得多＝差得多，黑＝一致**）。
-退出码 1 = 有 `[严重]` 项。
-
-### translate.py — 多引擎转译
-
-```bash
-python scripts/translate.py draft.json --target all
-python scripts/translate.py draft.json --target nai      # NAI v5 / v4.5 (带负向)
-python scripts/translate.py draft.json --target anima    # Anima
-python scripts/translate.py draft.json --target krea2    # Krea 2
-```
-
-支持一键转译输出至 MOSS、NovelAI、Anima 与 Krea 2，并自动适配各引擎语法。
-
-> **转译结果是起点，不是终点。** 脚本给的是骨架（基础 tag + 空间句），风格头、明度定调、材质可见行为仍需按 `references/style-heads.md` 手写；质量词与画师串一律不自动加——那是本 skill 第一条纪律。
-
-### preview.py — 布局预览
-
-```bash
-python scripts/preview.py draft.json --out layout.png
-python scripts/preview.py draft.json --img out.png --out overlay.png
-```
-
-画出所有 bbox + 面积占比 + 像素尺寸 + 中线偏移 + 三分线。
-
-### compile_prompt.py — 编译
-
-```bash
-python scripts/compile_prompt.py draft.json --output out.txt
-```
-
-### align_bboxes.py — Layout 框对齐
-
-有参考图、且要出 Layout 时才用。三件事：
-
-```bash
-# 1. 按原图比例算 16 倍数分辨率（默认基准面积 1536×1344 ≈ 2.06M，--area 可改）
-python scripts/align_bboxes.py dims REF.png      # -> orig=1000x1279 (ratio=0.782) -> target=1024x1296
-
-# 2. 原图叠 10% 网格，照格读坐标，不靠目测
-python scripts/align_bboxes.py grid REF.png -o grid.png
-
-# 3. 16px 吸附 + 背景到前景排序 + 主色采样 + 画叠框
-python scripts/align_bboxes.py verify draft.json --ref REF.png \
-    --out-draft aligned.json --out-overlay overlay.png --extract-palette \
-    --bg-text "KIVOTOS,山海經"
-```
-
-`verify` 会：把每个框吸附到 16 的倍数（挪超过 8px 会告警，说明原始坐标读错了）；按 **背景文字 → 背景大物件 → 局部道具 → 角色 → 前景文字** 重排 `items`；`--extract-palette` 时按框内像素占比采 3 个主色（就近重复会自动合并）；`--out-overlay` 画红=character / 蓝=object / 黄=text 的框，中文标签需要系统字体，没有就退成占位符。
-
-草稿里可以写 `"z_layer": "bg"` 或 `"fg"` 指定层级（比 `--bg-text` 的子串匹配可靠）。它只是工作标记，`verify` 会剥掉；`compile_prompt.py` 也认这两个值并跳过，不会报 unknown fields。
-
----
-
----
-
-## 5.5 依赖与换机器
-
-| 依赖 | 必需？ | 缺了会怎样 |
-|---|---|---|
-| Python 3.9+ | **必需** | 所有脚本都跑不了 |
-| numpy | **必需** | `lint.py` 直接 import 失败；`probe.py` / `verify.py` 的 `flat` 与梯度指标会退回 PIL 近似，与 lint 对不上 |
-| Pillow 9+ | **必需** | `probe.py` / `verify.py` / `render_krea2_html.py` 跑不了 |
-| 词典数据（7 MB） | 可选 | 只有 `lexicon.py` 用；不装也能读 `references/lexicon.md` 里挑好的词 |
-| 图包数据（42 MB） | 可选 | 只有 `corpus.py` 用；不装也能读 `references/real-corpus.md` 里量好的结论 |
-| json-prompt-visualizer 技能 | 可选 | 只影响 `canvas.py` 画布预览 |
-| 系统中文字体 | 可选 | 只影响 `render_krea2_html.py` 生成的 HTML 字体回退 |
-
-```bash
-pip install numpy Pillow
-python scripts/fetch_lexicon.py           # 可选：抓法典数据，建词典索引（一次性）
-python scripts/fetch_lexicon.py --packs   # 可选：再抓两个图包，给 corpus.py 查完整提示词
-```
-
-`fetch_lexicon.py` 从 `novelai.quicktagcloud.com` 拉五部社区法典并合成 `scripts/.lexicon/index.json`；
-数据不入库（已在 `.gitignore`），站点改版时脚本会打印五个直链供手动下载。之后 `python scripts/lexicon.py 逆光` 查词。
-加 `--packs` 会把两个图包（10958 条完整提示词 + 参数）也下到同一目录，`python scripts/corpus.py` 就能查
-「别人这个位置写的什么」；图包不进索引，`--packs-only` 可以只下图包不重建索引。
-
-**换机器要改的一处**：`references/casebook.md` 里 `canvas.py` 的命令写的是本机绝对路径，换成你自己 skills 目录下的对应路径即可。另外 `canvas.py` 的 `shortName()` 补丁没跟着本包分发，别人拿到的是原版——框头会退化成「物体」，不影响出图，只影响画布可读性。
-
-**已知限制**：
-
-- 所有阈值（词数、bbox 放大倍数、`flat` 的 0.35/0.55）都是在 MOSS-Image 上标定的。换模型时 G 编号的**机制**多半仍成立，但数值要重新测。
-- `lint.py` 关 13 是启发式检查（正则 + 关键词表）：会误报也会漏报，全部只是 WARN，不必逐条消掉——**它是提示灯，不是及格线**。为了让灯灭而往提示词里塞它认识的短语，是本包最不希望你做的事（那样等于用脚本亲手制造八股）。
-- `verify.py` 的 `getdata()` 接口在 Pillow 14 会移除，本包已屏蔽告警，但届时需要换写法。
-
----
-
-## 6. JSON 格式（MOSS Layout，官方）
-
-```json
-{
-  "width": 1536, "height": 1024,
-  "bbox_coord_space": "abs", "bbox_format": "xyxy",
-  "summary": {"caption": "……", "canvas": "single"},
-  "items": [
-    {"label": "object",    "caption": "……", "bbox": [0, 0, 1536, 520]},
-    {"label": "character", "caption": "……", "bbox": [300, 470, 470, 830]}
-  ]
-}
-```
-
-- **普通场景用纯 caption**，不要 JSON：`{"caption": "…"}` 单键。整份长度按 `references/word-budget.md` 三档（紧 450–550 / 标准 600–800 / 宽 850–1100）；**单个 character 块** 200–320 词。官方原话：*A detailed image does not automatically need Layout.*
-- Layout 只留给：要落字的图 / 多格 / 几个物体位置必须精确互锁。
+**Q6：这个技能包可以分享给朋友或自己改着玩吗？**
+完全可以，采用 **MIT License** 开源协议。你可以自由分享给朋友、二次修改或整合进自己的创作工作流中。

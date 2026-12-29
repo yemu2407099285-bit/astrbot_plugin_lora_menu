@@ -10,8 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { createRemoteAuth, resolveDataDir } from './remote-auth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// 数据目录：优先显式 LORA_MENU_DATA；否则用 AstrBot 正式数据目录（instance\core\data\plugin_data\...），
+// 这就是桌面端 items 206 条 / 预设 29 个所在的位置。只有实在找不到时才回落插件自带 _core\data。
+// AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
+// 解析规则与 start_remote_server.ps1 共用 remote-auth.mjs: resolveDataDir()（见 P0-1）。
+const DATA = resolveDataDir(HERE);
 // —— 独立部署：外部目录全部可被环境变量覆盖，插件自带一份 data，不再依赖别处的服务 ——
-// prompt-lib 优先找插件自带的，没有才回落到开发目录
+// prompt-lib 优先找插件自带的，没有才回落到数据目录
 const EXT_PROMPT_LIB = process.env.LORA_MENU_PROMPT_LIB
   || (fs.existsSync(path.join(HERE, 'prompt-lib'))
     ? path.join(HERE, 'prompt-lib')
@@ -23,13 +28,8 @@ const EXT_WB_DATA = process.env.LORA_MENU_WB_DATA
   || (fs.existsSync(path.join(HERE, 'wb-data'))
     ? path.join(HERE, 'wb-data')
     : path.join(DATA, 'wb-data'));
-// 数据目录：优先显式 LORA_MENU_DATA；否则用 AstrBot 正式数据目录（instance\core\data\plugin_data\...），
-// 这就是桌面端 items 206 条 / 预设 29 个所在的位置。只有实在找不到时才回落插件自带 _core\data。
-// AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
-// 解析规则与 start_remote_server.ps1 共用 remote-auth.mjs: resolveDataDir()（见 P0-1）。
-const DATA = resolveDataDir(HERE);
 
-// 图库：本地出图目录（优先环境变量，再找本机默认，否则落回 ComfyUI/output 或插件数据 out 目录）
+// 图库：本地出图目录（优先环境变量，否则落回 ComfyUI/output 或插件数据 out 目录）
 const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
   || ((EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output'))) ? path.join(EXT_COMFY_ROOT, 'output') : path.join(DATA, 'out'));
 const FFMPEG_BIN = (() => {
@@ -142,9 +142,10 @@ let HAS_FF = false;
 try { HAS_FF = !!FFMPEG && fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
-// 预设的预览图放在 preset-gallery 目录（可用 LORA_MENU_GALLERY 覆盖）
+// 预设的预览图放在 D:\Lora\预览图（本机存在时优先沿用；新环境落回 DATA/preset-gallery）
 // 老的那套在 data/thumbs/_presets/ 里只存一张，启动时会自动搬过来
-const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR || path.join(DATA, 'preset-gallery');
+const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR
+  || (fs.existsSync('D:\\Lora\\预览图') ? 'D:\\Lora\\预览图' : path.join(DATA, 'preset-gallery'));
 
 // 一个预设一个文件夹（用预设名，爸在资源管理器里能直接对号入座）
 // 里面放几张都行，文件名就是顺序
@@ -494,11 +495,11 @@ function walkWeights(root, depth = 0, out = [], seenDir = new Set()) {
   return out;
 }
 
-const CFT_ROOT = process.env.CFT_DATA_DIR || '';
+const CFT_ROOT = process.env.CFT_DATA_DIR || 'F:\\CivitaiFreeTool\\CivitaiFreeToolWeb';
 function loadCftThumbIndex() {
   const byFile = new Map(), byModelId = new Map();
   const haDir = path.join(CFT_ROOT, 'history_assets');
-  if (!CFT_ROOT || !fs.existsSync(haDir)) return { byFile, byModelId };
+  if (!fs.existsSync(haDir)) return { byFile, byModelId };
   try {
     const dhPath = path.join(CFT_ROOT, 'download_history.json');
     if (fs.existsSync(dhPath)) {
@@ -1535,6 +1536,7 @@ function findTextNode(graph, startKey, fromId) {
 }
 function injectWorkflow(graph, o) {
   const notes = [];
+  let positiveWritten = false;
   const ids = Object.keys(graph);
   const sampler = ids.find(id => /^(?:KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type));
   if (sampler) {
@@ -1548,6 +1550,7 @@ function injectWorkflow(graph, o) {
         notes.push('正向保留 K2-Editorial 节点 #' + pv[0] + '（未覆盖连线）');
       } else if (pn && graph[pn].inputs && 'text' in graph[pn].inputs) {
         graph[pn].inputs.text = String(o.pos);
+        positiveWritten = true;
         notes.push('正向写进 #' + pn);
       }
     }
@@ -1720,7 +1723,7 @@ function injectWorkflow(graph, o) {
     }
     nd.inputs.filename_prefix = pre || (dayDir + '/forge_out');
   }
-  return notes;
+  return {notes, positiveWritten};
 }
 
 function skillsList() {
@@ -1925,14 +1928,37 @@ function genCleanup() {
 }
 function genRelease(slotKey) { GEN_ACTIVE.delete(slotKey); genPump(); }
 function genSlotDone(pid) { for (const [k, v] of GEN_ACTIVE) if (v && v.pid === pid) { GEN_ACTIVE.delete(k); genPump(); return true; } return false; }
+function genWaitInfo(ticket) {
+  if (ticket?.group) {
+    let position = 0;
+    for (const entry of GEN_WAITERS) {
+      if (entry.session !== ticket.session) continue;
+      position++;
+      if (entry.group === ticket.group) return {queued:true,position,msg:'本会话排队第 '+position+' 位，空出名额后自动提交'};
+    }
+  }
+  return {queued:false};
+}
 function acquireGenSlot(session, ticket) {
   genCleanup();
-  if (genCountSession(session) >= GEN_MAX_PER_SESSION) return Promise.resolve({ ok: false, status: 429, code: 'GEN_SESSION_LIMIT', error: '这个会话同时出图的任务太多了，等前一张完成再开画' });
-  if (GEN_ACTIVE.size < GEN_MAX_ACTIVE) { const k = genSlotKey(); GEN_ACTIVE.set(k, { session, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS }); return Promise.resolve({ ok: true, slotKey: k }); }
+  if (GEN_ACTIVE.size < GEN_MAX_ACTIVE && genCountSession(session) < GEN_MAX_PER_SESSION) {
+    const k = genSlotKey();
+    GEN_ACTIVE.set(k, { session, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS });
+    return Promise.resolve({ ok: true, slotKey: k });
+  }
   if (GEN_WAITERS.length >= GEN_MAX_QUEUE) return Promise.resolve({ ok: false, status: 429, code: 'GEN_QUEUE_FULL', error: '出图队列已满，请稍后再试' });
   return new Promise((resolve) => {
-    const e = { session,resolve,done:false,timer:null };
-    e.timer = setTimeout(() => { if (e.done) return; e.done = true; const i = GEN_WAITERS.indexOf(e); if (i >= 0) GEN_WAITERS.splice(i,1); resolve({ ok:false,status:429,code:'GEN_QUEUE_TIMEOUT',error:'排队超时，请稍后再试' }); }, GEN_QUEUE_TIMEOUT_MS);
+    const e = { session,group:ticket?.group,resolve,done:false,timer:null };
+    // Async receipts do not hold an HTTP connection. Only expire them on an explicit queue timeout.
+    if (!ticket || Number(process.env.LORA_MENU_GEN_QUEUE_TIMEOUT_MS)>0) {
+      e.timer = setTimeout(() => {
+        if (e.done) return;
+        e.done = true;
+        const i = GEN_WAITERS.indexOf(e);
+        if (i >= 0) GEN_WAITERS.splice(i,1);
+        resolve({ ok:false,status:429,code:'GEN_QUEUE_TIMEOUT',error:'排队超时，请稍后再试' });
+      }, GEN_QUEUE_TIMEOUT_MS);
+    }
     if (ticket) ticket.drop = () => {
       const i = GEN_WAITERS.indexOf(e);
       if (e.done || i < 0) return false;
@@ -2107,6 +2133,145 @@ function boundedWeight(value) {
   if (!Number.isFinite(w)) throw Error('无效权重');
   return Math.min(2, Math.max(-2,w));
 }
+
+function normLoraPath(s) {
+  return String(s || '').trim().replace(/\\/g, '/').toLowerCase();
+}
+function sameChainList(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || !a.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!normLoraPath(a[i]?.loader) || normLoraPath(a[i]?.loader) !== normLoraPath(b[i]?.loader)) return false;
+    const wa = Number(a[i]?.weight ?? 1), wb = Number(b[i]?.weight ?? 1);
+    if (!Number.isFinite(wa - wb) || Math.abs(wa - wb) > 1e-6) return false;
+  }
+  return true;
+}
+function normalizePromptTags(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  const seen = new Set();
+  const out = [];
+  for (const part of s.split(/[,，\r\n]+/)) {
+    const tag = part.trim().replace(/\s+/g, ' ');
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+  }
+  return out;
+}
+function trimUnbalancedCloseParen(s) {
+  let out = String(s || '').trim();
+  while (out.endsWith(')')) {
+    const opens = (out.match(/\(/g) || []).length;
+    const closes = (out.match(/\)/g) || []).length;
+    if (closes > opens) out = out.slice(0, -1).trim();
+    else break;
+  }
+  return out;
+}
+function extractPresetPromptFromDesc(desc) {
+  const text = String(desc || '').trim();
+  if (!text) return '';
+  const pieces = [];
+  const re = /(?:画师串|画师标签|提示词前缀|触发词)(?:（[^）]*）|\([^)]*\))?(?:\s*[:：]\s*|\s+(?=[@A-Za-z0-9]))([^\r\n;；。）]+)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const chunk = trimUnbalancedCloseParen(m[1] || '');
+    if (chunk) pieces.push(chunk);
+  }
+  if (!pieces.length) {
+    const atMatches = text.match(/(?:^|[\s,，、;；:：（(])(@[A-Za-z0-9_.\-]+(?:\([^)]*\))?(?: [A-Za-z0-9_.\-]+){0,2})/g);
+    if (atMatches) {
+      for (const hit of atMatches) {
+        const cleaned = trimUnbalancedCloseParen(hit.replace(/^[\s,，、;；:：（(]+/, ''));
+        if (cleaned.startsWith('@')) pieces.push(cleaned);
+      }
+    }
+  }
+  return normalizePromptTags(pieces.join(', ')).join(', ');
+}
+function effectivePresetPrompt(preset) {
+  if (!preset || typeof preset !== 'object') return '';
+  const explicit = normalizePromptTags(preset.prompt || '').join(', ');
+  if (explicit) return explicit;
+  return extractPresetPromptFromDesc(preset.desc || '');
+}
+// Keep handwritten tags independent of notes. Older records have no source flag.
+function updatePresetText(preset, input) {
+  const previous = normalizePromptTags(preset.prompt).join(', ');
+  const wasAuto = preset.promptSource === 'desc' ||
+    (!preset.promptSource && previous === extractPresetPromptFromDesc(preset.desc));
+  if (Object.hasOwn(input, 'desc')) preset.desc = String(input.desc || '').trim();
+  const provided = Object.hasOwn(input, 'prompt');
+  const value = provided ? normalizePromptTags(input.prompt).join(', ') : previous;
+  const auto = !value || (wasAuto && value === previous);
+  const prompt = auto ? extractPresetPromptFromDesc(preset.desc) : value;
+  if (prompt) {
+    preset.prompt = prompt;
+    preset.promptSource = auto ? 'desc' : 'manual';
+  } else {
+    delete preset.prompt;
+    delete preset.promptSource;
+  }
+}
+
+function presetById(id, presets = readJSON(PRESETS_F, {}).presets) {
+  if (!id || !Array.isArray(presets)) return null;
+  return presets.find(p => p.id === id) || presets.find(p => p.name === id);
+}
+
+function selectionMeta(chain, source, presets) {
+  const id = String(source?.presetId || '').trim();
+  if (!id) {
+    const prompt = normalizePromptTags(source?.presetPrompt).join(', ');
+    return prompt && chain.length ? {presetPrompt: prompt} : {};
+  }
+  const preset = presetById(id, presets);
+  if (!preset || preset.id !== id || !sameChainList(chain, preset.chain)) return {};
+  const prompt = effectivePresetPrompt(preset);
+  return {presetId: preset.id, presetName: preset.name, ...(prompt ? {presetPrompt: prompt} : {})};
+}
+
+function currentSelection(presets) {
+  const selected = readJSON(SEL_F, {chain: []});
+  const {presetId, presetName, presetPrompt, ...rest} = selected;
+  const meta = selectionMeta(selected.chain, selected, presets);
+  if (presetId && rest.note === '预设：' + presetName) {
+    rest.note = meta.presetName ? '预设：' + meta.presetName : '从上到下就是挂载顺序';
+  }
+  return {...rest, ...meta};
+}
+
+function savePresetChanges(doc, id) {
+  writeJSON(PRESETS_F, doc);
+  if (readJSON(SEL_F, {})?.presetId === id) {
+    writeJSON(SEL_F, {...currentSelection(doc.presets), updated: new Date().toISOString()});
+  }
+}
+
+function mergePresetPrompt(presetPrompt, userPos) {
+  const rawPos = String(userPos || '');
+  const pTags = normalizePromptTags(presetPrompt);
+  if (!pTags.length) return { pos: rawPos, applied: '' };
+  const existing = new Set(normalizePromptTags(rawPos).map(t => t.toLowerCase()));
+  const posLower = rawPos.toLowerCase().replace(/\s+/g, ' ');
+  const missing = [];
+  for (const tag of pTags) {
+    const tl = tag.toLowerCase();
+    if (existing.has(tl)) continue;
+    if (tag.startsWith('@')) {
+      const esc = tl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`(?:^|[\\s,，;；(（])${esc}(?=$|[\\s,，;；)）]|[:：]\\s*[-+]?\\d*\\.?\\d+\\s*[)）])`).test(posLower)) continue;
+    }
+    missing.push(tag);
+  }
+  if (!missing.length) return { pos: rawPos, applied: '' };
+  const applied = missing.join(', ');
+  const trimmed = rawPos.trim();
+  return { pos: trimmed ? `${applied}, ${trimmed}` : applied, applied };
+}
 async function limited(response, cap = 64 * 1024 * 1024) {
   const chunks = [];
   let n = 0;
@@ -2163,6 +2328,7 @@ const API_METHOD_RULES = [
   [/^\/api\/gen\/settings$/, ['POST']],
   [/^\/api\/gen$/, ['GET', 'POST']],
   [/^\/api\/out$/, ['GET']],
+  [/^\/api\/ext-img$/, ['GET']],
 ];
 function allowedRouteMethods(method, pathname) {
   const m = method === 'HEAD' ? 'GET' : method;
@@ -2358,7 +2524,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p.startsWith('/api/prompt-craft/')) {
     if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
-    if (p === '/api/prompt-craft/mat-img' && req.method === 'GET') {
+    if ((p === '/api/prompt-craft/mat-img' || p === '/api/prompt-craft/qtc-img') && req.method === 'GET') {
       res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     }
     await proxyLocalHttp(req, res, PROMPT_CRAFT_PORT, p + (u.search || ''), 150000);
@@ -2375,12 +2541,17 @@ const server = http.createServer(async (req, res) => {
     const modUri = (fn) => 'data:text/javascript;base64,' + fs.readFileSync(path.join(pub, 'vendor', fn)).toString('base64');
     const imp = JSON.stringify({ imports: { preact: modUri('preact.module.js'), 'preact/hooks': modUri('hooks.module.js'), htm: modUri('htm.module.js') } });
     const bridge = `<script>(function(){
-      var frameId=Math.random().toString(36).slice(2)+'_',seq=0,pend=new Map(),imgPend=new Map(),imgCache=new Map();
+      var frameId=Math.random().toString(36).slice(2)+'_',seq=0,pend=new Map(),imgPend=new Map(),imgCache=new Map(),inflight=new Map(),queue=[],active=0,MAX_CONC=6;
       window.addEventListener('message',function(ev){if(ev.source!==window.parent)return;var d=ev.data;if(!d||typeof d!=='object')return;if(d.__roul_res&&pend.has(d.id)){var cb=pend.get(d.id);pend.delete(d.id);cb(d);}else if(d.__roul_img_res&&imgPend.has(d.id)){var icb=imgPend.get(d.id);imgPend.delete(d.id);icb(d);}else if(d.type==='amane-theme'){if(document.body)document.body.classList.toggle('amane-night',!!d.night);}});
       var of=window.fetch?window.fetch.bind(window):null;
       window.fetch=function(input,init){var u=typeof input==='string'?input:((input&&input.url)||'');if(!u.startsWith('/api/'))return of?of(input,init):Promise.reject(new Error('blocked'));var m=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();var b=null;if(init&&init.body!=null){if(typeof init.body==='string'){try{b=JSON.parse(init.body);}catch{b=init.body;}}else b=init.body;}var id='rr_'+frameId+(++seq);return new Promise(function(res,rej){var tm=setTimeout(function(){pend.delete(id);rej(new Error('请求超时'));},120000);pend.set(id,function(msg){clearTimeout(tm);var txt=typeof msg.raw==='string'?msg.raw:JSON.stringify(msg.data==null?{}:msg.data);var ok=msg.status?(msg.status>=200&&msg.status<300):(msg.ok!==false);res({ok:ok,status:msg.status||(ok?200:500),headers:{get:function(k){return /^content-type$/i.test(k)?'application/json; charset=utf-8':null;}},json:function(){try{return Promise.resolve(JSON.parse(txt));}catch{return Promise.resolve({});}},text:function(){return Promise.resolve(txt);}});});window.parent.postMessage({__roul_req:1,id:id,method:m,path:'/api/roulette/'+u.slice(5),body:b},'*');});};
-      function fix(el){if(!el||el.tagName!=='IMG')return;var s=el.getAttribute('src')||'';if(!s.startsWith('/images/'))return;el.setAttribute('data-roul-src',s);el.removeAttribute('src');if(imgCache.has(s)){el.setAttribute('src',imgCache.get(s));return;}var id='ri_'+frameId+(++seq);imgPend.set(id,function(msg){if(msg&&msg.dataUrl){if(imgCache.size>240)imgCache.delete(imgCache.keys().next().value);imgCache.set(s,msg.dataUrl);if(el.getAttribute('data-roul-src')===s)el.setAttribute('src',msg.dataUrl);}});window.parent.postMessage({__roul_img:1,id:id,path:'/api/roulette/img'+s},'*');}
-      var mo=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes'&&m.attributeName==='src')fix(m.target);else if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')fix(n);else if(n.querySelectorAll)n.querySelectorAll('img[src^="/images/"]').forEach(fix);});});});
+      function settle(src,dataUrl){var list=inflight.get(src)||[];inflight.delete(src);if(dataUrl){if(imgCache.size>240)imgCache.delete(imgCache.keys().next().value);imgCache.set(src,dataUrl);}for(var i=0;i<list.length;i++){var el=list[i];if(!el||!el.isConnected||el.getAttribute('data-roul-src')!==src)continue;if(dataUrl)el.setAttribute('src',dataUrl);else el.dispatchEvent(new Event('error'));}}
+      function pump(){while(active<MAX_CONC&&queue.length){var src=queue.shift();var list=inflight.get(src);if(!list||!list.some(function(el){return el&&el.isConnected&&el.getAttribute('data-roul-src')===src;})){inflight.delete(src);continue;}active++;(function(s){var id='ri_'+frameId+(++seq);var tm=setTimeout(function(){if(!imgPend.has(id))return;imgPend.delete(id);active=Math.max(0,active-1);settle(s,'');pump();},30000);imgPend.set(id,function(msg){clearTimeout(tm);active=Math.max(0,active-1);settle(s,msg&&msg.dataUrl?msg.dataUrl:'');pump();});window.parent.postMessage({__roul_img:1,id:id,path:'/api/roulette/img'+s},'*');})(src);}}
+      function loadNow(el){if(!el||!el.isConnected)return;var s=el.getAttribute('data-roul-src')||'';if(!s)return;if(imgCache.has(s)){el.setAttribute('src',imgCache.get(s));return;}var list=inflight.get(s);if(list){if(list.indexOf(el)<0)list.push(el);return;}inflight.set(s,[el]);queue.push(s);pump();}
+      var io=typeof IntersectionObserver==='function'?new IntersectionObserver(function(entries){for(var i=0;i<entries.length;i++){if(!entries[i].isIntersecting)continue;var el=entries[i].target;io.unobserve(el);loadNow(el);}},{rootMargin:'600px 0px'}):null;
+      function fix(el){if(!el||el.tagName!=='IMG')return;var s=el.getAttribute('src')||'';if(!s.startsWith('/images/'))return;el.setAttribute('data-roul-src',s);el.removeAttribute('src');if(imgCache.has(s)){el.setAttribute('src',imgCache.get(s));return;}if(!io||el.getAttribute('loading')!=='lazy'||el.closest('.modal,.hover-tip,.preset-save-modal')){loadNow(el);return;}io.observe(el);}
+      function unobs(n){if(!io||!n||n.nodeType!==1)return;if(n.tagName==='IMG')io.unobserve(n);else if(n.querySelectorAll)n.querySelectorAll('img[data-roul-src]').forEach(function(el){io.unobserve(el);});}
+      var mo=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes'&&m.attributeName==='src')fix(m.target);else{if(m.removedNodes&&io)m.removedNodes.forEach(unobs);if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')fix(n);else if(n.querySelectorAll)n.querySelectorAll('img[src^="/images/"]').forEach(fix);});}});});
       document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('img[src^="/images/"]').forEach(fix);mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});});
     })();</script>`;
     const built = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoRA Roulette</title><style>${css}</style><style>@media(max-width:768px){html,body{max-width:100vw;overflow-x:hidden;overflow-y:auto!important}.wrap,.container,.main,.layout,.grid{grid-template-columns:1fr!important;flex-direction:column!important}*{box-sizing:border-box}}</style><script type="importmap">${imp}</script>${bridge}</head><body><div id="app"></div><script type="module">${appJs}</script></body></html>`;
@@ -2468,7 +2639,9 @@ const server = http.createServer(async (req, res) => {
           fetch('/api/selected').then(x=>x.json()).catch(()=>({})),
         ]);
         const ch=Array.isArray(sel&&sel.chain)?sel.chain:[];
-        return {ok:true,comfy:(sr&&sr.comfy)||{},forge:(sr&&sr.forge)||{},models:Array.isArray(sr&&sr.models)?sr.models:[],workflows:wr||{},presets:Array.isArray(pr&&pr.presets)?pr.presets:[],chain:ch.map(c=>({loader:c.loader,weight:c.weight,stem:c.stem||c.name||''}))};
+        return {ok:true,comfy:(sr&&sr.comfy)||{},forge:(sr&&sr.forge)||{},models:Array.isArray(sr&&sr.models)?sr.models:[],workflows:wr||{},presets:Array.isArray(pr&&pr.presets)?pr.presets:[],
+          activePresetId:sel.presetId||'',activePresetName:sel.presetName||'',activePresetPrompt:sel.presetPrompt||'',
+          chain:ch.map(c=>({loader:c.loader,weight:c.weight,stem:c.stem||c.name||''}))};
       }
       if(type==='pc-media'){
         const u=(extra&&extra.url)||'';
@@ -2623,13 +2796,13 @@ const server = http.createServer(async (req, res) => {
       const ctl = new AbortController();
       const tm = setTimeout(() => ctl.abort(), 12000);
       try {
-        const r = await fetch(parsed.href, { signal: ctl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
+        const r = await fetch(parsed.href, { signal: ctl.signal, redirect: 'error', headers: { 'User-Agent': 'Mozilla/5.0' } });
         if (!r.ok) return send(res, 502, JSON.stringify({ ok: false, error: 'upstream ' + r.status }));
         const ct = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
         if (!/^image\/(png|jpe?g|webp|gif|bmp)$/.test(ct)) return send(res, 415, JSON.stringify({ ok: false, error: 'not image' }));
-        const arr = new Uint8Array(await r.arrayBuffer());
-        if (arr.byteLength > 5 * 1024 * 1024) return send(res, 413, JSON.stringify({ ok: false, error: 'too large' }));
-        const buf = Buffer.from(arr);
+        const cl = Number(r.headers.get('content-length') || 0);
+        if (cl > 5 * 1024 * 1024) return send(res, 413, JSON.stringify({ ok: false, error: 'too large' }));
+        const buf = await limited(r, 5 * 1024 * 1024);
         try {
           if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
           fs.writeFileSync(cacheFile, buf);
@@ -2694,7 +2867,12 @@ const server = http.createServer(async (req, res) => {
     if (!d || !Array.isArray(d.prompts) || !d.prompts.length) {
       return send(res, 400, JSON.stringify({ ok: false, error: '这个文件里没有 prompts 数组' }));
     }
-    const nm = String(j.name || 'import').replace(/[\\/:*?"<>|]/g, '_').replace(/\.json$/i, '').slice(0, 60);
+    const nm = String(j.name || 'import')
+      .replace(/[\x00-\x1f\\/:*?"<>|]/g, '_')
+      .replace(/\.json$/i, '')
+      .replace(/^\.+/, '')
+      .trim()
+      .slice(0, 60) || 'import';
     const slim = {
       version: d.version || 2,
       importedAt: Date.now(),
@@ -2704,7 +2882,7 @@ const server = http.createServer(async (req, res) => {
     };
     try {
       if (!fs.existsSync(PIMP_DIR)) fs.mkdirSync(PIMP_DIR, { recursive: true });
-      fs.writeFileSync(path.join(PIMP_DIR, nm + '.json'), JSON.stringify(slim), 'utf8');
+      fs.writeFileSync(childPath(PIMP_DIR, nm + '.json'), JSON.stringify(slim), 'utf8');
     } catch (e) { return send(res, 500, JSON.stringify({ ok: false, error: '写不进去：' + e.message })); }
     const before = PLIST.length;
     PSTAMP = 0;
@@ -2745,7 +2923,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/selected') {
-    if (req.method === 'GET') return send(res, 200, JSON.stringify(readJSON(SEL_F, { chain: [] })));
+    if (req.method === 'GET') return send(res, 200, JSON.stringify(currentSelection()));
     if (req.method === 'POST') {
       try {
         const j = requestObject(await body(req));
@@ -2756,9 +2934,17 @@ const server = http.createServer(async (req, res) => {
             const w = boundedWeight(c.weight);
             return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
           });
+        const prev = readJSON(SEL_F, {});
         const out = { updated: new Date().toISOString(), note: j.note || '从上到下就是挂载顺序', chain: clean };
+        const explicit = Object.hasOwn(j, 'presetId') || Object.hasOwn(j, 'presetPrompt');
+        if (explicit || sameChainList(prev?.chain, clean)) {
+          Object.assign(out, selectionMeta(clean, explicit ? j : prev));
+        }
         writeJSON(SEL_F, out);
-        return send(res, 200, JSON.stringify({ ok: true, count: clean.length }));
+        return send(res, 200, JSON.stringify({
+          ok: true, count: clean.length,
+          presetId: out.presetId || '', presetName: out.presetName || '', presetPrompt: out.presetPrompt || '',
+        }));
       } catch (e) {
         return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
       }
@@ -2772,7 +2958,7 @@ const server = http.createServer(async (req, res) => {
   //   POST /preset-thumb/<预设id>          → 追加一张（raw 二进制或 JSON {data_b64|url, filename, mime}）
   //   POST /preset-thumb/<预设id>?del=<文件名> → 删那张
   //   POST /preset-thumb/<预设id>?del=1    → 整个文件夹清空
-  // 图落在 <预设名>\<文件名>
+  // 图落在 D:\Lora\预览图\<预设名>\<文件名>
   if (p.startsWith('/preset-thumb/') || p.startsWith('/api/preset-thumb/')) {
     const rest = p.startsWith('/api/preset-thumb/')
       ? p.slice(18)
@@ -2798,7 +2984,7 @@ const server = http.createServer(async (req, res) => {
         if (del) {
           const name = safeFile(del);
           if (!name) throw new Error('文件名是空的');
-          const full = path.join(dir, name);
+          const full = childPath(dir, name);
           if (fs.existsSync(full)) { try { fs.unlinkSync(full); } catch {} }
           if (it.cover === name) { delete it.cover; writeJSON(PRESETS_F, doc); }
           return send(res, 200, JSON.stringify({ ok: true, thumbs: galleryList(it), removed: name }));
@@ -2814,8 +3000,9 @@ const server = http.createServer(async (req, res) => {
             for (const f of j.files) {
               const name = safeFile(f);
               if (!name) continue;
-              const full = path.join(dir, name);
-              if (full.startsWith(dir) && fs.existsSync(full)) {
+              let full = '';
+              try { full = childPath(dir, name); } catch { continue; }
+              if (fs.existsSync(full)) {
                 try { fs.unlinkSync(full); removed++; } catch {}
               }
               if (it.cover === name) delete it.cover;
@@ -2879,7 +3066,7 @@ const server = http.createServer(async (req, res) => {
         if (!name) return send(res, 400, 'bad name', 'text/plain');
         if (!IMG_EXT.includes(path.extname(name).toLowerCase())) throw Error('非图片');
         const full = childPath(dir, name);
-        if (!full.startsWith(dir) || !fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
+        if (!fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
         const ext = path.extname(full).toLowerCase();
         const wantW = Number(u.searchParams.get('w') || 0);
         if (wantW >= 120 && wantW <= 1024 && HAS_FF && ['.png', '.jpg', '.jpeg', '.webp', '.bmp'].includes(ext)) {
@@ -2919,10 +3106,14 @@ const server = http.createServer(async (req, res) => {
       const list = (Array.isArray(j.presets) ? j.presets : []).map(x => {
         let g=[], dir=''; try { dir=galleryDir(x); g=galleryList(x); } catch {}
         const chain = Array.isArray(x.chain) ? x.chain : [];
+        const prompt = normalizePromptTags(x.prompt || '').join(', ');
+        const effPrompt = prompt || extractPresetPromptFromDesc(x.desc || '');
         return {
           id: x.id,
           name: x.name,
           desc: x.desc || '',
+          prompt,
+          effectivePrompt: effPrompt,
           updated: x.updated || '',
           count: chain.length,
           chain,
@@ -2957,28 +3148,62 @@ const server = http.createServer(async (req, res) => {
           const chain = clean(Array.isArray(j.chain) ? j.chain : []);
           if (!chain.length) throw new Error('一条都没勾，存下去也是空的');
           const now = new Date().toISOString();
-          const hasDesc = Object.prototype.hasOwnProperty.call(j, 'desc');
-          const desc = hasDesc ? String(j.desc || '').trim() : '';
-          const old = (j.id ? doc.presets.find(x => x.id === String(j.id)) : null) || doc.presets.find(x => x.name === name);
-          let target;
-          if (old) {
-            old.chain = chain;
-            old.updated = now;
-            if (hasDesc) old.desc = desc;
-            target = old;
-          } else {
-            if (doc.presets.some(p=>galleryDir(p).toLowerCase()===galleryDir({name}).toLowerCase())) throw Error('同名预览目录');
-            target = { id: 'p' + Date.now().toString(36), name, updated: now, chain };
-            if (desc) target.desc = desc;
+          const byId = j.id ? doc.presets.find(x => x.id === String(j.id)) : null;
+          const byName = doc.presets.find(x => x.name === name);
+          const byDir = doc.presets.find(p => galleryDir(p).toLowerCase() === galleryDir({name}).toLowerCase());
+          const old = j.id ? byId : byName;
+          if (j.id && !old) throw Error('预设已删除，请刷新后重试');
+          if (old && j.id && old.name !== name) throw Error('请使用编辑功能修改预设名');
+          if (j.createOnly && (old || byDir)) {
+            const conflict = old || byDir;
+            return send(res, 409, JSON.stringify({
+              ok: false,
+              code: 'PRESET_EXISTS',
+              error: `已存在同名预设「${conflict.name}」`,
+              existing: {
+                id: conflict.id,
+                name: conflict.name,
+                updated: conflict.updated || '',
+                count: Array.isArray(conflict.chain) ? conflict.chain.length : 0,
+                desc: conflict.desc || '',
+                hasManualPrompt: conflict.promptSource === 'manual' && !!conflict.prompt,
+              },
+            }));
+          }
+          if (old && j.expectedUpdated != null && String(old.updated || '') !== String(j.expectedUpdated)) {
+            return send(res, 409, JSON.stringify({
+              ok: false,
+              code: 'PRESET_CONFLICT',
+              error: `预设「${old.name}」刚刚被其他操作修改过，请确认最新版本后再覆盖`,
+              existing: {
+                id: old.id,
+                name: old.name,
+                updated: old.updated || '',
+                count: Array.isArray(old.chain) ? old.chain.length : 0,
+                desc: old.desc || '',
+                hasManualPrompt: old.promptSource === 'manual' && !!old.prompt,
+              },
+            }));
+          }
+          const target = old || { id: 'p' + randomBytes(12).toString('hex'), name };
+          if (!old) {
+            if (byDir) throw Error('同名预览目录');
             doc.presets.unshift(target);
           }
-          writeJSON(PRESETS_F, doc);
-          return send(res, 200, JSON.stringify({ ok: true, id: target.id, name: target.name, count: chain.length, replaced: !!old }));
+          target.chain = chain;
+          target.updated = now;
+          updatePresetText(target, j);
+          savePresetChanges(doc, target.id);
+          const effP = effectivePresetPrompt(target);
+          return send(res, 200, JSON.stringify({
+            ok: true, id: target.id, name: target.name, count: chain.length,
+            replaced: !!old, updated: target.updated, prompt: target.prompt || '', effectivePrompt: effP,
+          }));
         }
 
         if (op === 'rename') {
           const id = String(j.id || '');
-          const it = doc.presets.find(x => x.id === id || x.name === id);
+          const it = presetById(id, doc.presets);
           if (!it) throw new Error('没这个预设：' + id);
           const newName = String(j.name || '').trim();
           if (!newName) throw new Error('名字不能为空');
@@ -2986,20 +3211,24 @@ const server = http.createServer(async (req, res) => {
           const oldDir = galleryDir(it);
           const oldName = it.name;
           it.name = newName;
-          if (Object.prototype.hasOwnProperty.call(j, 'desc')) it.desc = String(j.desc || '').trim();
+          updatePresetText(it, j);
           it.updated = new Date().toISOString();
           const newDir = galleryDir(it);
           if (doc.presets.some(p=>p!==it && galleryDir(p).toLowerCase()===newDir.toLowerCase())) throw Error('同名预览目录');
           if (oldDir !== newDir && fs.existsSync(oldDir) && !fs.existsSync(newDir)) {
             fs.renameSync(oldDir, newDir);
           }
-          writeJSON(PRESETS_F, doc);
-          return send(res, 200, JSON.stringify({ ok: true, id: it.id, oldName, name: it.name, desc: it.desc || '' }));
+          savePresetChanges(doc, it.id);
+          const effP = effectivePresetPrompt(it);
+          return send(res, 200, JSON.stringify({
+            ok: true, id: it.id, oldName, name: it.name,
+            desc: it.desc || '', prompt: it.prompt || '', effectivePrompt: effP,
+          }));
         }
 
         if (op === 'cover') {
           const id = String(j.id || '');
-          const it = doc.presets.find(x => x.id === id || x.name === id);
+          const it = presetById(id, doc.presets);
           if (!it) throw new Error('没这个预设：' + id);
           const file = safeFile(j.file || '');
           if (file) {
@@ -3025,7 +3254,7 @@ const server = http.createServer(async (req, res) => {
 
         if (op === 'add-gallery-img') {
           const id = String(j.id || '');
-          const it = doc.presets.find(x => x.id === id || x.name === id);
+          const it = presetById(id, doc.presets);
           if (!it) throw new Error('没这个预设：' + id);
           const rels = Array.isArray(j.rels) ? j.rels : (j.rel ? [j.rel] : []);
           if (!rels.length) throw new Error('没选图片');
@@ -3061,8 +3290,20 @@ const server = http.createServer(async (req, res) => {
           const it = doc.presets.find(x => x.id === id) || doc.presets.find(x => x.name === id);
           if (!it) throw new Error('没这个预设：' + id);
           const chain = clean(it.chain || []);
-          writeJSON(SEL_F, { updated: new Date().toISOString(), note: '预设：' + it.name, chain });
-          return send(res, 200, JSON.stringify({ ok: true, id: it.id, name: it.name, count: chain.length, chain }));
+          const effPrompt = effectivePresetPrompt(it);
+          const selOut = {
+            updated: new Date().toISOString(),
+            note: '预设：' + it.name,
+            chain,
+            presetId: it.id,
+            presetName: it.name,
+          };
+          if (effPrompt) selOut.presetPrompt = effPrompt;
+          writeJSON(SEL_F, selOut);
+          return send(res, 200, JSON.stringify({
+            ok: true, id: it.id, name: it.name, count: chain.length, chain,
+            prompt: effPrompt,
+          }));
         }
 
         if (op === 'reorder') {
@@ -3085,12 +3326,12 @@ const server = http.createServer(async (req, res) => {
 
         if (op === 'delete') {
           const id = String(j.id || '');
-          const i = doc.presets.findIndex(x => x.id === id || x.name === id);
+          const i = doc.presets.indexOf(presetById(id, doc.presets));
           if (i < 0) throw new Error('没这个预设：' + id);
           const gone = doc.presets.splice(i, 1)[0];
-          // 预设的预览图跟着走，别把孤儿图留在预览图目录里
+          // 预设的预览图跟着走，别把孤儿图留在 D:\Lora\预览图 里
           clearPresetImages(gone);
-          writeJSON(PRESETS_F, doc);
+          savePresetChanges(doc, gone.id);
           return send(res, 200, JSON.stringify({ ok: true, name: gone.name, left: doc.presets.length }));
         }
 
@@ -3863,7 +4104,7 @@ const server = http.createServer(async (req, res) => {
     if (!fn) return send(res, 400, 'bad name', 'text/plain');
     if (!IMG_EXT.includes(path.extname(fn).toLowerCase())) throw Error('非图片');
     const full = childPath(TAG_CARD_IMGS_D, fn);
-    if (!full.startsWith(TAG_CARD_IMGS_D) || !fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
+    if (!fs.existsSync(full)) return send(res, 404, 'missing', 'text/plain');
     const ext = path.extname(full).toLowerCase();
     return send(res, 200, fs.readFileSync(full), MIME[ext] || 'application/octet-stream');
   }
@@ -4047,7 +4288,7 @@ const server = http.createServer(async (req, res) => {
             return send(res, 200, JSON.stringify({ ok: true, image: imgRef, ...doc }));
           }
           const id = String(j.id || '').trim();
-          const it = doc.presets.find(x => x.id === id || x.name === id);
+          const it = presetById(id, doc.presets);
           if (!it) throw new Error('没找到这张卡片');
           it.image = imgRef;
           it.updated = now;
@@ -4363,7 +4604,7 @@ const server = http.createServer(async (req, res) => {
       COMFY = u;
       return send(res, 200, JSON.stringify({ ok: true, comfy: COMFY }));
     }
-    return send(res, 200, JSON.stringify({ ok: true, comfy: COMFY }));
+    return send(res, 200, JSON.stringify({ ok: true, comfy: COMFY, queueOnSessionLimit:true }));
   }
 
   if (p === '/api/gen/ping') {
@@ -4429,7 +4670,7 @@ const server = http.createServer(async (req, res) => {
     preparing++;
     try {
       const F = forgeLoad();
-      const pos = j.pos != null ? String(j.pos) : entriesToText(F.positive);
+      const rawPos = j.pos != null ? String(j.pos) : entriesToText(F.positive);
       const neg = j.neg != null ? String(j.neg) : entriesToText(F.negative);
       validateParams(j.params);
       const pr = Object.assign({}, F.params || {}, j.params || {});
@@ -4442,23 +4683,29 @@ const server = http.createServer(async (req, res) => {
       const loras = Array.isArray(j.loras) ? j.loras : [];
       if (loras.length > 128 || loras.some(l => !l || typeof l !== 'object')) throw Error('非法 LoRA');
       for (const l of loras) l.weight = boundedWeight(l.weight);
-      let graph = null, notes = [], syncedChain = 0;
-      // 显式传了 loras 就同步进挂载链（selected.json）——仅本机操作者（第五轮 P0-1）。
-      // 普通远程会话的 LoRA 选择只作用于当前任务，绝不能改共享 selected.json。
-      if (j.syncSelection === true && !j.dry && loras.length && localOperator) {
-        try {
-          const cleanChain = loras
-            .filter(c => c && typeof c.loader === 'string' && c.loader)
-            .map(c => {
-              const w = Number(c.weight);
-              return { loader: c.loader, weight: Number.isFinite(w) ? Math.max(-2, Math.min(2, w)) : 1.0 };
-            });
-          if (cleanChain.length) {
-            writeJSON(SEL_F, { updated: new Date().toISOString(), note: '出图时同步（本次提交）', chain: cleanChain });
-            syncedChain = cleanChain.length;
-          }
-        } catch (e) {}
+      // 预设附带触发词 / 画师串解析（显式 presetPrompt > presetId > 已套用 selected.json 链匹配兜底）
+      const explicitPrompt = Object.hasOwn(j, 'presetPrompt');
+      const requestedId = String(j.presetId || '').trim();
+      let source = j;
+      let resolvedPresetPrompt = '';
+      if (explicitPrompt) {
+        resolvedPresetPrompt = normalizePromptTags(j.presetPrompt).join(', ');
+      } else if (requestedId) {
+        const preset = presetById(requestedId);
+        resolvedPresetPrompt = effectivePresetPrompt(preset);
+        if (preset) source = {presetId: preset.id};
+      } else if (loras.length) {
+        const selected = currentSelection();
+        if (sameChainList(selected.chain, loras)) {
+          source = selected;
+          resolvedPresetPrompt = selected.presetPrompt || '';
+        }
       }
+      const mergedPos = rawPos.trim() ? mergePresetPrompt(resolvedPresetPrompt, rawPos) : { pos: rawPos, applied: '' };
+      let pos = mergedPos.pos;
+      let appliedPresetPrompt = mergedPos.applied;
+      let presetWarning = '';
+      let graph = null, notes = [], syncedChain = 0;
       const wfName = String(j.workflow ?? j.params?.workflow ?? F.workflow ?? pr.workflow ?? '');
       if (wfName && wfName !== F.workflow && !Object.hasOwn(j.params||{},'base')) {pr.base=''; pr.kind='';}
       if (wfName) {
@@ -4473,33 +4720,51 @@ const server = http.createServer(async (req, res) => {
         graph = await uiToApi(wfj, target, epoch);
         if (!Object.keys(graph).length) return send(res, 400, JSON.stringify({ ok: false, error: '这个工作流里没有能提交的节点' }));
         const hasK2Editorial = Object.values(graph).some(nd => nd && nd.class_type === 'K2EditorialBuilder');
-        if (!pos.trim() && !hasK2Editorial) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
+        if (!rawPos.trim() && !hasK2Editorial) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
         // 尺寸只认这次请求里显式给的 w/h；forge 面板里的默认值不当作「指定」
         const jw = (j.params && Number(j.params.w) > 0) ? Number(j.params.w) : 0;
         const jh = (j.params && Number(j.params.h) > 0) ? Number(j.params.h) : 0;
-        notes = injectWorkflow(graph, {
+        const injected = injectWorkflow(graph, {
           target, workflowResolution: j.workflowResolution === true,
           pos, neg, steps: j.params?.steps, stepsForce: j.stepsForce === true,
           cfg: j.params?.cfg, sampler: j.params?.sampler, scheduler: j.params?.scheduler,
           seed: pr.seed, base: pr.base, kind: pr.kind, modelNodeIds: j.modelNodeIds, loras, w: jw, h: jh,
         });
+        notes = injected.notes;
+        if (!injected.positiveWritten && resolvedPresetPrompt) {
+          appliedPresetPrompt = '';
+          pos = rawPos;
+          presetWarning = '工作流自行生成正向词或没有可写入的正向节点，本次未附加预设触发词';
+          notes.push(presetWarning);
+        }
       } else {
-        if (!pos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
+        if (!rawPos.trim()) return send(res, 400, JSON.stringify({ ok: false, error: '正向是空的，先写点东西' }));
         graph = comfyGraph({
           base: pr.base, pos, neg, loras,
           steps: pr.steps, cfg: pr.cfg, shift: pr.shift, w: pr.w, h: pr.h, seed: pr.seed,
           sampler: pr.sampler, scheduler: pr.scheduler, prefix: pr.prefix,
         }).graph;
       }
-      if (j.dry) return send(res, 200, JSON.stringify({ ok: true, dry: true, notes, nodes: Object.keys(graph).length, graph }));
-      // 重复提交保护：同会话同一份提交 4 秒内重复 → 直接返回上一张的 pid，不再送 ComfyUI。
+      if (appliedPresetPrompt) notes.push('预设触发词：' + appliedPresetPrompt);
+      if (j.dry) return send(res, 200, JSON.stringify({ ok: true, dry: true, notes, appliedPresetPrompt, presetWarning, pos, nodes: Object.keys(graph).length, graph }));
+      // Preserve the active identity on local sync. A one-off prompt override
+      // never changes the preset definition. Remote jobs are always read-only.
+      if (j.syncSelection === true && localOperator && loras.length) {
+        const chain = loras.filter(c => typeof c.loader === 'string' && c.loader)
+          .map(({loader, weight}) => ({loader, weight}));
+        if (chain.length) {
+          const meta = selectionMeta(chain, source);
+          writeJSON(SEL_F, {updated: new Date().toISOString(), note: '出图时同步（本次提交）', chain, ...meta});
+          syncedChain = chain.length;
+        }
+      }
       const genSession = genSessionKey(req);
       const genSig = createHash('sha256').update(JSON.stringify([genSession,target,epoch,pos,neg,
         loras.map(l => [l.loader || l.name, l.weight]),pr,wfName,j.stepsForce===true,
         j.workflowResolution===true,j.modelNodeIds ?? null,j.params ?? {}])).digest('hex');
       const dup0 = GEN_DUP.get(genSig);
       if (dup0 && GEN.has(dup0.pid) && Date.now() - dup0.at < GEN_DUP_WINDOW_MS) {
-        return send(res, 200, JSON.stringify({ ok: true, duplicate: true, pid: dup0.pid, nodes: Object.keys(graph).length, notes: ['重复提交：沿用上一次任务'] }));
+        return send(res, 200, JSON.stringify({ ok: true, duplicate: true, pid: dup0.pid, pos, appliedPresetPrompt, presetWarning, nodes: Object.keys(graph).length, notes: ['重复提交：沿用上一次任务'] }));
       }
       // P1-3：在第一个 await 前同步登记 in-flight —— 同会话同 payload 的并发只允许一个真的去 comfyCall。
       const inflight0 = GEN_INFLIGHT.get(genSig);
@@ -4511,11 +4776,11 @@ const server = http.createServer(async (req, res) => {
             group,drop:group.values().next().value.drop};
           group.add(observer);
           rememberReceipt(observer);
-          return send(res,202,JSON.stringify({ok:true,pid:observer.id,duplicate:true,nodes:Object.keys(graph).length}));
+          return send(res,202,JSON.stringify({ok:true,pid:observer.id,duplicate:true,pos,appliedPresetPrompt,presetWarning,nodes:Object.keys(graph).length,...genWaitInfo(observer)}));
         }
         try {
           const shared = await inflight0.promise;
-          if (shared?.body?.ok) return send(res,200,JSON.stringify(shared.body));
+          if (shared?.body?.ok) return send(res,200,JSON.stringify({...shared.body,pos,appliedPresetPrompt,presetWarning}));
           return send(res, (shared && shared.status) || 409, JSON.stringify((shared && shared.body) || { ok: false, error: '同请求正在提交，请稍候' }));
         } catch (e) {}
         return send(res, 409, JSON.stringify({ ok: false, error: '同内容任务正在提交，请稍候', code: 'GEN_INFLIGHT' }));
@@ -4542,7 +4807,7 @@ const server = http.createServer(async (req, res) => {
       const waiting = acquireGenSlot(genSession, ticket);
       if (ticket) {
         rememberReceipt(ticket);
-        send(res,202,JSON.stringify({ok:true,pid:ticket.id,nodes:Object.keys(graph).length,notes}));
+        send(res,202,JSON.stringify({ok:true,pid:ticket.id,nodes:Object.keys(graph).length,notes,appliedPresetPrompt,presetWarning,pos,...genWaitInfo(ticket)}));
       }
       const slot = await waiting;
       if (!slot.ok || (!ticket && res.destroyed)) {
@@ -4592,7 +4857,7 @@ const server = http.createServer(async (req, res) => {
       GEN.set(pid, { epoch, started: Date.now(), base: pr.base, nodes: Object.keys(graph).length, pos: pos.slice(0, 400), comfy: target, remote: isRemote, cachedOut: {}, outputFiles: new Set(), session: genSession, expiresAt: Date.now() + GEN_TASK_TIMEOUT_MS, slotKey: slot.slotKey, state: 'running' });
       const slotRec = GEN_ACTIVE.get(slot.slotKey); if (slotRec) slotRec.pid = pid;
       GEN_DUP.set(genSig, { at: Date.now(), pid });
-      const okBody = { ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes };
+      const okBody = { ok: true, pid, nodes: Object.keys(graph).length, pos, neg, workflow: wfName, notes, appliedPresetPrompt, presetWarning };
       finishInflight(200, okBody);
       if (!ticket) return send(res, 200, JSON.stringify(okBody));
       return;
@@ -4604,7 +4869,7 @@ const server = http.createServer(async (req, res) => {
     const ticket = receiptFor(id,req,localOperator);
     if (ticket && !ticket.pid) {
       const state = ticket.finished ? 'error' : 'pending';
-      return send(res,200,JSON.stringify({ok:true,pid:id,state,error:ticket.error,code:ticket.code,msg:ticket.error || '等待提交'}));
+      return send(res,200,JSON.stringify({ok:true,pid:id,state,error:ticket.error,code:ticket.code,msg:ticket.error || '正在提交',...genWaitInfo(ticket)}));
     }
     const pid = ticket?.pid || id;
     if (!pid) return send(res, 400, JSON.stringify({ ok: false, error: 'no pid' }));

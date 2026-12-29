@@ -1,0 +1,2002 @@
+[
+  {
+    "id": "F42",
+    "title": "135mm长焦重度Pro-Mist古树光束巷",
+    "lane": "light",
+    "caption_blueprint": "hazy golden-hour 135mm telephoto 35mm-film street photograph with heavy soft diffusion filter halation, warm golden-olive film grading, and fine organic grain, shot at eye level from 12 meters with strong telephoto compression, camera level and not tilted, horizon line in the lower third. Stark asymmetric left-versus-right framing: towering ancient banyan trees with sprawling dark gnarled trunks and dense foliage plunge the entire left 40 percent into deep dark shadow, a bright golden-white sun breaks through the high upper-center canopy pouring misty diagonal light rays down into the alley, while the right 35 percent glows with sun-drenched warm amber weathered apartment balconies, warm shopfronts, a small blue bicycle-lane sign, and distant hazy pedestrians. Seen 100 percent purely from behind with face completely hidden, [SUBJECT_1] in loose dark {{OUTFIT_SLOT}} rides a dark commuter bicycle away down the sun-drenched center-left road in deep backlit silhouette—rear tire, fender, rack, and saddle back facing the camera—while another silhouetted rider recedes along the far left shadow edge. Heavy soft diffusion filter blooming halation, compressed telephoto atmospheric haze, and fine analog grain.",
+    "tags": [
+      "film",
+      "portrait",
+      "telephoto",
+      "promist",
+      "135mm-telephoto-promist",
+      "warm",
+      "135mm",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "135mm长焦重度Pro-Mist古树光束巷",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "928x1664",
+    "subject_count": 1,
+    "mood": "warm",
+    "lens": "135mm_telephoto_promist",
+    "carrier": "135mm 长焦重度 Pro-Mist 柔焦光晕黄金时刻 35mm 胶片；12m 眼平强长焦压缩，暖金橄榄色调加细腻有机颗粒，极度左右非对称构图：左侧 40% 被高耸古榕虬结暗树干与密叶压入深影，高空树冠透出炽亮金白日光泼洒雾状斜光线，右侧 35% 洒满暖琥珀风化公寓阳台、商铺、小蓝自行车牌与朦胧远行人群",
+    "palette": "80% 左侧古树深影暗褐与暖金橄榄雾化暗调 + 20% 树冠 Pro-Mist 炽亮金白逆光晕与右侧暖琥珀阳台点缀",
+    "seam_flaws": "重度 Pro-Mist 滤镜在树冠逆光处制造的奶油雾化溢光（halation）、135mm 长焦空气压缩尘雾层、风化阳台灰墙与老树皮粗糙质感",
+    "char_rule": "单主体三锚点降噪，严格 100% 纯背影骑车沿中偏左暖光道路远去，全身沉入强逆光剪影仅边缘挂金丝光晕，绝不露脸",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "768x1344"
+  },
+  {
+    "id": "F62",
+    "title": "蓝调夜色壁灯光岛楼梯井",
+    "lane": "light",
+    "caption_blueprint": "Cinematic 16:9 blue-hour 50mm film illustration inside a quiet empty stairwell at twilight: a single warm amber glass wall sconce above the left landing carves out an intimate two-meter pool of golden light while the right two-thirds falls four stops darker into a deep cobalt-blue stairwell void and tall frosted window directly behind the lit shoulder for clean figure-ground separation. Seated eye-level 50mm lens looking straight ahead with strictly level horizon and upright verticals, horizon at mid-height. Sitting alone on the concrete corner landing step on the left third beside a steel handrail, [SUBJECT_1] leans one shoulder lightly against the cool tiled wall in quiet repose, bathed in soft downward amber glow. Brightest highlight rests on the warm sconce glass and lit hair edge, stopping short of blowing out. Fine analog film grain and subtle tile speculars.",
+    "tags": [
+      "film",
+      "landscape",
+      "50mm-blue-hour",
+      "intimate",
+      "50mm",
+      "explicit-medium"
+    ],
+    "name": "蓝调夜色壁灯光岛楼梯井",
+    "pool": "film",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1664x944",
+    "subject_count": 1,
+    "mood": "intimate",
+    "lens": "50mm_blue_hour",
+    "carrier": "16:9 电影蓝调暮色 50mm 实景实用光质感；左侧转角上方单盏暖琥珀玻璃壁灯划出静谧两米光岛，右侧三分之二楼梯井纵深与磨砂高窗陡降四档沉入深钴蓝夜色，冷暖反差克制绵长",
+    "palette": "80% 深钴蓝暮色楼梯井与冷调瓷砖暗影 + 20% 单盏暖琥珀壁灯光晕与肩头暖光点缀",
+    "seam_flaws": "磨砂玻璃窗透入的微弱冷蓝散射、暖色壁灯罩周围柔和的光晕衰减、深钴暗部均匀细腻的 35mm 颗粒",
+    "char_rule": "单主体占画高约五分之二缩居左侧三分之一光岛内，衣物与皮肤受上方单一暖壁灯照亮，背光侧自然融入深钴蓝冷影",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "1344x768"
+  },
+  {
+    "id": "F69",
+    "title": "高架桥粗粒黑白孤红留色",
+    "lane": "light",
+    "caption_blueprint": "High-contrast coarse-grain monochrome black-and-white street photograph with one selective matte vermilion-red accent beneath colossal brutalist concrete highway overpass pillars at midday. Harsh overhead noon sun plunges seventy-five percent of the wide 16:9 frame into crushed pitch-black architectural shadow while slicing a single narrow blazing chalk-white sunbeam diagonally across raw asphalt with zero muddy mid-grey mush. Shot with a 50mm lens 5.5 meters back under the dark overpass looking straight across at level 0 degrees pitch, horizon on the lower third, strictly upright concrete piers and zero roll. Striding briskly leftward through that solitary narrow band of hard midday sunlight in sharp 75-degree side profile ignoring the camera, [SUBJECT_1] wears a tailored dark monochrome travel coat and boots rendered purely in crisp silver-halide black-and-white; one hand swings naturally mid-stride while the other carries a single matte vermilion-red unprinted paper shopping bag — the ONLY colored object in the entire monochrome frame. Heavy analog silver-halide film grain, stark poured-concrete formwork seams, and crisp specular glints along sunlit coat edges.",
+    "tags": [
+      "film",
+      "landscape",
+      "bw",
+      "50mm-bw-selective",
+      "dramatic",
+      "50mm",
+      "explicit-medium"
+    ],
+    "name": "高架桥粗粒黑白孤红留色",
+    "pool": "film",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1664x944",
+    "subject_count": 1,
+    "mood": "dramatic",
+    "lens": "50mm_bw_selective",
+    "carrier": "先锋粗颗粒高反差银盐黑白街拍 + 单点朱红留色；巨型粗野主义混凝土高架桥墩将七成半画面压入死黑阴影，正午硬光斜切出唯一炽白通道",
+    "palette": "80% 压黑混凝土巨柱阴影与粉白强晒沥青纯黑白基调 + 20% 手中唯一哑光朱红纸袋高对比点缀",
+    "seam_flaws": "高感光黑白银盐粗颗粒与暗部压黑噪点、粗野混凝土桥墩模板接缝与风化水渍、强光沥青路面粗糙石砾与鞋底微尘",
+    "char_rule": "单主体三锚点降噪以纯黑白银盐影调呈现，75度侧身快步穿过窄光束不看镜头，全身仅手提无字哑光朱红纸袋保留唯一实色，边缘承接正午硬切高光",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "1344x768"
+  },
+  {
+    "id": "F71",
+    "title": "深夜暴雨高架站台超宽孤影",
+    "lane": "light",
+    "caption_blueprint": "Ultra-wide 21:9 architectural minimalist cinema frame on an empty rain-lashed elevated railway platform at midnight. Torrential wind-driven rain, colossal dark slate-steel canopy girders stretching into deep linear perspective, and gleaming flooded steel tracks swallow eighty-eight percent of the frame while two distant cold-white approaching express train headlights bloom softly through the storm mist. Cold midnight storm overcast drops four stops darker under the cavernous steel roof overhang while drenched reflective concrete and falling rain streaks catch stark silver specular glints. Shot on a 24mm ultra-wide cinema lens 16 meters down the empty platform at waist height, looking straight ahead level at 0 degrees pitch, horizon at mid-height with strong central vanishing point along the flooded rails and zero roll. Standing solitary and diminutive well inside the wet yellow tactile safety line on the right third occupying only one-third of frame height, [SUBJECT_1] is seen strictly from behind in three-quarter rear profile watching the distant blooming headlights, long coat hem and hair whipping sharply leftward in the storm wind with crisp wet-concrete floor reflections beneath dark boots. Crisp bouncing raindrop splashes, damp steel rust seams, and subtle anamorphic rain mist.",
+    "tags": [
+      "film",
+      "ultrawide",
+      "anamorphic",
+      "wide",
+      "24mm-anamorphic-wide",
+      "moody",
+      "24mm"
+    ],
+    "name": "深夜暴雨高架站台超宽孤影",
+    "pool": "film",
+    "track": "light",
+    "aspect": "ultrawide",
+    "canvas": "1664x704",
+    "subject_count": 1,
+    "mood": "moody",
+    "lens": "24mm_anamorphic_wide",
+    "carrier": "21:9 超宽银幕建筑极简电影摄影；深夜倾盆暴雨中的巨型高架铁道钢桁架顶棚与积水铁轨吞噬88%画面，远处列车冷白双灯穿透雨幕，单薄背影孤立黄线内",
+    "palette": "80% 深夜冷板岩钢构顶棚与积水暗青混凝土基调 + 20% 湿滑明黄盲道安全线与远景冷白车灯雾晕点缀",
+    "seam_flaws": "积水水泥地面飞溅的细碎雨滴水花、巨型钢顶棚铆钉接缝的潮湿锈迹与水帘、远景冷白车灯在雨雾中的轻微光晕扩散",
+    "char_rule": "单主体极小比例（仅占画高约1/3）严格以3/4背影隐去正脸置于右三分线黄线内，三锚点降噪换穿深色长风衣，衣摆与发丝被暴雨狂风向左吹拂并映出湿滑地面倒影",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "1664x704"
+  },
+  {
+    "id": "F72",
+    "title": "青绿逆光动态秋千伸腿抓拍",
+    "lane": "light",
+    "caption_blueprint": "High-key backlit 35mm cool-green-tinted 35mm color-negative photograph with airy overexposed white-cyan sky bloom, natural film grain, and soft cyan-green shadow tint across foliage. Shot from a dynamic slightly low 28mm wide-angle perspective three meters ahead, camera slightly tilted to echo swinging momentum with horizon low in the bottom quarter. Diagonal steel swing chains and a warm amber-yellow crossbar slash across the frame, dividing bright blown-out sky from soft bokeh park trees and chain-link fencing. Swinging high toward the upper-left corner, [SUBJECT_1] leans back gripping the chains while kicking both legs sharply toward the upper-left foreground lens so the sneakers and white socks loom large with natural motion blur and partial left-edge cropping. Crisp rim light hugs the silhouette against soft backlit halation.",
+    "tags": [
+      "film",
+      "landscape",
+      "low-angle",
+      "28mm-dynamic-low-angle",
+      "airy-kinetic-summer",
+      "35mm",
+      "28mm",
+      "explicit-medium"
+    ],
+    "name": "青绿逆光动态秋千伸腿抓拍",
+    "pool": "film",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1440x960",
+    "subject_count": 1,
+    "mood": "airy_kinetic_summer",
+    "lens": "28mm_dynamic_low_angle",
+    "carrier": "35mm 富士青绿彩色负片实拍质感，强侧逆光高调过曝天空泛白，高光微晕配细腻负片颗粒，左前景动态虚焦伸腿形成强烈近大远小透视",
+    "palette": "80% 青绿树影与过曝米白浅青高光天空 + 20% 暖橙黄秋千横杠与深藏青织物锚定重心",
+    "seam_flaws": "左前景伸向镜头的鞋尖边缘自然动态拖影与画框硬切、过曝天空与深绿树冠交界处的轻微光学辉光、负片暗部细微青绿颗粒",
+    "char_rule": "单主体三锚点降噪，顺秋千荡起势能向左上大幅伸腿拉出近大远小张力，脸部与衣褶顺侧逆光压柔不强行打平棚光",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/646759196510676174/"
+    },
+    "size": "1248x832"
+  },
+  {
+    "id": "F73",
+    "title": "中画幅暗调巨伞褶皱雕塑剪影",
+    "lane": "light",
+    "caption_blueprint": "Dramatic chiaroscuro medium-format analog studio photograph against a finely grained matte cool-grey plaster backdrop, sculpted by a strong soft overhead key light from the upper left while the right edge and underside of the canopy sink three stops into deep charcoal shadow. Eye-level medium shot four paces back, camera strictly level with zero tilt and zero horizon line. The pointed tip of a massive crisp pleated parasol touches near the top edge with tight breathing room, its ribbed radiating canopy angled down to completely veil the face of [SUBJECT_1], shifting all visual tension onto structural geometry. Below the deep shadow pocket under the umbrella, [SUBJECT_1] stands in subtle three-quarter profile draped in stiff architectural matte-cotton pleated layers that fan toward the lower-left edge and crop boldly off the bottom and left margins. Fine medium-format grain and tactile crisp fabric creases.",
+    "tags": [
+      "film",
+      "portrait",
+      "medium-format",
+      "studio",
+      "85mm-medium-format-studio",
+      "sculptural-chiaroscuro",
+      "explicit-medium"
+    ],
+    "name": "中画幅暗调巨伞褶皱雕塑剪影",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "sculptural_chiaroscuro",
+    "lens": "85mm_medium_format_studio",
+    "carrier": "中画幅黑白灰调胶片棚拍质感，哑光细腻冷灰颗粒墙面，左上方强柔光打出戏剧性明暗反差，硬挺厚磅棉布与折纸感伞面呈现雕塑浮雕肌理",
+    "palette": "80% 冷调哑光中灰背景与雾霾灰蓝褶皱体块 + 20% 伞顶纯净冷白高光与伞下深炭黑阴影",
+    "seam_flaws": "伞尖紧贴上画框边缘的极限呼吸留白、厚磅棉布折痕处微细纤维哑光颗粒、深炭黑伞底暗部与冷灰背景墙的自然影调衰减",
+    "char_rule": "巨大褶皱伞面直接遮去半张脸或整张脸，强制去面孔化，用伞骨放射线与服装硬挺折纸褶皱构成雕塑级明暗对比",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/722546333973032376/"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "F75",
+    "title": "薄荷圆桌双杯手影顶视斜阳",
+    "lane": "light",
+    "caption_blueprint": "Poetic 90-degree top-down 35mm-film still-life photograph looking straight down onto a matte pastel mint-green painted cafe tabletop, zero horizon line. Low-angle hard late-afternoon sunlight rakes diagonally from the side, casting razor-sharp cool cyan-grey elongated shadows across the matte surface. Placed slightly off-center above the middle sit two simple white porcelain cups filled with glossy dark coffee, accompanied by a small {{PROP_SLOT}}. Rather than showing full bodies, only the hands and wrists of [SUBJECT_1] and [SUBJECT_2] reach gently in from the top and bottom edges of the frame, casting dramatic intertwined hand shadows across the mint table as a poetic non-solid foreground frame. Fine matte paint grain, specular coffee surface glint, and crisp analog film tones.",
+    "tags": [
+      "film",
+      "portrait",
+      "overhead",
+      "50mm-90deg-overhead-still",
+      "poetic-afternoon-stillness",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "薄荷圆桌双杯手影顶视斜阳",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1056x1408",
+    "subject_count": 2,
+    "mood": "poetic_afternoon_stillness",
+    "lens": "50mm_90deg_overhead_still",
+    "carrier": "90 度垂直上帝视角 35mm 胶片实拍，哑光薄荷绿漆面圆桌受低角度硬质斜阳照射，拉出锐利修长冷青色双人手影与瓷杯投影",
+    "palette": "80% 哑光薄荷浅绿漆面圆桌 + 20% 深褐黑咖啡光泽、纯白瓷杯与冷青色长影",
+    "seam_flaws": "哑光薄荷桌漆细微使用擦痕、白瓷杯底与桌面接缝处的深色接触影、低角度斜阳拉出的手影边缘微弱色散",
+    "char_rule": "极简留白拍法：双角色仅以从上下画框伸入的手部/袖口与桌上拉长的修长剪影互动出场，绝不强行塞入全身或正脸",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/64387469669059692/"
+    },
+    "size": "864x1152"
+  },
+  {
+    "id": "F76",
+    "title": "晴空沙地凌空踢球大留白瞬影",
+    "lane": "light",
+    "caption_blueprint": "Minimalist sun-drenched 35mm color-negative photograph with vast open breathing room, shot from a low eye-level angle eight paces back with a strictly level horizon line pushed low into the bottom quarter. The entire upper two-thirds is an unbroken expanse of clear matte cobalt-blue sky with fine analog grain and soft lens micro-vignetting. Compressed cleanly along the sunlit pale cream-beige sand at the bottom, [SUBJECT_1] in crisp red-and-white striped athletic attire leaps mid-air kicking a {{PROP_SLOT}} with lively momentum, casting a compact hard-edged dark shadow directly beneath on the warm sand under harsh midday sunlight. Delicate soft-edge film halation, warm sand grit, and effortless negative space.",
+    "tags": [
+      "film",
+      "portrait",
+      "35mm-low-horizon-minimal",
+      "bright-minimal-kinetic",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "晴空沙地凌空踢球大留白瞬影",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "bright_minimal_kinetic",
+    "lens": "35mm_low_horizon_minimal",
+    "carrier": "35mm 彩色负片极简大留白低机位仰拍，上方保留三分之二纯净钴蓝晴空，主体与道具压缩于底端三分之一浅米白沙地，正午硬光投出紧凑深影",
+    "palette": "80% 纯净钴蓝无云晴空与浅米白沙地 + 20% 红白条纹运动服与紧凑纯黑地面投影",
+    "seam_flaws": "35mm 彩色负片在纯蓝天空中的细微均匀颗粒、正午强光下白衣边缘轻微柔焦辉光、沙地扬起的零星细尘",
+    "char_rule": "主体严格压在底部三分之一以内，用腾空瞬间与上方三分之二纯钴蓝天空形成极简呼吸反差",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/971299844649300639/"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "F77",
+    "title": "贴地追随动态模糊滑板街拍",
+    "lane": "light",
+    "caption_blueprint": "Warm golden-hour analog 35mm-film street photograph shot from an ultra-low ground-skimming panning perspective with slow shutter motion blur, square framing tilted dynamically so distant city towers lean toward the upper left. Warm amber late-afternoon side-backlight washes across coarse gritty asphalt and streaks passing traffic into glowing caramel motion trails. Skimming right past the lower-right foreground lens on spinning urethane wheels, [SUBJECT_1] rides a skateboard in relaxed dark denim and loose layered streetwear, body crisp from panning while the pavement, passing cars, and horizon melt into kinetic directional blur. Vintage warm yellow color cast, heavy film grain, and raw street energy.",
+    "tags": [
+      "film",
+      "square",
+      "panning",
+      "24mm-ground-panning-shutter",
+      "golden-hour-motion-blur",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "贴地追随动态模糊滑板街拍",
+    "pool": "film",
+    "track": "light",
+    "aspect": "square",
+    "canvas": "1200x1200",
+    "subject_count": 1,
+    "mood": "golden_hour_motion_blur",
+    "lens": "24mm_ground_panning_shutter",
+    "carrier": "复古暖黄偏色粗颗粒彩色负片，贴地超低机位慢门追随仰拍，黄昏侧逆光与高速动态拖影交融，右下前景紧贴滑板轮、城市楼宇向左上方倾斜掠过",
+    "palette": "80% 暖沙灰柏油路面与青灰黄昏天空 + 20% 深靛蓝牛仔与焦糖暖橙拖影车流",
+    "seam_flaws": "慢门追随拍摄造成的路面与背景车流拉丝拖影、前景滑板轮边缘微细失焦、复古负片暗部暖黄噪点",
+    "char_rule": "人物保持追随快门下的相对清晰核心，脚下滑板紧贴右下底边，让高速流动的模糊街景托起速度感",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/603060206398869530/"
+    },
+    "size": "1024x1024"
+  },
+  {
+    "id": "F81",
+    "title": "深夜斑马线机顶直闪双人腾空",
+    "lane": "light",
+    "caption_blueprint": "Raw nocturnal 35mm-film street snapshot fired with harsh on-camera direct flash at high ISO, slightly tilted high-angle framing looking across a deserted midnight crosswalk. Crisp diagonal white zebra stripes cut across dark wet asphalt in the foreground while parked transit buses and city buildings in the rear sink three stops into murky grainy dark pine-green night shadow. Frozen mid-leap high above the painted stripes by the blunt flash burst, [SUBJECT_1] and [SUBJECT_2] in loose stark white tees and dark trousers twist playfully in midair, casting hard flash drop-shadows onto the road behind them. Gritty green-tinted night grain, slight flash falloff, and candid midnight energy.",
+    "tags": [
+      "film",
+      "portrait",
+      "direct-flash",
+      "flash",
+      "28mm-direct-flash-night",
+      "raw-nocturnal-youth",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "深夜斑马线机顶直闪双人腾空",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 2,
+    "mood": "raw_nocturnal_youth",
+    "lens": "28mm_direct_flash_night",
+    "carrier": "35mm 高感光夜间直闪胶片街拍，微俯倾构图，机顶硬闪光灯将前景腾空双人与斜向白斑马线打亮，背景巴士与楼宇沉入三档深墨绿夜幕并布满粗颗粒",
+    "palette": "80% 深墨绿黑夜幕、暗沉沥青与隐约远景巴士 + 20% 硬直闪打亮的纯白 T 恤与斜向白色斑马线",
+    "seam_flaws": "高感光夜间 35mm 胶片暗部泛绿粗颗粒、机顶硬直闪在人物背后投下的短促黑硬影、远景暗部自然衰减失焦",
+    "char_rule": "双主体均着高反差浅白上衣承接机顶硬闪光，保持真实凌空失衡动态，背景严禁补光成赛博霓虹夜景",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/1050675788064459493/"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "G16",
+    "title": "红白几何折纸解构竖海报",
+    "lane": "light",
+    "caption_blueprint": "High-key avant-garde geometric graphic illustration isolated on a clean pure-white background, rendered with razor-sharp black architectural ink lines and flat matte color blocks of crimson-red, pale icy blue-grey, and warm off-white. Eye-level full-body graphic framing five paces back, camera level with zero tilt and horizon in the lower third. Centered within a towering faceted whirlwind of oversized origami-like crimson and icy-white polygonal triangular shards, delicate red dashed fold lines, and trailing zig-zag white paper ribbons, [SUBJECT_1] gazes sharply left with calm determination, wearing deconstructed red-and-white layered geometric attire and holding a slender diagonal black rod that echoes the angular cut of the surrounding planes. Brightest highlights sit on the crisp white polygonal paper facets with a flat matte graphic print finish.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "flat-graphic",
+      "minimal",
+      "explicit-medium"
+    ],
+    "name": "红白几何折纸解构竖海报",
+    "pool": "graphic",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "960x1360",
+    "subject_count": 1,
+    "mood": "minimal",
+    "lens": "flat_graphic",
+    "carrier": "先锋平面几何纸艺构成，极净纯白纸底叠加剃刀般锐利的建筑级黑墨细线、红色虚线折痕标线与哑光绯红/冰蓝灰折纸三角面，全幅无渐变平涂哑光印制",
+    "palette": "80% 洁白底纸与冰蓝灰、暖米白几何折纸多面体，20% 哑光绯红专色折面、细红虚线折痕与纯黑细线",
+    "seam_flaws": "建筑级细墨线交汇处极轻微手工出头、红色虚线折痕标线轻微间断节奏、大面积哑光平涂纸面微弱颗粒",
+    "char_rule": "主体衣摆与轮廓被彻底几何折面化，与环绕四周的红白折纸碎片、虚线折痕共用同一套建筑黑细线与哑光平涂色块",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "832x1184"
+  },
+  {
+    "id": "G43",
+    "title": "钴蓝明黄多格漫画破框角色海报",
+    "lane": "spatial",
+    "caption_blueprint": "Flat vibrant pop-art editorial poster layout printed on crisp matte uncoated paper with bold cobalt-blue and sunshine-yellow color-block panels separated by sharp black comic-panel borders. A single bold oversized vertical display title {{TITLE_TEXT}} runs cleanly down the upper-right cobalt strip, while the left margin and bottom corners are anchored strictly by minimalist solid black hairline rules, small geometric registration crosses, and clean yellow-and-cobalt color bars with zero small text or barcodes. Breaking dramatically out of the central framed panels into the bright margin space, [SUBJECT_1] in {{OUTFIT_SLOT}} leans dynamically forward with crisp cel-shaded ink outlines and high-contrast flat color fills. Clean offset print grain, bold graphic clarity, leaving the remaining margins bare.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "ink-comic",
+      "bold",
+      "explicit-medium"
+    ],
+    "name": "钴蓝明黄多格漫画破框角色海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "928x1664",
+    "subject_count": 1,
+    "mood": "bold",
+    "lens": "ink_comic",
+    "carrier": "竖版明黄、钴蓝与纯白留白三色块平面漫画角色海报，左中纵列四格等宽分格（顶格 0.03-0.23 黑白网点惊慌格、上中格 0.26-0.51 钴蓝彩色情绪格、下中格 0.53-0.74 黑白冷峻眼部特写格、底格 0.77-0.96 黑白零食日常格，均在 Z1），右侧叠压大幅破框全身行进回眸立绘（Z3），右上钴蓝边栏贯通单一巨幅竖排主标题（Z2），其余边距与底角仅以纯几何色条与细黑线锚定",
+    "palette": "80% 纯白边距、黑白漫画网点与炭黑线稿主导，20% 钴蓝色块与明黄底条强对比提亮",
+    "seam_flaws": "黑白漫画格细密网点纸颗粒、粗黑分格边框轻微手绘墨线起伏、钴蓝与明黄色块边缘干脆利落套印",
+    "char_rule": "左侧四格全部转为黑白漫画网点或单色钴蓝底特写以退让层级，右侧全身主体以完整彩色平涂与清晰勾线破框横跨四格，彻底避免视觉打架",
+    "spatial_slots": [
+      {
+        "role": "top_right_vertical_title",
+        "bbox_norm": [
+          0.81,
+          0.019,
+          0.983,
+          0.5
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "panel_4_bottom_mono",
+        "bbox_norm": [
+          0.103,
+          0.769,
+          0.724,
+          0.962
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "panel_2_uppermid_color",
+        "bbox_norm": [
+          0.138,
+          0.26,
+          0.638,
+          0.51
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "panel_1_top_mono",
+        "bbox_norm": [
+          0.138,
+          0.029,
+          0.776,
+          0.231
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "panel_3_lowermid_eyes",
+        "bbox_norm": [
+          0.103,
+          0.529,
+          0.724,
+          0.74
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "fg_right_breakout_subject_1",
+        "bbox_norm": [
+          0.448,
+          0.163,
+          1.0,
+          0.837
+        ],
+        "z_layer": 3
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "928x1664"
+  },
+  {
+    "id": "G54",
+    "title": "90度旋转警示黄波纹金属墙横跑",
+    "lane": "light",
+    "caption_blueprint": "Avant-garde minimalist graphic street photograph built on a 90-degree rotated gravity illusion: eighty-eight percent of the vertical frame is a stark, sun-blasted industrial warning-yellow corrugated metal ground rotated vertically into a sheer horizontal-ridged wall under blazing midday sunlight that carves pitch-black razor shadow lines inside every metal groove. 35mm lens locked strictly perpendicular to the yellow steel surface at zero pitch, horizon completely absent, crisp f/8 focus edge-to-edge. Appearing suspended sideways mid-sprint horizontally across the corrugated ridges near center, [SUBJECT_1] leans forward in an energetic running stride wearing dark casual streetwear, casting a razor-sharp jet-black contact shadow directly beneath their sneakers and coat onto the yellow steel. Brightest highlight sits on metallic corrugated crests, stopping short of blowing out. Authentic crisp industrial metal grain and subtle paint scuffs.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "perpendicular",
+      "35mm-perpendicular",
+      "playful",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "90度旋转警示黄波纹金属墙横跑",
+    "pool": "graphic",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1056x1488",
+    "subject_count": 1,
+    "mood": "playful",
+    "lens": "35mm_perpendicular",
+    "carrier": "先锋极简街头平面错视摄影；将烈日炙烤的工业警示黄波纹钢板地面90度垂直旋转为占幅88%的陡峭巨墙，正午强硬顶光在每道金属波谷与奔跑主体下方刻出刀锋般纯黑硬影",
+    "palette": "80% 高纯度工业警示黄波纹金属单色几何背景 + 20% 深藏青连帽衣与刀锋纯黑硬投影强对比",
+    "seam_flaws": "警示黄工业波纹钢板表面的微弱划痕与油漆颗粒、每道波纹凹槽内均匀平行的纯黑硬阴影、鞋底与钢板间紧贴的锐利接触影",
+    "char_rule": "单主体三锚点降噪换穿深色街头运动装，整体顺应90度旋转重力方向横置奔跑，必须紧贴金属表面投出真实硬黑投影以锁定错视可信度",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "864x1216"
+  },
+  {
+    "id": "G60",
+    "title": "朱红圆点遮面孔版拼贴志海报",
+    "lane": "spatial",
+    "caption_blueprint": "Raw underground Risograph zine collage poster on aged warm off-white fibrous newsprint paper with heavy halftone dot grain, stray black ink splatters, and crisp misregistered overprint edges, zero horizon line. Anchoring the lower-center foreground in gritty high-contrast charcoal-and-indigo duotone shadow, [SUBJECT_1] crouches angled slightly left with sneakers resting near the bottom margin. Stamped boldly directly over the head as a stark defaced graphic symbol sits a solid flat vermilion-red circle disc. Layered around the silhouette in an asymmetric zine grid are vertical expressive vermilion brush-calligraphy {{TITLE_TEXT}} in the upper right, fine monochrome manga line-art scraps on the left, a bold cobalt-blue halftone geometric paper swatch, abstract monochrome arrow cutouts, and tactile paper tear seams. Tactile Risograph ink grain and matte newsprint finish.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "risograph",
+      "collage",
+      "flat-risograph-collage",
+      "raw-underground-zine",
+      "explicit-medium"
+    ],
+    "name": "朱红圆点遮面孔版拼贴志海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1056x1408",
+    "subject_count": 1,
+    "mood": "raw_underground_zine",
+    "lens": "flat_risograph_collage",
+    "carrier": "Risograph 孔版印刷与旧报纸杂志拼贴海报，显著粗网点噪点、黑色墨渍飞溅与泛黄纸纤维肌理；实心朱红圆点直接覆盖遮挡人物头部形成去面孔化视觉符号",
+    "palette": "80% 做旧米黄纸底与炭黑深靛蓝高对比剪影 + 20% 高饱和朱红实心圆点、竖排狂草墨字与零星钴蓝贴纸碎块",
+    "seam_flaws": "Risograph 双色套印边缘微细错位、做旧米白纸面散落的黑色墨渍飞点与纤维斑点、拼贴剪报碎块参差的手撕毛边",
+    "char_rule": "人物整体降噪为高反差炭黑/深靛蓝粗颗粒印刷剪影，头部被实心朱红圆点硬切遮盖，靠蹲姿轮廓与服装色块辨识身份",
+    "spatial_slots": [
+      {
+        "role": "paper_collage_bg_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "left_manga_scrap_z1",
+        "bbox_norm": [
+          0.04,
+          0.14,
+          0.34,
+          0.62
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "subject_1_crouch_silhouette_z2",
+        "bbox_norm": [
+          0.22,
+          0.28,
+          0.78,
+          0.96
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "vermilion_dot_mask_z3",
+        "bbox_norm": [
+          0.34,
+          0.2,
+          0.64,
+          0.44
+        ],
+        "z_layer": 3
+      },
+      {
+        "role": "vertical_brush_title_z3",
+        "bbox_norm": [
+          0.7,
+          0.08,
+          0.94,
+          0.56
+        ],
+        "z_layer": 3
+      },
+      {
+        "role": "blue_halftone_swatch_z3",
+        "bbox_norm": [
+          0.68,
+          0.6,
+          0.94,
+          0.86
+        ],
+        "z_layer": 3
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/1048775831974772608/"
+    },
+    "size": "1056x1408"
+  },
+  {
+    "id": "G61",
+    "title": "街头实拍斑马线×明黄涂鸦混媒海报",
+    "lane": "spatial",
+    "caption_blueprint": "Mixed-media independent exhibition flyer colliding a slightly motion-blurred low-fi 35mm street photograph with bold flat hand-drawn marker illustration. Shot from a slight high angle looking diagonally across a shaded urban crosswalk with worn cream-white zebra stripes sweeping across the lower foreground and muted warm purple-grey asphalt receding into soft blur. Breaking straight over the right half of the real street photo and cropping off the right edge is a giant flat-colored canary-yellow and amber-yellow comic drawing of [SUBJECT_1] drawn with thick expressive black marker outlines and flat solid matte ink fills, whose bold yellow graphic lines physically interlock with the painted crosswalk stripes below. A clean bold white sans-serif display title {{TITLE_TEXT}} anchors the upper-left dark street shadow, balanced by a minimal solid black-and-white geometric square emblem in the bottom-right corner. Authentic analog street grain meets raw flat print ink.",
+    "tags": [
+      "graphic",
+      "landscape",
+      "mixed-media",
+      "street",
+      "35mm-street-mixed-media",
+      "playful-street-flyer",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "街头实拍斑马线×明黄涂鸦混媒海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "landscape",
+    "canvas": "1440x960",
+    "subject_count": 1,
+    "mood": "playful_street_flyer",
+    "lens": "35mm_street_mixed_media",
+    "carrier": "低保真 35mm 街头动态虚焦实拍底图×粗黑马克笔扁平明黄手绘涂鸦叠加，独立艺术展传单（Flyer）版式，左上醒目纯白无衬线主标题与右下极简黑白几何方印锚定四角",
+    "palette": "80% 街头暖紫灰暗部、米白斑马线与大面积平涂明黄/琥珀黄涂鸦 + 20% 粗黑手绘轮廓线与局部深红蓝紫实景细节",
+    "seam_flaws": "实拍底图的轻微动态拖影与暗部胶片噪点、粗黑马克笔手绘涂鸦线条轻微抖动毛边、手绘明黄色块与真实斑马线漆面的跨次元硬切接缝",
+    "char_rule": "主体完全转为无立体光影的粗黑线扁平明黄/双色涂鸦态，从右侧破框压在虚焦真实街景上，形成强烈虚实媒介碰撞",
+    "spatial_slots": [
+      {
+        "role": "street_crosswalk_photo_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "top_left_title_z2",
+        "bbox_norm": [
+          0.04,
+          0.06,
+          0.34,
+          0.26
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "right_yellow_doodle_subject_z2",
+        "bbox_norm": [
+          0.46,
+          0.08,
+          1.0,
+          0.96
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "bottom_right_emblem_z3",
+        "bbox_norm": [
+          0.89,
+          0.8,
+          0.97,
+          0.94
+        ],
+        "z_layer": 3
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/524458319129984031/"
+    },
+    "size": "1440x960"
+  },
+  {
+    "id": "G62",
+    "title": "青花蓝晒留白阵列徽章长海报",
+    "lane": "spatial",
+    "caption_blueprint": "Minimalist tall oriental print-editorial poster on matte warm ivory xuan paper in crisp cobalt-indigo blue and tiny vermilion seal accents, strictly flat orthographic print with flat solid matte ink fills. The upper 30 percent stays expanses of serene empty ivory paper anchored only in the upper-left by refined serif display title {{TITLE_TEXT}} paired with a crisp hairline cobalt rule and pinpoint vermilion seal. Filling the lower 66 percent in razor-precise order is a 4-column by 6-row grid of twenty-four circular woodblock-style cyanotype medallions alternating blue-on-white and white-on-blue, encoding repeating botanical motifs, tiny silhouettes of [SUBJECT_1], and miniature {{PROP_SLOT}} emblems with delicate hand-carved line pressure. Alongside each circular medallion sits a clean pinpoint vermilion seal dot. Subtle handmade paper fibers and crisp ink absorption.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "flat-orthographic-print",
+      "serene-editorial-oriental",
+      "explicit-medium"
+    ],
+    "name": "青花蓝晒留白阵列徽章长海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "864x1664",
+    "subject_count": 1,
+    "mood": "serene_editorial_oriental",
+    "lens": "flat_orthographic_print",
+    "carrier": "宣纸质感青花釉下彩/蓝晒木刻版画极简长海报，顶部保留 30% 纯净象牙白呼吸留白，下方规整排列 4 列×6 行共 24 枚阴阳刻深钴蓝圆形纹样徽章，点缀极微朱砂红印",
+    "palette": "80% 纯净宣纸象牙白留白底纸 + 20% 深钴蓝/青花蓝阴阳刻纹样与极微量朱砂红微印",
+    "seam_flaws": "手工宣纸极细微的米白纤维纹理、木刻雕版深钴蓝线条边缘轻微顿挫与吸墨浓淡不均、朱砂红微印极轻的边缘渗油感",
+    "char_rule": "角色高度符号化为青花/蓝晒单色阴阳刻剪影或徽章意象，彻底服从 4×6 东方极简秩序网格与顶部三成纯白留白",
+    "spatial_slots": [
+      {
+        "role": "xuan_paper_base_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "top_left_title_block_z1",
+        "bbox_norm": [
+          0.08,
+          0.06,
+          0.62,
+          0.22
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "grid_24_medallions_z2",
+        "bbox_norm": [
+          0.07,
+          0.3,
+          0.93,
+          0.95
+        ],
+        "z_layer": 2
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/1092122978420767154/"
+    },
+    "size": "864x1664"
+  },
+  {
+    "id": "G65",
+    "title": "原宿电车直闪街拍复古杂志封面",
+    "lane": "spatial",
+    "caption_blueprint": "Authentic late-90s Tokyo street-fashion magazine cover printed on slightly glossy coated paper with gritty analog film grain. Shot straight ahead at eye level inside a commuter train car lit by cool fluorescent tubes plus harsh direct on-camera flash, with stainless steel handrails and hanging straps anchoring the right side. Standing full-body slightly left of center in eclectic layered monochrome street fashion and an olive-green crossbody bag, [SUBJECT_1] gazes straight into the flash with cool deadpan attitude. Spanning the top margin sits a giant chunky neon-pink masthead {{TITLE_TEXT}}, while bold hand-drawn white graphic doodle arrows, star stickers, and crisp blank paper-cutout tape strips frame the figure across the margins with zero small text. Crisp halftone print texture and authentic flash falloff.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "flash",
+      "editorial",
+      "35mm-flash-train-editorial",
+      "y2k-street-zine-cover",
+      "explicit-medium"
+    ],
+    "name": "原宿电车直闪街拍复古杂志封面",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1040x1488",
+    "subject_count": 1,
+    "mood": "y2k_street_zine_cover",
+    "lens": "35mm_flash_train_editorial",
+    "carrier": "90s-Y2K 东京街拍铜版纸杂志封面，电车车厢冷荧光灯叠机顶硬直闪，右侧竖杆与吊环锚定竖向构图，顶部粗体荧光粉刊头配四周白色手绘箭头、星形涂鸦与留白贴纸条",
+    "palette": "80% 冷白银灰电车车厢与黑白撞色层叠穿搭 + 20% 荧光粉巨型刊头、军绿斜挎包与白色手写批注",
+    "seam_flaws": "铜版纸杂志印刷细微网点颗粒、车厢不锈钢竖杆硬直闪高光反射、四周白色手写标注贴纸随性倾斜排布",
+    "char_rule": "人物全身入镜并采用层叠街头穿搭而非标准制服，直面硬直闪保持冷淡酷感，四周留出空间给白色手绘箭头、星形涂鸦与留白贴纸条",
+    "spatial_slots": [
+      {
+        "role": "train_interior_bg_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "subject_1_fullbody_z1",
+        "bbox_norm": [
+          0.18,
+          0.18,
+          0.76,
+          0.96
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "top_neon_pink_masthead_z2",
+        "bbox_norm": [
+          0.05,
+          0.02,
+          0.95,
+          0.18
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "graphic_sticker_doodles_z3",
+        "bbox_norm": [
+          0.03,
+          0.22,
+          0.97,
+          0.92
+        ],
+        "z_layer": 3
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/785174516332279480/"
+    },
+    "size": "1056x1504"
+  },
+  {
+    "id": "G66",
+    "title": "朱红藏青放射涡旋剪影丝网海报",
+    "lane": "spatial",
+    "caption_blueprint": "Classic modernist flat silkscreen exhibition poster in landscape orientation printed on matte uncoated heavy poster stock with flat solid matte ink fills. Against a sweeping solid matte vermilion-red ground covering the entire canvas, bold deep navy-blue graphic silhouettes radiate outward from a center-left vortex in a rhythmic pinwheel repetition—interlocking stylized profiles and dynamic stride limbs of [SUBJECT_1] using pure positive-negative figure-ground illusion. Anchoring the right column in strict grid-aligned modernist-Japanese typographic alignment sits crisp stark-white display lettering {{TITLE_TEXT}} above two crisp parallel horizontal stark-white modernist divider rules anchoring the lower-right margin. Crisp matte silkscreen ink edge and velvety paper grain.",
+    "tags": [
+      "graphic",
+      "landscape",
+      "flat-orthographic-silkscreen",
+      "modernist-optical-silkscreen",
+      "explicit-medium"
+    ],
+    "name": "朱红藏青放射涡旋剪影丝网海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "landscape",
+    "canvas": "1440x960",
+    "subject_count": 1,
+    "mood": "modernist_optical_silkscreen",
+    "lens": "flat_orthographic_silkscreen",
+    "carrier": "现代主义哑光丝网印刷横版海报，高饱和朱红底盘配藏青正负形旋转放射剪影阵列，纯平涂零光影，右侧反白精炼标题与底栏反白几何细线与色块严格对齐网格",
+    "palette": "80% 高饱和哑光朱红底盘与深藏青纯色剪影 + 20% 纯白反白现代主义标题与底栏反白几何细线",
+    "seam_flaws": "哑光丝网印刷朱红底色极微细油墨肌理、藏青正负形尖角处的干净套印锐边、反白几何细线与网格基线严丝合缝",
+    "char_rule": "主体高度提纯为深藏青纯色剪影并参与几何涡旋放射阵列，严禁画回写实立体高光与细节五官",
+    "spatial_slots": [
+      {
+        "role": "vermilion_ground_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "navy_radial_vortex_silhouettes_z1",
+        "bbox_norm": [
+          0.04,
+          0.06,
+          0.68,
+          0.94
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "right_white_title_grid_z2",
+        "bbox_norm": [
+          0.7,
+          0.14,
+          0.95,
+          0.62
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "bottom_divider_rules_z2",
+        "bbox_norm": [
+          0.7,
+          0.78,
+          0.95,
+          0.92
+        ],
+        "z_layer": 2
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/4600216001692284480/"
+    },
+    "size": "1440x960"
+  },
+  {
+    "id": "G70",
+    "title": "复古凹版锯齿齿孔邮票版式",
+    "lane": "spatial",
+    "caption_blueprint": "Nostalgic 1970s vintage postage-stamp print layout resting flat against a subtle warm neutral surface, framed cleanly on all four sides by scalloped cream-white perforated stamp edges, zero horizon line. Inside the inner printed border on softly faded dusty slate-blue offset paper with delicate intaglio line engraving and gentle watercolor bleed, [SUBJECT_1] is rendered as a refined low-contrast mid-century botanical-style portrait surrounded by pale blush plum blossoms and {{PROP_SLOT}}. Completing the classic philatelic typography are right-aligned crisp ink serif lettering {{TITLE_TEXT}} in the upper corner, and a single bold clean vintage numeral along the bottom-right corner leaving the remaining margins bare. Authentic yellowed paper fibers, fine engraved dot screen, and gentle vintage ink fade.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "flat-intaglio-stamp-print",
+      "nostalgic-vintage-philately",
+      "explicit-medium"
+    ],
+    "name": "复古凹版锯齿齿孔邮票版式",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1040x1408",
+    "subject_count": 1,
+    "mood": "nostalgic_vintage_philately",
+    "lens": "flat_intaglio_stamp_print",
+    "carrier": "1970s 泛黄胶版纸纤维与凹版网点复古邮票版式，四周锯齿邮票齿孔天然框定画幅，低反差褪色灰蓝底色配淡粉水彩晕染与经典衬线面值排版",
+    "palette": "80% 褪色灰蓝底色与泛黄米白锯齿齿孔边 + 20% 淡粉花卉水彩晕染与墨色衬线文字",
+    "seam_flaws": "四周锯齿状邮票齿孔边缘微细纸纤维毛边、泛黄胶版纸轻微褪色不均、淡粉水彩与凹版细墨线的手工套印质感",
+    "char_rule": "人物转为低饱和 70 年代复古邮票凹版雕线与淡彩晕染画风，居中沉稳构图，完全服从邮票齿孔与面值排版秩序",
+    "spatial_slots": [
+      {
+        "role": "perforated_stamp_border_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "faded_blue_inner_field_z1",
+        "bbox_norm": [
+          0.08,
+          0.07,
+          0.92,
+          0.93
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "subject_1_botanical_center_z2",
+        "bbox_norm": [
+          0.16,
+          0.18,
+          0.84,
+          0.8
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "stamp_title_and_denomination_z3",
+        "bbox_norm": [
+          0.1,
+          0.09,
+          0.9,
+          0.9
+        ],
+        "z_layer": 3
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/790170697154686996/"
+    },
+    "size": "1056x1408"
+  },
+  {
+    "id": "G71",
+    "title": "顶部斜切漫画格大留白电影海报",
+    "lane": "spatial",
+    "caption_blueprint": "Ultra-minimalist indie arthouse print edition printed on tactile warm cream uncoated dowling paper with dramatic breathing room and zero horizon line. Confined strictly to the top quarter of the tall page sits a sharp diagonally sliced black-and-white halftone manga panel depicting an intimate quiet glance between [SUBJECT_1] and [SUBJECT_2] in crisp monochrome ink and soft khaki-grey screen tones. The entire middle half of the poster remains boldly, serenely empty warm cream paper with faint natural paper flecks. Anchoring the lower margin in balanced asymmetry sits expressive heavy black brush-calligraphy title {{TITLE_TEXT}} on the lower right counterweighted by a minimal horizontal thin black rule and small red seal square neatly aligned on the lower left. Tactile matte book-paper grain and sharp ink impression.",
+    "tags": [
+      "graphic",
+      "portrait",
+      "poster",
+      "flat-minimal-manga-poster",
+      "quiet-indie-cinema-poster",
+      "explicit-medium"
+    ],
+    "name": "顶部斜切漫画格大留白电影海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 2,
+    "mood": "quiet_indie_cinema_poster",
+    "lens": "flat_minimal_manga_poster",
+    "carrier": "粗糙复古暖米白道林纸极简大留白电影海报，顶部四分之一以斜切黑白网点分镜漫画框起主视觉，中部大面积彻底留空，底部左印右字非对称粗体书法标题稳重压角",
+    "palette": "80% 暖米白复古道林纸大面积留白 + 20% 纯黑网点漫画墨线、卡其灰调与底部粗体书法大字",
+    "seam_flaws": "复古暖米白道林纸表面零星极微细植物纤维斑点、顶部斜切漫画框粗黑墨线边缘手绘感、黑白网点颗粒与大面积纯白纸面的克制留白",
+    "char_rule": "双主体被克制地收束在顶部四分之一斜切黑白漫画格内，绝不向中部大留白溢出，用极致留白拉满独立文艺电影高级感",
+    "spatial_slots": [
+      {
+        "role": "cream_paper_empty_field_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "top_diagonal_manga_panel_z1",
+        "bbox_norm": [
+          0.06,
+          0.04,
+          0.94,
+          0.3
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "bottom_left_seal_rule_z2",
+        "bbox_norm": [
+          0.08,
+          0.8,
+          0.48,
+          0.93
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "bottom_right_brush_title_z2",
+        "bbox_norm": [
+          0.52,
+          0.76,
+          0.92,
+          0.94
+        ],
+        "z_layer": 2
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/241435230019949523/"
+    },
+    "size": "1024x1536"
+  },
+  {
+    "id": "C38",
+    "title": "手机取景框破壁鞋底踩镜",
+    "lane": "spatial",
+    "caption_blueprint": "Clever surreal outdoor photo-manipulation shot from ground level looking upward at a bright summer blue sky with puffy white clouds, green lakeside trees on the left, and distant mountains along the bottom horizon, camera pitched upward with zero roll. Floating tilted slightly right across the open sky is a crisp white-bordered transparent smartphone camera viewfinder interface complete with minimal translucent corner brackets, a sleek dark translucent lower bar with a single crisp round white shutter button, and zero tiny UI text. Standing inside the floating viewfinder frame, [SUBJECT_1] plants one foot on the wooden dock below while kicking the other leg forcefully forward so a giant foreshortened sneaker sole bursts straight out past the right viewfinder border into real space. On the lower-left wooden dock outside the frame sits {{PROP_SLOT}}, physically linked by a thin strap or cord running across the screen border into [SUBJECT_1]'s hand. Brightest highlight sits on the white viewfinder frame and sunlit cloud edges, stopping short of blowing out. Clean sunlit editorial illustration seamlessly fused with sharp vector camera overlay.",
+    "tags": [
+      "concept",
+      "portrait",
+      "low-angle",
+      "low-angle-frame-breakout",
+      "surreal",
+      "explicit-medium"
+    ],
+    "name": "手机取景框破壁鞋底踩镜",
+    "pool": "concept",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1040x1504",
+    "subject_count": 1,
+    "mood": "surreal",
+    "lens": "low_angle_frame_breakout",
+    "carrier": "低机位晴空仰拍×悬浮半透明手机相机界面取景框，人物鞋底极端近大远小直接捅穿屏幕边框破壁而出",
+    "palette": "80% 哑光夏日晴空天蓝与蓬松白云 + 15% 半透明手机界面白框与暗灰快门底栏 + 5% 破框鞋底暖米色与左下物件点缀",
+    "seam_flaws": "破框鞋底压盖在手机白边框之上形成的微弱外投影、跨屏绳索穿过界面边框边缘的清晰前后遮挡层次、晴空强日光在鞋底橡胶纹路上的硬质高光",
+    "char_rule": "人物身体须老实受限于悬浮取景框内，唯独踢出的单脚鞋底与牵引物打破第四面墙冲出边界，动作利落有冲击力",
+    "spatial_slots": [
+      {
+        "role": "subject_1_breakout",
+        "bbox_norm": [
+          0.431,
+          0.319,
+          0.969,
+          0.968
+        ],
+        "z_layer": 3
+      },
+      {
+        "role": "phone_viewfinder_frame",
+        "bbox_norm": [
+          0.246,
+          0.202,
+          0.831,
+          0.915
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "dock_prop_slot",
+        "bbox_norm": [
+          0.015,
+          0.628,
+          0.277,
+          0.947
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "sky_lakeside_env",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "832x1216"
+  },
+  {
+    "id": "C51",
+    "title": "巨型毛绒天降陨石",
+    "lane": "spatial",
+    "caption_blueprint": "Surreal comedic editorial illustration shot at low eye level from two meters on a quiet grassy hilltop overlooking the vast curved blue-and-white Earth horizon beneath a starry pitch-black outer space sky, camera strictly level with zero tilt and horizon line in the lower third. Plunging straight down from space into Earth's upper atmosphere across the upper-right sky, a colossal adorable oversized rounded plush {{PROP_SLOT}} larger than continents burns through re-entry wrapped in a blazing ring of fiery orange plasma shockwaves and billowing heat trails. In stark deadpan contrast across the lower-center grassy foreground, [SUBJECT_1] sits calmly sideways hugging their knees in unbothered stillness while warm orange re-entry rim light grazes their back and grass blades, casting cool shadows forward two stops darker. Brightest highlight sits on the incandescent plasma bow shock around the falling giant, stopping short of blowing out. Clean crisp matte-gouache brushwork.",
+    "tags": [
+      "concept",
+      "portrait",
+      "wide",
+      "low-eye-level-wide",
+      "absurd",
+      "explicit-medium"
+    ],
+    "name": "巨型毛绒天降陨石",
+    "pool": "concept",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1008x1552",
+    "subject_count": 1,
+    "mood": "absurd",
+    "lens": "low_eye_level_wide",
+    "carrier": "超现实尺度错位喜剧插画，草坡低视平线俯瞰弯曲地球弧线与深黑太空，前景淡定抱膝静坐，背后巨型绒毛陨石拖着大气层激波坠落",
+    "palette": "80% 哑光深黑星空、柔和草坡绿与弯曲地球钴蓝 + 15% 大气层云白与前景暗部衣褶 + 5% 再入大气层炽烈橙红激波焰光",
+    "seam_flaws": "炽热橙红大气层激波在巨型毛绒表面烘出的焦亮轮廓光、远处弯曲地球薄薄的蓝色大气散射层、草叶尖端沾染的微弱暖橙背光",
+    "char_rule": "前景主体必须保持彻底淡定、毫不在意的抱膝静坐姿态，与背后毁天灭地级尺度的巨型呆萌坠落物形成极致冷面反差，严禁露出惊恐逃跑表情",
+    "spatial_slots": [
+      {
+        "role": "prop_slot_meteor",
+        "bbox_norm": [
+          0.19,
+          0.0,
+          1.0,
+          0.464
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "subject_1",
+        "bbox_norm": [
+          0.159,
+          0.371,
+          0.905,
+          0.928
+        ],
+        "z_layer": 2
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "C58",
+    "title": "干涸白砖空泳池悬浮蓝水板",
+    "lane": "spatial",
+    "caption_blueprint": "Architectural surrealist 16:9 photograph inside an immense bone-dry empty swimming pool lined with crisp white square ceramic tiles and faint blue lane lines under blazing afternoon sunlight. Hovering impossibly in mid-air three meters above the dry pool floor spans a monumental thick horizontal slab of translucent luminous electric ultramarine-blue liquid water with real droplets detaching from its underside, projecting vivid shimmering azure caustic patterns and crisp dark shadows down across the white tiled basin while deep pool corners fall two stops darker into cool blue-grey shadow. 24mm architectural wide-angle lens eight meters back at zero pitch and strictly level zero roll, horizon in the lower third. Standing diminutive and solitary on the gridded white pool floor at lower-right occupying one third of frame height, [SUBJECT_1] is seen from behind in three-quarter view gazing up at the hovering liquid ceiling while bathed in projected blue water caustics. Brightest highlight glints on falling water droplets and sunlit white tiles, stopping short of blowing out. Razor-sharp architectural tile grid and liquid refraction.",
+    "tags": [
+      "concept",
+      "landscape",
+      "24mm-architectural",
+      "surreal",
+      "24mm",
+      "explicit-medium"
+    ],
+    "name": "干涸白砖空泳池悬浮蓝水板",
+    "pool": "concept",
+    "track": "spatial",
+    "aspect": "landscape",
+    "canvas": "1664x944",
+    "subject_count": 1,
+    "mood": "surreal",
+    "lens": "24mm_architectural",
+    "carrier": "16:9 建筑超现实广角摄影；巨大干涸白方砖空泳池上方三米处违背重力悬浮一块厚重发光克莱因蓝液态水板，午后强日照穿透水板在干燥池底与人物外套投下璀璨蓝绿焦散波纹，水滴自底面坠落",
+    "palette": "80% 极简纯白方格瓷砖空泳池与冷灰蓝墙角阴影 + 20% 发光克莱因蓝悬浮水体、焦散光斑与右下暗色小影",
+    "seam_flaws": "悬浮水板底面受表面张力拉扯欲坠的细碎水滴、白瓷砖填缝处被蓝色焦散光斑覆盖的真实明暗起伏、空泳池角落自然衰减的冷灰环境遮蔽",
+    "char_rule": "单主体缩至画高三分之一孤立于右下干涸池底呈背影仰望姿态，衣料必须真实承接上方悬浮水板透射下来的流动蓝色焦散光纹",
+    "spatial_slots": [
+      {
+        "role": "subject_1",
+        "bbox_norm": [
+          0.654,
+          0.559,
+          0.76,
+          0.915
+        ],
+        "z_layer": 2
+      },
+      {
+        "role": "pool_and_floating_water_env",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "1344x768"
+  },
+  {
+    "id": "C62",
+    "title": "双楼狭缝电视塔强迫透视",
+    "lane": "light",
+    "caption_blueprint": "Clever forced-perspective golden-hour 35mm street photograph where two massive weathered apartment high-rises with rows of shaded balconies frame a narrow vertical gap down the exact horizontal center containing a tall slender red-and-white broadcast tower in razor-sharp focus, while a heavily soft-focused foreground profile tilts their head back so a tiny vertical stick held in their lips aligns seamlessly straight upward into the base of the distant tower as one unbroken vertical line. Warm nostalgic twilight key where towering shaded concrete apartment facades occupy sixty-two percent of the frame, warm peach-gold sunset light grazing the top floors and slender red-white tower fills eighteen percent, and the heavily blurred foreground profile plus deep silhouetted trees take twenty percent. Shot slightly upward at 15 degrees pitch from 0.7 meters behind the subject looking toward buildings 200 meters away, strictly upright vertical building walls and central tower at x=50% with zero roll and no ground horizon. Positioned in creamy shallow-depth-of-field foreground blur at the lower-left-to-center occupying 32% of frame height, [SUBJECT_1] tilts their head 90 degrees backward facing straight UP in soft side-profile, lips placed precisely at x=50% holding a tiny strictly vertical orange-tipped stick aligned with zero horizontal offset directly beneath the distant tower base. Authentic 35mm film grain and rich sunset top-lighting.",
+    "tags": [
+      "concept",
+      "portrait",
+      "forced-perspective",
+      "forced-perspective-tele",
+      "deadpan",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "双楼狭缝电视塔强迫透视",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1120x1408",
+    "subject_count": 1,
+    "mood": "deadpan",
+    "lens": "forced_perspective_tele",
+    "carrier": "黄金时刻强迫透视 35mm 街头摄影；两栋巨型旧公寓楼墙夹出居中窄缝锁定远处锐利红白电视塔，前景极浅景深虚化仰头侧脸以唇间细棒与百米外塔基严丝合缝连成一线",
+    "palette": "80% 暮色背阴水泥公寓立面与深蓝黄昏天空暗调基调 + 20% 顶部桃金夕阳余晖与细长红白电视塔点缀",
+    "seam_flaws": "前景人物大光圈极浅景深的自然焦外糊化、老旧公寓混凝土阳台斑驳风化水痕、黄昏暗部真实的 35mm 彩色胶片颗粒",
+    "char_rule": "单主体退居底部约32%画面并彻底虚化入大光圈前景散景，90度大幅仰头侧脸对准画面水平正中线（x=50%），唇间细小竖直道具与远景电视塔底座零错位无缝衔接",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "896x1120"
+  },
+  {
+    "id": "C63",
+    "title": "古图书馆实体光束掀帘",
+    "lane": "light",
+    "caption_blueprint": "High-concept realistic photography illustration inside a towering dim antique library where a tangible slanted shaft of golden afternoon sunlight pouring from an unseen high clerestory behaves physically like sheer luminous silk drapery, and a lone reader hunkered in a shadowy book alcove reaches up with one hand to pinch and pull the glowing sunbeam aside like a heavy curtain to keep glare off their open folio. Visible radial fabric-like light folds and drifting golden dust motes bend physically around the pinching fingers while cavernous mahogany bookstacks and piled leather volumes drop four stops darker into deep umber shadow, filling sixty-eight percent of the frame, the crouched reader and pulled translucent golden sunbeam curtain occupying twenty-six percent, and backlit dust specks under six percent. Shot on a 35mm lens 2.0 meters down the narrow library aisle pitched upward at +10 degrees pitch, horizon low near desk level, zero roll. Crouched comfortably on a low wooden stool among stacked antique volumes in the shadowed alcove, [SUBJECT_1] wears a cozy worn oversized knit cardigan, reaching one arm up to pinch and pull aside the glowing edge of the tangible sunbeam curtain with visible tension folds while the other hand holds open a thick yellowed ancient book, squinting slightly downward in mild annoyance at the glare. Fine analog film grain.",
+    "tags": [
+      "concept",
+      "portrait",
+      "35mm-magical-realism",
+      "surreal",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "古图书馆实体光束掀帘",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1056x1488",
+    "subject_count": 1,
+    "mood": "surreal",
+    "lens": "35mm_magical_realism",
+    "carrier": "魔幻现实主义 35mm 电影胶片摄影；幽暗高耸的古董木质图书馆内，一道斜射的金色午后光束呈现半透明发光薄纱般实体质感，被人物单手捏住并像窗帘般扯开形成放射状光褶",
+    "palette": "80% 四档暗部深红木顶天书架与古旧皮面典籍阴影基调 + 20% 斜射半透明暖金实体光幕与悬浮微尘光点",
+    "seam_flaws": "古旧红木书架边缘磨损与堆叠典籍翘角、被手指扯动的光束边缘漂浮的细碎金尘、幽暗四档阴影内的细微 35mm 胶片颗粒",
+    "char_rule": "单主体三锚点降噪换穿宽松旧针织开衫蹲坐木凳，一手捧古书低头微眯眼，另一手高举轻捏实体金色光束边缘并扯出真实的放射状轻纱褶皱",
+    "provenance": {
+      "source": "curated_starter_v52"
+    },
+    "size": "864x1216"
+  },
+  {
+    "id": "C66",
+    "title": "九十度俯拍井盖水洼倒影空间折叠",
+    "lane": "light",
+    "caption_blueprint": "Surreal street-documentary 35mm-film photograph shot strictly 90 degrees straight down (top-down orthographic view) over wet dark asphalt under soft overcast daylight, zero horizon line. A diagonal curb edge slices the left margin while a dark rain puddle fills the lower center. Through exact optical alignment, the curved upper half of a textured cast-iron round manhole cover on the wet road fuses seamlessly with the sharp mirror reflection of a warm sandstone architectural facade inside the puddle, turning the iron lid into a surreal dome roof. Standing right at the edge of the puddle so only the tips of their shoes enter the physical edge while the upside-down reflection of [SUBJECT_1] holding {{PROP_SLOT}} appears crisp and clear inside the deep slate-blue water alongside the reflected building, bridging reality and reflection. Gritty wet asphalt aggregate, cast-iron relief texture, and glossy puddle ripples.",
+    "tags": [
+      "concept",
+      "portrait",
+      "35mm-90deg-topdown",
+      "surreal-optical-illusion",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "九十度俯拍井盖水洼倒影空间折叠",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1056x1408",
+    "subject_count": 1,
+    "mood": "surreal_optical_illusion",
+    "lens": "35mm_90deg_topdown",
+    "carrier": "35mm 街头纪实胶片正 90 度垂直俯拍，阴天漫射光；粗粝湿沥青砂石、凹凸铸铁井盖与平滑水洼镜面形成三重物理材质对比，物理半圆井盖与水洼倒影无缝咬合折叠空间",
+    "palette": "80% 冷灰湿沥青、深蓝灰水洼倒影与铁灰铸铁井盖 + 20% 倒影中暖砂岩米黄建筑立面与人物微小色彩锚点",
+    "seam_flaws": "湿润沥青路面粗粝砂石颗粒反光、铸铁井盖浮雕边缘积水微光、水洼边缘与干湿路面不规则交界线",
+    "char_rule": "人物仅在路面边缘露出一双鞋尖或微小衣角，主体完整形象只通过深蓝水洼倒影呈现，确保井盖与建筑倒影的空间折叠错觉不被喧宾夺主",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/770889661238641134/"
+    },
+    "size": "864x1152"
+  },
+  {
+    "id": "C67",
+    "title": "极低鱼眼楼宇挤压与天顶白箭头锚点",
+    "lane": "light",
+    "caption_blueprint": "Extreme 8mm worm's-eye fisheye urban editorial illustration blending tactile matte gouache brushwork with rich saturated filmic color blocking, lit by hard diagonal late-afternoon sunlight. Looking straight upward from street level with aggressive barrel distortion, dense high-rise apartment towers on both left and right curve violently inward toward the top center, squeezing a dramatic V-shaped wedge of vivid cyan-teal sky; the right brick towers blaze in warm sunlit terracotta-orange while the left towers drop three stops into cool deep pine-green shadow. Crowded silhouettes of onlookers crop tightly along the bottom edge, while [SUBJECT_1] stands out slightly off-center at the lower rim looking steeply skyward holding {{PROP_SLOT}}. Piercing dead-center down through the vivid cyan sky wedge sits a single razor-clean minimalist vertical white arrow pointing downward as a stark graphic focal anchor. Crisp gouache pigment texture and dramatic perspective vertigo.",
+    "tags": [
+      "concept",
+      "landscape",
+      "fisheye",
+      "8mm-extreme-wormseye-fisheye",
+      "graphic-urban-vertigo",
+      "8mm",
+      "explicit-medium"
+    ],
+    "name": "极低鱼眼楼宇挤压与天顶白箭头锚点",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1536x864",
+    "subject_count": 1,
+    "mood": "graphic_urban_vertigo",
+    "lens": "8mm_extreme_wormseye_fisheye",
+    "carrier": "厚涂水粉笔触与高饱和胶片色块融合的极限鱼眼插画，8mm 极低机位仰拍高密度城市楼宇向中心剧烈桶形畸变汇聚，挤压出 V 型高饱和青绿天空缺口，正中一根极简白色垂直箭头向下指",
+    "palette": "80% 高饱和青绿（Cyan）天空、暖橘受光砖楼与深冷绿调阴影楼宇 + 20% 底部米白逆光人群剪影、单点人物与天顶纯白细长箭头",
+    "seam_flaws": "8mm 鱼眼边缘高密度楼宇窗格自然桶形弯曲拉伸、水粉哑光厚涂在亮暗墙面交界处的微细笔刷肌理、底部人群剪影被下画框硬切的街头抓拍感",
+    "char_rule": "主体置于底部仰望人群边缘，只给 3 锚点剪影与仰首姿态，绝不放大抢戏，让左右挤压的鱼眼高楼与天空正中极简白箭头撑起全场眩晕张力",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/4609012133071881024/"
+    },
+    "size": "1344x768"
+  },
+  {
+    "id": "C69",
+    "title": "九十度蚂蚁仰拍天井青瓦框景花海",
+    "lane": "light",
+    "caption_blueprint": "Dramatic 90-degree straight-up worm's-eye photograph looking vertically skyward from inside a traditional dark-tiled courtyard, zero horizon line. Framing all four outer margins in pitch-black silhouette, weathered curved dark-grey clay tile eaves and timber rafters form a tight geometric sky-well window. Exploding across the bright central sky opening is a lush canopy of luminous cobalt-violet jacaranda blossoms pierced by blazing midday overhead backlight with soft sun-star bloom and translucent leaf glow. Peering down from one upper roof edge or silhouetted gracefully against the luminous floral sky opening, [SUBJECT_1] leans into the frame holding {{PROP_SLOT}}, rim-lit sharply along hair and shoulders while their underside drops into deep backlit silhouette. Crisp wood-tile grain and luminous floral translucency.",
+    "tags": [
+      "concept",
+      "portrait",
+      "20mm-90deg-straight-up",
+      "poetic-courtyard-vertigo",
+      "explicit-medium"
+    ],
+    "name": "九十度蚂蚁仰拍天井青瓦框景花海",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1040x1488",
+    "subject_count": 1,
+    "mood": "poetic_courtyard_vertigo",
+    "lens": "20mm_90deg_straight_up",
+    "carrier": "90 度垂直地面正仰拍（蚂蚁视角），四面老宅深黑青瓦飞檐构成天然几何四边暗框，正午强顶逆光穿透盛放蓝紫花冠产生星芒与高光溢出，明暗反差极大",
+    "palette": "80% 深黑老宅青瓦四边框景与钴蓝紫盛放花海 + 20% 深褐树干、嫩绿新叶与高光穿透星芒",
+    "seam_flaws": "四面老宅青瓦边缘在强逆光下的硬黑剪影与微弱紫边色散、正午顶光穿透花瓣形成的自然高光溢出、老木椽粗糙肌理",
+    "char_rule": "人物顺四面青瓦屋檐边缘探身俯瞰或融入逆光花树剪影，严格服从极高逆光明暗反差，不强行提亮背光正面",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/674695587972892887/"
+    },
+    "size": "832x1216"
+  },
+  {
+    "id": "C72",
+    "title": "透明磁带微型生态鱼缸焦散静物",
+    "lane": "light",
+    "caption_blueprint": "Whimsical 45-degree overhead macro concept photograph resting on a matte neutral warm-grey tabletop under strong raking afternoon side-sunlight, zero horizon line. Placed diagonally at center lies a vintage crystal-clear acrylic audio cassette shell transformed into a sealed miniature aquarium filled with clear water, fine white sand, tiny waving emerald water-plants, and a glowing orange-red goldfish. Swimming weightlessly or seated in miniature inside the luminous water-filled cassette reels is a tiny [SUBJECT_1], softly refracted by the clear plastic ribs and tiny air bubbles. Intense sunlight passes straight through the cassette aquarium, projecting shimmering golden-cyan caustic water ripples across the matte grey desk beside it. Crisp macro acrylic refraction and delicate tabletop dust.",
+    "tags": [
+      "concept",
+      "square",
+      "macro",
+      "65mm-45deg-macro-still",
+      "whimsical-miniature-caustics",
+      "explicit-medium"
+    ],
+    "name": "透明磁带微型生态鱼缸焦散静物",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "square",
+    "canvas": "1200x1200",
+    "subject_count": 1,
+    "mood": "whimsical_miniature_caustics",
+    "lens": "65mm_45deg_macro_still",
+    "carrier": "45 度微距俯拍超现实静物特写，复古透明亚克力卡带居中斜置在哑光暖灰桌面，强侧逆日光穿透水体投出斑斓水波焦散光斑",
+    "palette": "80% 中性暖灰哑光桌面、透明亚克力与水草青绿 + 20% 橙红微缩金鱼、人物锚点与璀璨日光焦散斑",
+    "seam_flaws": "透明亚克力磁带外壳微细划痕与接缝螺丝细节、强侧逆光穿透水体在哑光桌面投出的斑斓水波焦散光斑、内部微小悬浮气泡",
+    "char_rule": "主体极度微缩置于透明磁带微型生态缸内部，与水草金鱼同享水下光影与亚克力外壳折射，绝不画成大头贴",
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/931330397982931718/"
+    },
+    "size": "1024x1024"
+  },
+  {
+    "id": "C73",
+    "title": "草原斜倾反重力失重三联切片",
+    "lane": "spatial",
+    "caption_blueprint": "Deadpan surreal tall vertical three-panel photographic triptych on fine-grain 35mm color film separated by crisp thin white horizontal borders. Across all three stacked wide-shot panels under even soft overcast daylight, a dead-flat grass meadow horizon cleanly divides a pale azure-cyan sky from textured muted spring-green grass. Defying gravity with calm deadpan composure in three sequential time-slices, [SUBJECT_1] and [SUBJECT_2] in stark matte-black tailored silhouettes tilt diagonally at impossible 45-degree angles or hover slightly off the grass while the horizon stays strictly horizontal. Clean natural film grain, subtle grass texture, and dry deadpan surrealist visual wit.",
+    "tags": [
+      "concept",
+      "portrait",
+      "wide",
+      "35mm-triptych-wide-film",
+      "deadpan-surreal-triptych",
+      "35mm",
+      "explicit-medium"
+    ],
+    "name": "草原斜倾反重力失重三联切片",
+    "pool": "concept",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "864x1664",
+    "subject_count": 2,
+    "mood": "deadpan_surreal_triptych",
+    "lens": "35mm_triptych_wide_film",
+    "carrier": "超长三格竖向拼接 35mm 彩色胶片，每格平直地平线切割青蓝晴空与浅草绿原野，两名黑衣主体却呈反重力 45 度斜倾悬浮，冷面荒诞感拉满",
+    "palette": "80% 清透青蓝晴空与低饱和浅草绿原野 + 20% 纯黑剪裁西装/深色制服斜倾剪影与纯白分格细缝",
+    "seam_flaws": "三格之间极细纯白水平分隔白边、低饱和胶片清透颗粒、草地粗糙纤维与悬空鞋底之间微妙的脱离感",
+    "char_rule": "双主体全程保持冷静面无表情与笔直身体轴线，用身体整体反重力斜倾对比纹丝不动的水平地平线制造荒诞张力",
+    "spatial_slots": [
+      {
+        "role": "panel_1_top_meadow_z1",
+        "bbox_norm": [
+          0.02,
+          0.02,
+          0.98,
+          0.32
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "panel_2_mid_meadow_z1",
+        "bbox_norm": [
+          0.02,
+          0.34,
+          0.98,
+          0.65
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "panel_3_bot_meadow_z1",
+        "bbox_norm": [
+          0.02,
+          0.67,
+          0.98,
+          0.98
+        ],
+        "z_layer": 1
+      }
+    ],
+    "provenance": {
+      "source": "curated_starter_v52",
+      "ref_url": "https://www.pinterest.com/pin/959829739343036375/"
+    },
+    "size": "864x1664"
+  },
+  {
+    "id": "EA01",
+    "title": "独立唱片哑光棉纸留白专辑封套",
+    "lane": "spatial",
+    "caption_blueprint": "square front-facing independent band physical album cover photographed in soft overcast window daylight on raw unbleached textured cotton paper stock, muted slate and warm ochre palette, weathered craftsman hands of [SUBJECT_1] resting calmly on a scarred wooden workbench beside a chipped ceramic mug and folded coarse linen cloth, rich tactile wood grain and subtle skin texture in crisp documentary focus, bold imperfect hand-stamped charcoal ink title {{TITLE_TEXT}} in a single horizontal line placed asymmetrically in the upper left margin with slight analog ink bleed edges, generous calm negative space across raw cotton paper surface, leaving the rest of the paper bare",
+    "tags": [
+      "graphic",
+      "square",
+      "album-cover",
+      "indie-editorial",
+      "cotton-paper",
+      "minimal",
+      "east-asian-editorial",
+      "explicit-medium"
+    ],
+    "name": "独立唱片哑光棉纸留白专辑封套",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "square",
+    "canvas": "1024x1024",
+    "subject_count": 1,
+    "mood": "quiet_indie_editorial",
+    "lens": "flat_orthographic_print",
+    "carrier": "正视角方形独立乐队实体专辑棉纸封套，阴天柔窗光实拍劳动双手与粗木台面，左上不对称手盖印炭墨大字配大面积未漂白棉纸留白",
+    "palette": "72% 未漂白原生棉纸留白 + 28% 灰岩、暖赭与旧木哑光色",
+    "seam_flaws": "棉纸天然纤维微粒、手盖印炭墨微弱晕边、旧木台面划痕与粗亚麻布经纬肌理",
+    "char_rule": "单主体以劳动双手与器物局部入画，安静克制，把上左留白完全让给手盖印标题",
+    "spatial_slots": [
+      {
+        "role": "cotton_paper_field_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "upper_left_title_z1",
+        "bbox_norm": [
+          0.08,
+          0.08,
+          0.62,
+          0.22
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "lower_right_workbench_plate_z1",
+        "bbox_norm": [
+          0.2,
+          0.34,
+          0.92,
+          0.92
+        ],
+        "z_layer": 1
+      }
+    ],
+    "provenance": {
+      "source": "moss_verified_a2_slow_work"
+    },
+    "size": "1024x1024"
+  },
+  {
+    "id": "EA02",
+    "title": "文学书封淡青帘纹纸留白编辑设计",
+    "lane": "spatial",
+    "caption_blueprint": "minimalist east asian literary book cover photograph, quiet sunlit coastal bus stop wooden bench positioned in the lower third with [SUBJECT_1] resting calmly beside a folded pale denim jacket and soft afternoon shadows across weathered concrete, expansive pale celadon laid paper texture with subtle horizontal chain lines filling the upper two thirds as breathing negative space, crisp bold dark slate title {{TITLE_TEXT}} in a single horizontal line set asymmetrically in the upper right corner with gentle letterpress deboss edges and fine analog paper grain, leaving the rest of the paper bare",
+    "tags": [
+      "graphic",
+      "portrait",
+      "book-cover",
+      "literary-editorial",
+      "laid-paper",
+      "minimal",
+      "east-asian-editorial",
+      "explicit-medium"
+    ],
+    "name": "文学书封淡青帘纹纸留白编辑设计",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "serene_literary_minimal",
+    "lens": "flat_orthographic_book_cover",
+    "carrier": "竖版现代文学书封，上三分之二淡青帘纹纸呼吸留白配右上活版压印大字，下三分之一午后海岸木长椅与克制实拍锚点",
+    "palette": "75% 淡青帘纹纸留白 + 25% 浅牛仔蓝、暖木色与深石板灰字墨",
+    "seam_flaws": "帘纹纸横向暗纹纤维、活版压印微弱纸面凹痕与自然午后柔影颗粒",
+    "char_rule": "单主体收束在下三分之一长椅区，体量克制，不侵入上方淡青帘纹留白容器",
+    "spatial_slots": [
+      {
+        "role": "celadon_laid_paper_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "upper_right_title_z1",
+        "bbox_norm": [
+          0.46,
+          0.1,
+          0.92,
+          0.24
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "lower_third_bench_scene_z1",
+        "bbox_norm": [
+          0.06,
+          0.62,
+          0.94,
+          0.96
+        ],
+        "z_layer": 1
+      }
+    ],
+    "provenance": {
+      "source": "moss_verified_a3_quiet_tide"
+    },
+    "size": "1024x1536"
+  },
+  {
+    "id": "NL01",
+    "title": "阴雨窄巷手持红伞单色焦点实拍",
+    "lane": "light",
+    "caption_blueprint": "candid eye-level overcast rainy street photograph along a narrow damp urban side alley, wet charcoal asphalt reflecting soft cool skylight and a warm amber bakery window spill further down the lane, [SUBJECT_1] wearing dark {{OUTFIT_SLOT}} walking off-center while holding the wooden handle of an open matte crimson umbrella firmly above the shoulder in the right hand as the single warm chromatic anchor, glistening puddles mirroring the red canopy with tight grounded contact shadows beneath the shoes, weathered timber eaves and shuttered shopfronts receding into misty depth, natural unretouched skin texture with subtle pores, candid documentary portrait with fine analog film grain",
+    "tags": [
+      "film",
+      "portrait",
+      "rainy-street",
+      "red-umbrella",
+      "overcast",
+      "natural-light",
+      "east-asian-street",
+      "explicit-medium"
+    ],
+    "name": "阴雨窄巷手持红伞单色焦点实拍",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "melancholic_rainy_street",
+    "lens": "eye_level_candid_street",
+    "carrier": "阴雨窄巷眼平纪实实拍，湿炭灰柏油映出冷天光与远处暖琥珀面包店窗光，人物稳握红伞木柄形成全画唯一暖红戏眼与地面倒影",
+    "palette": "85% 阴雨湿暗石板灰与远处微暖窗光 + 15% 哑光正红雨伞核心色锚",
+    "seam_flaws": "雨湿柏油积水倒影、鞋底紧实接触暗影、真实纪实肤质与细腻胶片暗部颗粒",
+    "char_rule": "单主体偏心沿湿润窄巷行走，右手稳握伞柄避免浮空，神态松弛自然",
+    "provenance": {
+      "source": "moss_verified_b1_rainy_street_umbrella"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "NL02",
+    "title": "晨间旧厨房单侧窗光暗角可读实拍",
+    "lane": "light",
+    "caption_blueprint": "quiet candid morning interior photograph inside an older apartment kitchen illuminated solely by soft directional morning daylight entering from a single left window, rapid inverse-square falloff across matte plaster wall and worn pale wooden table holding a steaming ceramic mug, [SUBJECT_1] in relaxed home clothes seated near the window edge with warm wood table bounce softly lifting the knuckles and cheekbone while the opposite side turns into deep cool charcoal shadow, dim readable wooden shelving, enamel red pot, and metal tin preserved cleanly in the shadowy right room corner, tight grounded contact shadows under every object, candid documentary portrait with fine analog film grain",
+    "tags": [
+      "film",
+      "landscape",
+      "morning-kitchen",
+      "single-window",
+      "pockets-of-light",
+      "natural-light",
+      "quiet-domestic",
+      "explicit-medium"
+    ],
+    "name": "晨间旧厨房单侧窗光暗角可读实拍",
+    "pool": "film",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1248x832",
+    "subject_count": 1,
+    "mood": "quiet_morning_natural_light",
+    "lens": "natural_window_interior",
+    "carrier": "老旧公寓晨间厨房单侧左窗光实拍，近距快衰减配木桌暖反弹抬亮指节与颧骨，右侧暗角仍保留红锅、铁盒与木架可读纹理（Fraser 光口袋标杆）",
+    "palette": "70% 冷炭灰可读暗角与低饱和原木 + 30% 单窗柔亮晨光与一抹红锅点缀",
+    "seam_flaws": "旧木桌面细微划痕、窗边柔和滚降高光、暗角器物微弱反光轮廓与自然胶片颗粒",
+    "char_rule": "单主体近窗静坐，受单侧窗光与木面暖反弹自然塑形，状态日常松弛",
+    "provenance": {
+      "source": "moss_verified_b3_morning_kitchen_fraser"
+    },
+    "size": "1248x832"
+  },
+  {
+    "id": "NL03",
+    "title": "烈日旧巷高光优先光口袋实拍",
+    "lane": "light",
+    "caption_blueprint": "quiet observational afternoon street photograph looking down a narrow shadowed urban alleyway carved between tall weathered stucco walls, one sharply bounded pocket of direct golden sunlight pouring through an upper roofline gap onto the center paving and parked bicycle corner, [SUBJECT_1] in understated dark {{OUTFIT_SLOT}} pausing momentarily inside that isolated pool of warm light with crisp tight ground shadow stretching behind, exposed cleanly for sunlit stone textures while surrounding shaded alley walls drop deeply into rich velvety black shadow, peeling plaster and damp drain grate catching oblique warm rim light, candid documentary framing with fine organic film grain",
+    "tags": [
+      "film",
+      "portrait",
+      "alleyway",
+      "pocket-of-light",
+      "sunlit-alley",
+      "chiaroscuro",
+      "natural-light",
+      "cinematic-street",
+      "explicit-medium"
+    ],
+    "name": "烈日旧巷高光优先光口袋实拍",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "quiet_cinematic_pocket_light",
+    "lens": "observational_eye_level_street",
+    "carrier": "烈日阴影窄巷观察式实拍，高处屋檐漏下一束锐利暖金日光口袋，按高光优先曝光让周边暗墙彻底沉入丝绒黑（Holden 法则标杆）",
+    "palette": "80% 丝绒深黑阴影墙面与暗巷负空间 + 20% 锐利边界的暖金日光口袋",
+    "seam_flaws": "斑驳灰泥剥落质感、排水篦子潮湿微反光与高反差日光边界的自然胶片颗粒",
+    "char_rule": "单主体行经孤立暖金光口袋中央，形成亮人暗景的高对比几何剥离",
+    "provenance": {
+      "source": "moss_verified_holden_alley_pocket"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "KT01",
+    "title": "对角巨字压肩咬合潮流海报",
+    "lane": "spatial",
+    "caption_blueprint": "bold editorial kinetic-typography graphic poster on warm off-white heavy cotton stock with flat 2D screenprinted vermilion ink lettering {{TITLE_TEXT}} sweeping diagonally behind the upper torso of [SUBJECT_1], crisp unlit matte ink edges with zero 3D bevels, decisive 22 percent body overlap and zero face overlap, clean high-contrast daylight studio portrait lighting on [SUBJECT_1], leaving the lower corners clean and bare",
+    "tags": [
+      "graphic",
+      "portrait",
+      "poster",
+      "kinetic-type",
+      "diagonal-type",
+      "flat-2d-ink",
+      "explicit-medium"
+    ],
+    "name": "对角巨字压肩咬合潮流海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "kinetic_editorial_poster",
+    "lens": "flat_orthographic_print",
+    "carrier": "暖米白厚棉纸平涂丝网大字海报，朱红扁平二维油墨巨字斜切人物肩背形成 20% 景深咬合，面部 0% 重叠",
+    "palette": "65% 暖米白厚棉纸留白 + 25% 朱红平涂二维油墨大字 + 10% 中性实拍主体",
+    "seam_flaws": "棉纸粗纤维肌理、丝网油墨干爽边缘、人物肩部压字分层",
+    "char_rule": "主体与巨字保持 18%-30% 躯干重叠且面部完全净空，文字必须独立 label='text' 框并置于人物框之前",
+    "spatial_slots": [
+      {
+        "role": "paper_field_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "diagonal_kinetic_title_z1",
+        "bbox_norm": [
+          0.06,
+          0.16,
+          0.62,
+          0.5
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "foreground_subject_z2",
+        "bbox_norm": [
+          0.38,
+          0.24,
+          0.88,
+          0.98
+        ],
+        "z_layer": 2
+      }
+    ],
+    "provenance": {
+      "source": "moss_verified_v73_kinetic_type"
+    },
+    "size": "1024x1536"
+  },
+  {
+    "id": "KT02",
+    "title": "五字以内镂空切窗叠层大字海报",
+    "lane": "spatial",
+    "caption_blueprint": "high-contrast graphic print poster built on a matte charcoal ink border mask with giant bold stencil cutout letters {{TITLE_TEXT}} (strictly at most 5 non-space characters) acting as crisp geometric window openings revealing [SUBJECT_1] in sunlit architectural corridor depth behind the flat 2D matte mask, zero extra micro-copy, leaving outer margins solid and clean",
+    "tags": [
+      "graphic",
+      "portrait",
+      "poster",
+      "kinetic-type",
+      "stencil-window",
+      "flat-2d-ink"
+    ],
+    "name": "五字以内镂空切窗叠层大字海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "1024x1536",
+    "subject_count": 1,
+    "mood": "stencil_window_poster",
+    "lens": "flat_orthographic_print",
+    "carrier": "炭黑哑光平涂蒙版镂空切窗大字海报，≤5 非空字符巨型字腔内露出实拍主体与日光走廊景深",
+    "palette": "60% 哑光炭黑平涂蒙版 + 40% 字腔内高对比实拍日光景深",
+    "seam_flaws": "炭黑哑光纸面微纹理、字腔刀切硬边、字内实拍自然颗粒",
+    "char_rule": "镂空大字严格 ≤5 个非空字符（如 LINE 4 / NOIR），主体关键视线或肢体落入字腔切窗中心",
+    "spatial_slots": [
+      {
+        "role": "charcoal_mask_bg_z0",
+        "bbox_norm": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "z_layer": 0
+      },
+      {
+        "role": "stencil_window_subject_z1",
+        "bbox_norm": [
+          0.16,
+          0.22,
+          0.84,
+          0.82
+        ],
+        "z_layer": 1
+      },
+      {
+        "role": "stencil_cutout_title_z2",
+        "bbox_norm": [
+          0.08,
+          0.14,
+          0.92,
+          0.86
+        ],
+        "z_layer": 2
+      }
+    ],
+    "provenance": {
+      "source": "moss_verified_v73_stencil_window"
+    },
+    "size": "1024x1536"
+  },
+  {
+    "id": "ARCH01",
+    "title": "清水混凝土中庭天光与1/6尺度人影",
+    "lane": "light",
+    "caption_blueprint": "Eye-level two-point perspective inside a monumental raw concrete museum atrium with strictly vertical architectural columns. Dark shadowed foreground colonnade pillar framing the extreme left edge in soft out-of-focus silhouette. In the sharp midground, a single razor-sharp diagonal shaft of afternoon sunlight slices from a high skylight across the pale matte concrete floor, where a tiny [SUBJECT_1] at one-sixth frame height pauses right along the crisp light-shadow boundary. Deep open gallery hall receding into cool hazy low-contrast architectural distance in the background.",
+    "tags": [
+      "architecture",
+      "portrait",
+      "concrete",
+      "daylight",
+      "scale",
+      "three-plane"
+    ],
+    "name": "清水混凝土中庭天光与1/6尺度人影",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "832x1248",
+    "subject_count": 1,
+    "mood": "calm",
+    "lens": "rect_2pt",
+    "carrier": "两点透视粗野混凝土中庭，前景暗柱虚焦压边，中景高窗斜切光带配 1/6 极小尺度人物，后景深长廊空气衰减",
+    "palette": "80% 冷灰哑光混凝土与深暗柱影 + 20% 锋利暖白斜射天光带",
+    "seam_flaws": "模板接缝螺栓孔与地面细微粉尘光雾",
+    "char_rule": "单主体缩至画高 1/6 踩在明暗交界线上，背影或侧影零抢戏",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "ARCH02",
+    "title": "雨后石造柱廊单点纵深长轴",
+    "lane": "light",
+    "caption_blueprint": "Eye-level one-point perspective centered down a long historic stone colonnade arcade after summer rain. Dark shadowed stone arch edge encroaching across the upper and left foreground out of focus. Sharp midground wet limestone paving mirrors rhythmic sunlit arch openings receding diagonally into deep spatial distance. Far background opens into a bright misty sunlit plaza softened by atmospheric haze and low-contrast pale tones, with [SUBJECT_1] walking small toward the bright opening.",
+    "tags": [
+      "architecture",
+      "landscape",
+      "one-point",
+      "reflection",
+      "three-plane"
+    ],
+    "name": "雨后石造柱廊单点纵深长轴",
+    "pool": "concept",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1248x832",
+    "subject_count": 1,
+    "mood": "airy",
+    "lens": "rect_1pt",
+    "carrier": "单点透视石造柱廊长轴，暗拱前景框景 + 湿石地倒影中景 + 尽头亮雾广场纵深透气口",
+    "palette": "中灰暖石与深拱影构成清晰黑白灰阶梯，尽头提亮偏冷白雾",
+    "seam_flaws": "湿石缝浅积水与风化石柱棱角磨损",
+    "char_rule": "远中景小比例背影步向尽头亮口",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "1248x832"
+  },
+  {
+    "id": "STILL01",
+    "title": "粗石灰石台面釉瓷与冷凝水珠静物",
+    "lane": "light",
+    "caption_blueprint": "Intimate eye-level editorial still life on a rough porous travertine stone table beside a sunlit morning window. A softly blurred dark eucalyptus stem intrudes gently from the lower left foreground edge. In the razor-sharp midground, [SUBJECT] (such as a handmade matte celadon ceramic cup beside a clear ribbed glass beaded with glistening condensation droplets) catches raking side window light casting crisp long shadows and clean glass caustics across the stone grain. Distant pale plaster wall softly defocused in airy low-contrast light.",
+    "tags": [
+      "still-life",
+      "product",
+      "tactile",
+      "morning",
+      "three-plane"
+    ],
+    "name": "粗石灰石台面釉瓷与冷凝水珠静物",
+    "pool": "film",
+    "track": "light",
+    "aspect": "portrait",
+    "canvas": "896x1120",
+    "subject_count": 0,
+    "mood": "calm",
+    "lens": "rect_2pt",
+    "carrier": "编辑静物微距三层构图：左下暗绿枝叶柔焦前景 + 石灰石/釉瓷/冷凝水珠高反差中景 + 浅灰白墙低对比后景",
+    "palette": "70% 明亮米白石灰石与柔白墙底盘 + 青瓷哑光绿与玻璃折射高光戏眼",
+    "seam_flaws": "石材天然孔洞、杯壁水珠滑痕与亚麻布经纬织纹",
+    "char_rule": "无人物纯静物，靠材质冷暖与干湿对冲叙事",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "896x1120"
+  },
+  {
+    "id": "STILL02",
+    "title": "斜阳工作台工具残痕与半完成手稿",
+    "lane": "light",
+    "caption_blueprint": "Steep oblique tabletop view of a quiet craftsperson workbench bathed in low late-afternoon window light. Dark blurred edge of a heavy wooden shelf frames the top corner. Sharp midground displays [SUBJECT] (an open stitched linen notebook weighted by a brass ruler, ceramic dish with dried pigment, and wood shavings) catching warm raking side highlights with crisp cast shadows across scarred oak planks. Background window sill falls into warm hazy low-contrast defocus.",
+    "tags": [
+      "still-life",
+      "square",
+      "craft",
+      "warm",
+      "narrative"
+    ],
+    "name": "斜阳工作台工具残痕与半完成手稿",
+    "pool": "film",
+    "track": "light",
+    "aspect": "square",
+    "canvas": "1024x1024",
+    "subject_count": 0,
+    "mood": "warm",
+    "lens": "rect_2pt",
+    "carrier": "斜俯视方画幅静物：暗木架前景框角 + 橡木桌工具与使用残痕中景 + 暖光窗台散景后景",
+    "palette": "暖褐旧木与米白纸页底盘，黄铜尺高光与干涸颜料小色块作戏眼",
+    "seam_flaws": "桌面刻痕、散落木屑与纸页折角",
+    "char_rule": "无人物纯器物前史残痕，暗示刚刚离开的创作者",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "1024x1024"
+  },
+  {
+    "id": "LAND01",
+    "title": "敞开木栅院门三层纵深夏日山谷",
+    "lane": "light",
+    "caption_blueprint": "Wide oblique hilltop courtyard view in vibrant early afternoon summer light built on strict three-plane depth. Dark cool-shadowed broad wet garden leaves encroach across the lower right and upper left foreground in soft shallow focus. Sharp midground shows sunlit warm-gray stone steps, vivid translucent orange trumpet vines over a low weathered wall, and [SUBJECT_1] mid-action beside an open weathered wooden garden gate. Through the open gate, a downhill lane, distant tiled roofs, rolling blue-green hills, and towering sunlit cumulus clouds recede into bright cool summer atmospheric haze with simplified low-contrast shapes.",
+    "tags": [
+      "landscape",
+      "summer",
+      "three-plane",
+      "atmospheric",
+      "vitality"
+    ],
+    "name": "敞开木栅院门三层纵深夏日山谷",
+    "pool": "film",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1248x832",
+    "subject_count": 1,
+    "mood": "airy",
+    "lens": "rect_2pt",
+    "carrier": "实测三层纵深标杆：暗叶虚焦压边前景 + 阳光石阶繁花锐焦中景 + 敞开院门透出空气透视远山积雨云后景",
+    "palette": "翡翠绿与暖石阶底盘 + 橘红凌霄花戏眼 + 后景蓝灰空气透视提亮",
+    "seam_flaws": "湿石水渍、风化木门纹理与叶缘水珠高光",
+    "char_rule": "中景偏左自然动作融入院落，绝不遮挡右后方院门纵深透气口",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "1248x832"
+  },
+  {
+    "id": "LAND02",
+    "title": "蓝调退潮木桩与海雾远岬角",
+    "lane": "light",
+    "caption_blueprint": "Wide horizontal blue-hour coastal view across a quiet tidal flat at twilight. Dark silhouetted weathered wooden pier pilings rise tall along the left foreground edge in soft out-of-focus depth. Sharp midground wet sand mirrors the pale peach-amber horizon glow around [SUBJECT] (smooth dark tide stones or a distant quiet silhouette). Far background distant headland and calm sea dissolve into cool slate-blue twilight mist with soft low-contrast layers and a tiny warm lighthouse pinpoint on the horizon.",
+    "tags": [
+      "landscape",
+      "blue-hour",
+      "liminal",
+      "reflection",
+      "three-plane"
+    ],
+    "name": "蓝调退潮木桩与海雾远岬角",
+    "pool": "film",
+    "track": "light",
+    "aspect": "landscape",
+    "canvas": "1344x768",
+    "subject_count": 0,
+    "mood": "melancholic",
+    "lens": "rect_2pt",
+    "carrier": "宽银幕蓝调海岸阈限构图：左侧暗剪影木桩前景 + 退潮湿沙倒影中景 + 雾化冷蓝岬角与微弱灯塔点光后景",
+    "palette": "85% 深钴蓝与冷灰暮色 + 15% 天际淡琥珀余晖与远方暖灯点",
+    "seam_flaws": "木桩潮痕藤壶与湿沙细微水纹",
+    "char_rule": "纯风光空镜或极远中景剪影",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "1344x768"
+  },
+  {
+    "id": "POST01",
+    "title": "瑞士斜切网格红黑双色展览海报",
+    "lane": "spatial",
+    "caption_blueprint": "Clean asymmetric Swiss editorial exhibition poster on uncoated warm off-white matte paper with generous bare margins. High-contrast cropped architectural monochrome stair geometry framing [SUBJECT] anchored in the lower two-thirds, paired with oversized bold geometric sans-serif title aligned cleanly to an asymmetric grid column and a single crisp vermilion red accent block. Crisp edges, zero clutter, leaving the rest of the paper bare.",
+    "tags": [
+      "poster",
+      "swiss-grid",
+      "typography",
+      "minimal",
+      "M1",
+      "explicit-medium"
+    ],
+    "name": "瑞士斜切网格红黑双色展览海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "832x1248",
+    "subject_count": 0,
+    "mood": "calm",
+    "lens": "rect_2pt",
+    "carrier": "M1 极简瑞士网格双色海报（S 档 832x1248）：素净未涂布纸底 + 裁切建筑几何图块 + 粗体无衬线大标题与单一朱红点缀",
+    "palette": "75% 暖米白裸纸留白 + 20% 炭黑几何影像与标题 + 5% 朱红戏眼色块",
+    "seam_flaws": "未涂布纸纤维质感与克制油墨压印边",
+    "char_rule": "纯平面/建筑裁切，无人物或极简背影",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "832x1248"
+  },
+  {
+    "id": "POST02",
+    "title": "大面积留白建筑裁切与右对齐大字海报",
+    "lane": "spatial",
+    "caption_blueprint": "Minimal editorial architectural poster with expansive calm overcast sky occupying the upper half as clean negative space, a crisp diagonal concrete roofline slicing across the lower half framing [SUBJECT] in stark sunlit shadow geometry, and bold condensed geometric headline placed cleanly in the upper margin with generous right-edge breathing room, leaving the rest of the paper bare.",
+    "tags": [
+      "poster",
+      "architecture",
+      "typography",
+      "negative-space",
+      "M1"
+    ],
+    "name": "大面积留白建筑裁切与右对齐大字海报",
+    "pool": "graphic",
+    "track": "spatial",
+    "aspect": "portrait",
+    "canvas": "960x1440",
+    "subject_count": 0,
+    "mood": "airy",
+    "lens": "rect_2pt",
+    "carrier": "M1 留白建筑海报（M 档 960x1440）：上半洁净阴天留白承字 + 下半斜切混凝土屋檐强明暗几何",
+    "palette": "浅灰白素净天空留白 + 暖灰混凝土与深蓝灰切影",
+    "seam_flaws": "混凝土屋檐细微雨水冲刷痕",
+    "char_rule": "无人物纯建筑空间海报，右缘留足 >=10% 呼吸区",
+    "provenance": {
+      "source": "curated_starter_v75"
+    },
+    "size": "960x1440"
+  }
+]

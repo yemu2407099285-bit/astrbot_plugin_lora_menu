@@ -1,0 +1,146 @@
+{
+  "width": 864,
+  "height": 1536,
+  "bbox_coord_space": "abs",
+  "bbox_format": "xyxy",
+  "summary": {
+    "canvas": "collage",
+    "meta": [
+      "doujinshi cover",
+      "multi-panel layout"
+    ],
+    "palette": [
+      "#F6F3EF",
+      "#E9B4B7",
+      "#B8212B",
+      "#242022"
+    ],
+    "caption": "Framed by a narrow white editorial column on the left and a full-height vertical portrait on the right, the layout layers giant serif letters across the seam, a small pink-bordered eye inset at lower left, a top navigation strip, and sideways title lettering at right. Soft-focus illustration, halftone dots, fine black line ornaments, pastel palette. All characters are adult women in their twenties."
+  },
+  "items": [
+    {
+      "label": "character",
+      "caption": "Right-side full-height portrait, waist-up framing, eye-level frontal camera, soft diffused backlight and gentle glow, ornate silver-trimmed costume details against a bright blurred background.",
+      "bbox": [
+        368,
+        32,
+        848,
+        1520
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "Small rectangular white-bordered inset with a pink inner frame, positioned at lower left, straight-on view, showing a close-up of both eyes with no tilt.",
+      "bbox": [
+        48,
+        1120,
+        352,
+        1248
+      ],
+      "tags": [
+        "inset_panel_1"
+      ]
+    },
+    {
+      "label": "object",
+      "caption": "A gold star pin straddles the border between the white left column and the portrait, while a rose-centered heart charm, dotted halftone block, and fine corner lines decorate the editorial margins.",
+      "bbox": [
+        16,
+        128,
+        848,
+        1504
+      ],
+      "tags": [
+        "overlapping_props"
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Top horizontal navigation strip in small white sans-serif caps, with a white-filled search tab, spanning the upper portrait area.",
+      "text": "SEARCH HOME PROFILE GALLERY LORE",
+      "bbox": [
+        384,
+        128,
+        800,
+        176
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Oversized white-outlined serif capital overlapping the left column and the portrait seam near the top.",
+      "text": "A",
+      "bbox": [
+        160,
+        96,
+        448,
+        352
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Tall white-outlined serif capital centered on the left seam below the A.",
+      "text": "I",
+      "bbox": [
+        224,
+        352,
+        352,
+        544
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Large white-outlined serif capital anchored in the lower left column above the inset panel.",
+      "text": "L",
+      "bbox": [
+        144,
+        736,
+        352,
+        1024
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical Chinese name in black brush-style lettering on the white left column.",
+      "text": "阿芙",
+      "bbox": [
+        64,
+        512,
+        144,
+        736
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Bold black serif wordmark at lower left beneath the inset panel.",
+      "text": "SILVER",
+      "bbox": [
+        48,
+        1264,
+        288,
+        1360
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Thin black serif tail wordmark with heart glyph at bottom left.",
+      "text": "♡PALACE",
+      "bbox": [
+        48,
+        1376,
+        320,
+        1440
+      ]
+    },
+    {
+      "label": "text",
+      "caption": "Vertical white sans-serif title with soft shadow running down the right edge of the portrait.",
+      "text": "SILVER",
+      "bbox": [
+        736,
+        832,
+        832,
+        1440
+      ]
+    }
+  ]
+}

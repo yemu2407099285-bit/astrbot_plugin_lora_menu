@@ -685,7 +685,7 @@
     tab: 'lora', loraMode: 'items', loraGal: localStorage.getItem(LS.loraGal) === '1',
     items: [], itemByLoader: new Map(), cats: [], presets: [], workflows: [], models: [], currentWf: '',
     modelFilter: 'all', catFilter: '', loraKw: '', loraLimit: 16,
-    chain: [], jobs: [],
+    chain: [], style: null, jobs: [],
     // library state (mirroring AstrBot plugin: new pack + legacy sources)
     libTab: 'char', libKw: '', libCat: '', libOffset: 0, libTotal: 0, libItems: [], libCats: [],
     libSrc: { cost: 'pack', pose: 'pack', scene: 'pack' }, libImgOnly: { cost: false, scene: false },
@@ -733,7 +733,8 @@
     try {
       const d = JSON.parse(localStorage.getItem(LS.draft) || '{}');
       if (d && typeof d === 'object') {
-        if (Array.isArray(d.chain)) S.chain = d.chain.filter(c => c && c.loader).map(c => ({ loader: String(c.loader), weight: Math.max(0, Math.min(2, Number(c.weight) || 0.7)) }));
+        if (Array.isArray(d.chain)) S.chain = d.chain.filter(c => c && c.loader).map(c => ({ loader: String(c.loader), weight: chainWeight(c.weight) }));
+        S.style=d.style||null;
         if (typeof d.pos === 'string') $('posInput').value = d.pos;
         if (typeof d.neg === 'string') $('negInput').value = d.neg;
         if (d.w != null) $('wInput').value = d.w;
@@ -749,10 +750,23 @@
     } catch (e) {}
     try { const js = JSON.parse(localStorage.getItem(LS.jobs) || '[]'); if (Array.isArray(js)) S.jobs = js.slice(0, 20); } catch (e) {}
   }
+  // A local draft can use a different preset than the desktop, even for identical loaders.
+  function setStyle(presetId, presetPrompt = '') {
+    S.style = { key: JSON.stringify(S.chain), presetId, presetPrompt };
+  }
+  function activeStyle() {
+    if (S.style?.key !== JSON.stringify(S.chain)) S.style = null;
+    return S.style?.presetId ? {presetId:S.style.presetId} : {presetPrompt:S.style?.presetPrompt || ''};
+  }
+  function chainWeight(value) {
+    const n = Number(value ?? 1);
+    return Number.isFinite(n) ? Math.max(-2, Math.min(2, n)) : 1;
+  }
   function saveDraft() {
+    activeStyle();
     try {
       localStorage.setItem(LS.draft, JSON.stringify({
-        chain: S.chain, pos: $('posInput').value, neg: $('negInput').value,
+        style: S.style, chain: S.chain, pos: $('posInput').value, neg: $('negInput').value,
         w: $('wInput').value, h: $('hInput').value, steps: $('stepsInput').value, cfg: $('cfgInput').value,
         seed: $('seedInput').value, wf: $('wfSelect').value || S.currentWf || '',
         base: $('baseSelect').value || '', sampler: $('samplerSelect').value || '', sched: $('schedSelect').value || '',
@@ -846,12 +860,12 @@
     </div>`).join('');
     body.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { S.chain.splice(Number(b.dataset.del), 1); saveDraft(); renderChainUI(); renderLoraList(); });
     body.querySelectorAll('[data-rng]').forEach(r => r.oninput = () => {
-      const i = Number(r.dataset.rng), v = Math.max(0, Math.min(2, Number(r.value)));
+      const i = Number(r.dataset.rng), v = Math.max(-2, Math.min(2, Number(r.value)));
       S.chain[i].weight = Number(v.toFixed(2)); r.parentElement.querySelector('.w-val').textContent = v.toFixed(2); saveDraft();
       const t = $('composeChainTags').querySelectorAll('.chain-tag b')[i]; if (t) t.textContent = v.toFixed(2);
     });
     body.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
-      const i = Number(b.dataset.i), v = Math.max(0, Math.min(2, Number(S.chain[i].weight) + Number(b.dataset.step)));
+      const i = Number(b.dataset.i), v = Math.max(-2, Math.min(2, Number(S.chain[i].weight) + Number(b.dataset.step)));
       S.chain[i].weight = Number(v.toFixed(2)); saveDraft(); renderChainUI();
     });
   }
@@ -906,7 +920,8 @@
     }).join('');
     $('presetGrid').querySelectorAll('[data-apply]').forEach(btn => btn.onclick = () => {
       const p = S.presets.find(x => x.id === btn.dataset.apply); if (!p || !Array.isArray(p.chain)) return;
-      S.chain = p.chain.map(c => ({ loader: c.loader, weight: Number(c.weight) || 0.7 }));
+      S.chain = p.chain.map(c => ({ loader: c.loader, weight: chainWeight(c.weight) }));
+      setStyle(p.id);
       saveDraft(); renderChainUI(); renderLoraList(); toast(`已应用「${p.name}」（${S.chain.length} 个 LoRA）`); switchTab('compose');
     });
   }
@@ -1186,7 +1201,8 @@
       const j = S.jobs[Number(b.dataset.reuse)]; if (!j) return;
       if (j.pos != null) $('posInput').value = j.pos;
       if (j.neg != null) $('negInput').value = j.neg;
-      if (Array.isArray(j.loras)) S.chain = j.loras.map(c => ({ loader: c.loader, weight: Number(c.weight) || 0.7 }));
+      S.style=j.style||null;
+      if (Array.isArray(j.loras)) S.chain = j.loras.map(c => ({ loader: c.loader, weight: chainWeight(c.weight) }));
       if (j.workflow != null) $('wfSelect').value = j.workflow;
       if (j.params) {
         if (j.params.w != null) $('wInput').value = j.params.w;
@@ -1218,14 +1234,16 @@
 
     S.submitting = true; $('btnGenerate').disabled = true; $('btnGenerate').textContent = '正在提交…'; saveDraft();
     try {
+      const loras = S.chain.map(c => ({loader:c.loader, weight:Number(c.weight)}));
+      const style = S.style;
       const r = await api('/api/gen', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pos, neg, workflow: wf, loras: S.chain.map(c => ({ loader: c.loader, weight: Number(c.weight) })), params, stepsForce: sr !== '' && Number(sr) > 0 }),
+        body: JSON.stringify({ pos, neg, workflow: wf, loras, ...activeStyle(), params, stepsForce: sr !== '' && Number(sr) > 0 }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) { toast(j.error || ('提交失败 (' + r.status + ')'), true); return; }
-      S.jobs.unshift({ pid: j.pid, state: 'running', pos, neg, workflow: j.workflow || wf, params, loras: S.chain.map(c => ({ loader: c.loader, weight: Number(c.weight) })), images: [], error: null, started: Date.now() });
-      S.jobs = S.jobs.slice(0, 20); saveJobs(); toast('已提交出图任务'); switchTab('result'); schedulePoll(800);
+      S.jobs.unshift({ pid: j.pid, state: 'running', pos, neg, workflow: j.workflow || wf, params, loras, style, images: [], error: null, started: Date.now() });
+      S.jobs = S.jobs.slice(0, 20); saveJobs(); toast(j.presetWarning || '已提交出图任务', !!j.presetWarning); switchTab('result'); schedulePoll(800);
     } catch (e) { if (e.message !== 'AUTH_REQUIRED') toast('提交失败：' + e.message, true); }
     finally { S.submitting = false; $('btnGenerate').disabled = false; $('btnGenerate').textContent = '✦ 开始生图'; }
   }
@@ -1393,7 +1411,7 @@
   $('chainSheet').onclick = e => { if (e.target === $('chainSheet')) $('chainSheet').classList.remove('on'); };
   $('btnClearChain').onclick = () => { S.chain = []; saveDraft(); renderChainUI(); renderLoraList(); toast('已清空 LoRA'); };
   $('btnSyncPC').onclick = async () => {
-    try { const j = await (await api('/api/selected')).json(); if (Array.isArray(j.chain)) { S.chain = j.chain.map(c => ({ loader: c.loader, weight: Number(c.weight) || 0.7 })); saveDraft(); renderChainUI(); renderLoraList(); toast(`已读取电脑挂载（${S.chain.length} 个）`); } }
+    try { const j = await (await api('/api/selected')).json(); if (Array.isArray(j.chain)) { S.chain = j.chain.map(c => ({ loader: c.loader, weight: chainWeight(c.weight) })); setStyle(j.presetId,j.presetPrompt); saveDraft(); renderChainUI(); renderLoraList(); toast(`已读取电脑挂载（${S.chain.length} 个）`); } }
     catch (e) { if (e.message !== 'AUTH_REQUIRED') toast('读取失败', true); }
   };
 

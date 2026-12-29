@@ -278,14 +278,14 @@ function decodeDataUrl(raw) {
   return valid ? { buffer, ext } : null;
 }
 
-async function sendFile(res, file, type) {
+async function sendFile(res, file, type, cacheControl = 'no-cache') {
   try {
     const info = await stat(file);
     if (!info.isFile()) return fail(res,404,'文件不存在');
     res.writeHead(200, {
       'content-type': type || MIME[extname(file).toLowerCase()] || 'application/octet-stream',
       'content-length': info.size,
-      'cache-control': 'no-cache',
+      'cache-control': cacheControl,
       ...CORS,
     });
     createReadStream(file).on('error',e=>res.destroy(e)).pipe(res);
@@ -787,15 +787,19 @@ async function route(req, res, url) {
     const parts = path.split('/').filter(Boolean);
     const slug = safe(parts[1]);
     const file = safe(parts[2]);
-    return sendFile(res, join(ARCHIVE, 'projects', slug, 'images', file));
+    return sendFile(res, join(ARCHIVE, 'projects', slug, 'images', file), undefined, 'private, no-store');
   }
 
   if (path.startsWith('/config/')) {
-    return sendFile(res, resolve(join(WEB, '..', 'config', safe(path.slice(8)))), 'text/javascript; charset=utf-8');
+    const name = safe(path.slice(8));
+    if (!/\.m?js$/i.test(name)) return fail(res, 404, '未找到');
+    return sendFile(res, resolve(join(WEB, '..', 'config', name)), 'text/javascript; charset=utf-8');
   }
 
   if (path.startsWith('/core/')) {
-    return sendFile(res, join(CORE, safe(path.slice(6))), 'text/javascript; charset=utf-8');
+    const name = safe(path.slice(6));
+    if (!/\.m?js$/i.test(name) || name === 'self-test.mjs') return fail(res, 404, '未找到');
+    return sendFile(res, join(CORE, name), 'text/javascript; charset=utf-8');
   }
 
   return false;

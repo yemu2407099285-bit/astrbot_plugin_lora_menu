@@ -1,0 +1,193 @@
+[
+  {
+    "id": "P01",
+    "pattern": "(?i)\\b(?:zero\\s+candlelight\\s+glow|no\\s+flames?)\\b",
+    "reason": "否定词中携带 candlelight/flame 强视觉词元，反向触发蜡烛点燃与暖白雾光晕",
+    "replacement": "cold wax sticks with bare dry black wicks（非必须道具时直接删除）",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-16T00:00:00+00:00"
+  },
+  {
+    "id": "P02",
+    "pattern": "(?i)\\bunfaired\\b",
+    "reason": "unfaired 词根激活 fairing 强先验，易诱发外骨骼机甲护甲或跑车风挡",
+    "replacement": "naked stripped bare-frame vintage street motorcycle, exposed round headlamp",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-16T00:00:00+00:00"
+  },
+  {
+    "id": "P03",
+    "pattern": "(?i)\\bunplugged\\b",
+    "reason": "unplugged 触发通电与插座先验，易反向诱发发光电线或亮灯状态",
+    "replacement": "loose detached cord with two-prong plug resting on the floor / cordless",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-16T00:00:00+00:00"
+  },
+  {
+    "id": "P04",
+    "pattern": "(?i)\\b(?:blank|empty)\\s+sign(?:board)?\\b",
+    "reason": "blank/empty sign(board) 触发招牌文字先验，易在牌面反向塞入乱码假字",
+    "replacement": "bare weathered matte metal panel / unpainted smooth wooden plank",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-16T00:00:00+00:00"
+  },
+  {
+    "id": "P05",
+    "pattern": "(?i)\\bno\\s+people\\b|\\bempty\\s+crowd\\b",
+    "reason": "no people / empty crowd 携带人群强先验，易在空景中反向召唤多余路人",
+    "replacement": "deserted quiet street / solitary sunlit alleyway / vacant platform",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-16T00:00:00+00:00"
+  },
+  {
+    "id": "P06",
+    "pattern": "(?i)\\b(?:2d\\s+japanese\\s+(?:line[- ]?art|anime)\\s+illustration|flat\\s+cel[- ]?shaded\\s+illustration|anime\\s+2d\\s+illustration)\\b",
+    "reason": "给二次元/同人角色硬加 2D 插画介质词头会反向压垮 MOSS 实拍光影与官设召回，退化为僵硬平涂立绘",
+    "replacement": "删除 2D 词头，默认保持 Style-Neutral（只写机位、明暗截止线与官设物理锚点）；仅明确要求写实摄影时才以 candid eye-level photograph 起句",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-17T09:42:12+00:00"
+  },
+  {
+    "id": "P07",
+    "pattern": "(?i)\\b(?:hollow\\s+opening|carved\\s+cleanly)\\b[^.\\n]{0,120}\\b(?:doorway|window|corridor\\s+opening)\\b|\\b(?:doorway|window|corridor\\s+opening)\\b[^.\\n]{0,120}\\b(?:hollow\\s+opening|carved\\s+cleanly)\\b",
+    "reason": "镂空窥视悖论附近出现 doorway/window/corridor opening 等强先验容器词，会劫持并吞噬核心负形切口",
+    "replacement": "删净邻近门窗容器词，将镂空载体直接嵌在 solid sealed blank gray concrete dead-end wall 上",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-17T09:42:12+00:00"
+  },
+  {
+    "id": "P08",
+    "pattern": "(?i)\\bcrumpled\\s+plastic\\s+wrap\\b",
+    "reason": "crumpled plastic wrap 在直闪与近景中易退化为脏污油膜或乱缠塑料丝，破坏画面材质干净度",
+    "replacement": "crinkled foil snack packaging / matte paper wrapper",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-17T09:42:12+00:00"
+  },
+  {
+    "id": "P09",
+    "pattern": "(?i)\\bspider-?man(?:-like)?\\b",
+    "reason": "在手势描述中写 Spiderman 会触发高空吐丝手势强先验，把掌心拽飞到画面上方脱离目标道具",
+    "replacement": "open three-finger splay with thumb, index, and pinky extended while middle and ring fingers curl neatly into the palm",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-18T08:18:26+00:00"
+  },
+  {
+    "id": "P10",
+    "pattern": "(?i)\\bsword-?hand\\b|剑指",
+    "reason": "sword-hand / 剑指会强迫大拇指横压掌心，破坏平摊掌心的二指手势（如以下犯上）",
+    "replacement": "flat empty open palm with index and middle fingers extended straight, parallel, and touching edge-to-edge while ring finger and pinky fold down tightly",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-18T08:18:26+00:00"
+  },
+  {
+    "id": "P11",
+    "pattern": "(?i)\\bjapanese\\s+(?:film|movie|cinema)\\s+poster\\b|\\beiga\\s+poster\\b|日本电影海报",
+    "reason": "japanese film/movie poster 触发日本院线海报强先验，易在顶部/底部自动脑补 3 行假片假名/汉字演职员表与发行徽标",
+    "replacement": "M1 极简版（S/M 档）：具体场景 + 素净容器 + 独立 text 框 + leaving the rest of the paper bare；M2 编辑/拼贴版（L 档 1.6M-2.0M px）：canvas=collage + 3-6 组显式实词 text BBox（不加 bare 封口）",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T08:35:00+00:00"
+  },
+  {
+    "id": "P12",
+    "pattern": "(?i)\\b(?:twilight|dusk|blue[- ]?hour|evening\\s+window)\\b[^.\\n]{0,140}\\b(?:directional\\s+light|sunbeams?|warm\\s+skin\\s+tones?)\\b|\\bdirectional\\s+light\\b[^.\\n]{0,100}\\bwarm\\s+skin\\s+tones?\\b",
+    "reason": "暮光/蓝调窗景叠加 directional light 与 warm skin tones 会诱发 MOSS 强塞违背暮色物理的硬暖斜阳打穿背墙",
+    "replacement": "soft overcast twilight glow, cool blue skylight along the window edge, warm amber strictly confined to distant small interior practical lamps",
+    "hits": 1,
+    "status": "active",
+    "created_at": "2026-12-19T08:35:00+00:00",
+    "last_hit": "2026-12-25T11:43:51Z"
+  },
+  {
+    "id": "P13",
+    "pattern": "(?i)\\b(?:floating|hovering|unheld|drifting)\\s+(?:[\\w-]+\\s+){0,2}(?:umbrella|lantern)\\b|\\b(?:red\\s+umbrella|paper\\s+lantern|red\\s+lantern)\\s+(?:above|beside|behind|near|next\\s+to)\\s+(?:her|him|them|the\\s+(?:woman|man|girl|boy|figure|character))\\b",
+    "reason": "未显式绑定持物手或物理悬挂点的红伞/灯笼易在画面中无支撑悬空漂浮（floating prop）",
+    "replacement": "holding the wooden handle of an open matte crimson umbrella firmly above her shoulder in her right hand / paper lantern suspended by a taut black cord from the wooden eave",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T08:35:00+00:00"
+  },
+  {
+    "id": "P14",
+    "pattern": "(?i)\\btokyo\\b[^.\\n]{0,100}\\byoung\\s+(?:woman|man|girl|boy)\\b|\\byoung\\s+(?:woman|man|girl|boy)\\b[^.\\n]{0,100}\\btokyo\\b",
+    "reason": "非 IP 实拍提示词中同时出现 tokyo 与 young woman/man 易激活二次元脸先验，造成五官与肤质向 anime-face 漂移",
+    "replacement": "保留真实地域锚点并在末尾显式锚定纪实肤质与自然骨相：natural unretouched skin texture with subtle pores, candid documentary portrait（画已知动漫 IP 角色时忽略此条）",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T08:35:00+00:00"
+  },
+  {
+    "id": "P15",
+    "pattern": "(?i)\\b(?:spiked\\s+lettering|photocopied\\s+stub|photocopied\\s+scrap|raw\\s+grey\\s+newsprint\\s+board|xeroxed\\s+stub)\\b",
+    "reason": "spiked lettering 及 photocopied stub/scrap 低质复印残片先验易压垮文字与纸面编码，产出乱码假字与脏污伪影",
+    "replacement": "bold geometric sculptural chrome letters with beveled flat facets; blank torn matte grey paper strip on raw grey fibrous kraft board",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T08:35:00+00:00"
+  },
+  {
+    "id": "P16",
+    "pattern": "(?i)\\b(?:selection\\s+box|bounding\\s+box|crop\\s+frame|marquee\\s+frame|poster\\s+frame)\\b[^.\\n]{0,90}\\b(?:cut(?:s|ting)?\\s+(?:across|through)|overlap(?:s|ping|ped)?|over)\\s+(?:the\\s+)?(?:face|eyes?|forehead|head)\\b|\\b(?:light[- ]?track|foreground\\s+shoulder)\\b[^.\\n]{0,90}\\b(?:occlud(?:e|es|ing|ed)|overlap(?:s|ping|ped)?|block(?:s|ing|ed)?|cut(?:s|ting)?\\s+(?:across|through))\\b",
+    "reason": "海报选框切穿五官会破坏可读性；且纯文本 Light 轨无法可靠实现前景肩部 Z 轴压字遮挡，易导致字形被遮烂或错位",
+    "replacement": "keep any hairline graphic frame strictly around hands or outer sleeve margins with zero face overlap; move shoulder-over-title Z-axis occlusion to MOSS Spatial track with text item declared before character item",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T08:35:00+00:00"
+  },
+  {
+    "id": "P17",
+    "pattern": "(?i)\\b(?:3d\\s+arched\\s+(?:chrome|metal|neon)\\s+letters?|metallic\\s+3d\\s+arch\\s+title|floating\\s+3d\\s+arch\\s+text)\\b",
+    "reason": "拱形/弯曲大字若未锁定平涂二维油墨材质，模型易漂移为 3D 金属/霓虹立体字，破坏平面海报秩序",
+    "replacement": "flat 2D screenprinted matte ink arched typography with crisp unlit vector edges",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T12:00:00+00:00"
+  },
+  {
+    "id": "P18",
+    "pattern": "(?i)\\bobi\\s+strip\\b[^.\\n]{0,90}\\b(?:barcode|isbn|multi-?line\\s+credits?|tiny\\s+copy|dense\\s+text)\\b",
+    "reason": "狭窄书腰（obi strip）强塞条形码/ISBN/多行微字会导致字形溢出与糊字",
+    "replacement": "clean solid matte paper obi strip with 1-2 short well-spaced explicit Spatial text bboxes (at 1.5M-2.0M px; use single concise title on narrow bands <1.5M px)",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T12:00:00+00:00"
+  },
+  {
+    "id": "P19",
+    "pattern": "(?i)\\b(?:stencil|cut-?out|peephole)\\s+(?:headline|title|letters?)\\b[^.\\n]{0,60}\\b(?:full\\s+sentence|long\\s+phrase|paragraph|subtitle)\\b",
+    "reason": "镂空切窗大字超过 5 个非空字符极易漏字或笔画塌陷",
+    "replacement": "concise stencil cutout word of at most 5 non-space characters (e.g. 'LINE 4' or 'NOIR') in an explicit Spatial text bbox",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T12:00:00+00:00"
+  },
+  {
+    "id": "P20",
+    "pattern": "(?i)\\b(?:barely\\s+touching|lightly\\s+grazing|10%\\s+overlap|slight\\s+edge\\s+overlap)\\b[^.\\n]{0,80}\\b(?:title|text|lettering|typography|headline)\\b",
+    "reason": "文字框与人物框仅约 10% 轻微擦边重叠时，MOSS 会自动排斥分离，无法形成真实压叠咬合",
+    "replacement": "decisive 18%-30% Spatial bbox overlap between the text item and character body (with 0.00% face overlap), or clean separated margins",
+    "hits": 0,
+    "status": "active",
+    "created_at": "2026-12-19T12:00:00+00:00"
+  },
+  {
+    "id": "P21",
+    "pattern": "(?i)\\b(?:raised\\s+hands?|arms?\\s+raised\\s+vaguely|hands?\\s+gesturing\\s+wildly)\\b",
+    "reason": "笼统写 raised hands 未绑定左右肩到具体落点，易在胸口或身侧滋生多臂或错位手掌",
+    "replacement": "explicitly anchor right arm (viewer's left) and left arm (viewer's right) with elbow bend and exact contact/resting points",
+    "hits": 5,
+    "status": "active",
+    "created_at": "2026-12-19T12:00:00+00:00",
+    "last_hit": "2026-12-27T11:41:06Z"
+  }
+]
