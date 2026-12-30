@@ -41,3 +41,6 @@ _core/roulette/data/previews.json
 _core/roulette/data/records.json
 _core/roulette/images/*
 !_core/roulette/images/.gitkeep
+_core/data/anima_wardrobe_state.json
+_core/manga/config/
+_core/manga/data/

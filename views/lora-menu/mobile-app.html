@@ -679,7 +679,7 @@
   function loadLocal(){
     try{const d=JSON.parse(localStorage.getItem(LS.draft)||'{}');if(Array.isArray(d.chain))S.chain=d.chain.filter(c=>c&&c.loader).map(c=>({loader:String(c.loader),weight:chainWeight(c.weight)}));S.style=d.style||null;
         if(typeof d.pos==='string')$('posIn').value=d.pos;if(typeof d.neg==='string')$('negIn').value=d.neg;if(d.w!=null)$('wIn').value=d.w;if(d.h!=null)$('hIn').value=d.h;if(d.steps!=null)$('stepsIn').value=d.steps;if(d.cfg!=null)$('cfgIn').value=d.cfg;if(d.seed!=null)$('seedIn').value=d.seed;if(typeof d.wf==='string')S.currentWf=d.wf;if(typeof d.base==='string')$('baseSel').dataset.want=d.base;if(typeof d.samp==='string')$('sampSel').value=d.samp;if(typeof d.sched==='string')$('schedSel').value=d.sched;if(d.sf)$('stepsForce').checked=true;}catch{}
-    try{const j=JSON.parse(localStorage.getItem(LS.jobs)||'[]');if(Array.isArray(j))S.jobs=j.slice(0,25);}catch{}
+    try{const j=JSON.parse(localStorage.getItem(LS.jobs)||'[]');if(Array.isArray(j))S.jobs=jobHistory(j);}catch{}
     try{const b=JSON.parse(localStorage.getItem(LS.bsk)||'[]');if(Array.isArray(b))S.basket=b.filter(Boolean);}catch{}
   }
   // A local draft can use a different preset than the desktop, even for identical loaders.
@@ -696,7 +696,12 @@
   }
   function saveDraft(){
     activeStyle(); try{localStorage.setItem(LS.draft,JSON.stringify({style: S.style, chain:S.chain,pos:$('posIn').value,neg:$('negIn').value,w:$('wIn').value,h:$('hIn').value,steps:$('stepsIn').value,cfg:$('cfgIn').value,seed:$('seedIn').value,wf:$('wfSel').value||S.currentWf||'',base:$('baseSel').value||'',samp:$('sampSel').value||'',sched:$('schedSel').value||'',sf:$('stepsForce').checked}));}catch{} }
-  function saveJobs(){ try{localStorage.setItem(LS.jobs,JSON.stringify(S.jobs.slice(0,25)));}catch{} }
+  function jobHistory(jobs){
+    const active=j=>j && (j.state==='pending'||j.state==='running');
+    let left=25-jobs.filter(active).length;
+    return jobs.filter(j=>active(j)||(j&&left-->0));
+  }
+  function saveJobs(){ try{localStorage.setItem(LS.jobs,JSON.stringify(jobHistory(S.jobs)));}catch{} }
   function saveBsk(){ try{localStorage.setItem(LS.bsk,JSON.stringify(S.basket));}catch{} renderBskUI(); }
 
   function applyTheme(n){ document.body.classList.toggle('night',!!n); $('mnThemeV').textContent=n?'夜羽 · 深色':'天音 · 浅色'; const m=document.querySelector('meta[name="theme-color"]'); if(m)m.setAttribute('content',n?'#0b1020':'#eef4ff'); try{localStorage.setItem(LS.theme,n?'1':'0');}catch{} }
@@ -730,6 +735,7 @@
 
   // ── Detail Sheet helper ──
   function openDetail(title, bodyHtml, footButtons){
+    ++mobileDetailSeq;
     $('dtTitle').textContent = title || '详情';
     $('dtBody').innerHTML = bodyHtml || '';
     const f = $('dtFoot'); f.innerHTML = '';
@@ -742,7 +748,7 @@
     });
     $('detailMask').classList.add('on');
   }
-  function closeDetail(){ $('detailMask').classList.remove('on'); }
+  function closeDetail(){ ++mobileDetailSeq;$('detailMask').classList.remove('on'); }
   $('dtClose').onclick = closeDetail;
   $('detailMask').onclick = (e)=>{ if(e.target===$('detailMask')) closeDetail(); };
 
@@ -963,18 +969,32 @@
   }
   function addBasket(tag){ const t=String(tag||'').trim(); if(!t)return; if(!S.basket.includes(t)) S.basket.push(t); saveBsk(); toast('已加入词条篮：'+t); }
 
+  let mobileListSeq=0, mobileListBusy=false;
   async function loadLib(reset){
+    if(!reset && mobileListBusy)return;
+    const ticket=++mobileListSeq;
+    mobileListBusy=true;
+    if(!reset)S.libOff=S.libItems.length;
+    $('libMore').disabled=true;
+    $('libMore').classList.add('hidden');
+    delete $('libMore').dataset.retry;
+    const readPage=async(url)=>{
+      const r=await api(url), data=await r.json();
+      if(!r.ok || !Array.isArray(data?.items))throw Error('列表读取失败');
+      if(ticket!==mobileListSeq)throw Error('superseded');
+      return data;
+    };
     const t=S.libTab; renderLibSrc(); renderBskUI();
     const box=$('libBox'), more=$('libMore'); more.classList.add('hidden');
     if(reset){ S.libOff=0; S.libItems=[]; box.innerHTML='<div class="empty">加载中…</div>'; }
     try{
       if(t==='char' && S.libSrc.char==='rand'){
         $('libCats').classList.add('hidden');
-        const j=await(await api('/api/tags/danbooru-rand-char?count=30&min_posts=500')).json();
+        const j=await readPage('/api/tags/danbooru-rand-char?count=30&min_posts=500');
         S.libItems=Array.isArray(j.items)?j.items:[]; S.libTot=S.libItems.length; S.libLoadedChar=true; renderChars(true);
       } else if(t==='char'){
         const q=new URLSearchParams({offset:S.libOff,limit:24}); if(S.libKw.trim())q.set('q',S.libKw.trim());
-        const j=await(await api('/api/prompt-craft/mat-chars?'+q.toString())).json();
+        const j=await readPage('/api/prompt-craft/mat-chars?'+q.toString());
         S.libTot=j.total||0; S.libCats=[];
         S.libItems=reset?(j.items||[]):S.libItems.concat(j.items||[]); S.libLoadedChar=true; renderLibCats(); renderChars(false);
       } else if((t==='cost'&&S.libSrc.cost==='pack')||(t==='pose'&&S.libSrc.pose==='pack')||(t==='scene'&&S.libSrc.scene==='pack')||t==='comp'){
@@ -982,34 +1002,43 @@
         const q=new URLSearchParams({kind,offset:S.libOff,limit:24});
         if(S.libCat)q.set('cat',S.libCat); if(S.libKw.trim())q.set('q',S.libKw.trim());
         if((t==='cost'&&S.libImgOnly.cost)||(t==='scene'&&S.libImgOnly.scene))q.set('has_img','1');
-        const j=await(await api('/api/prompt-craft/mat-list?'+q.toString())).json();
+        const j=await readPage('/api/prompt-craft/mat-list?'+q.toString());
         S.libTot=j.total||0; S.libCats=Array.isArray(j.cats)?j.cats:[];
         S.libItems=reset?(j.items||[]):S.libItems.concat(j.items||[]); renderLibCats(); renderPack(t);
       } else if(t==='cost'){
         const q=new URLSearchParams({offset:S.libOff,limit:24}); if(S.libCat)q.set('cat',S.libCat); if(S.libKw.trim())q.set('q',S.libKw.trim());
-        const j=await(await api('/api/costumes?'+q.toString())).json();
+        const j=await readPage('/api/costumes?'+q.toString());
         S.libTot=j.total||0; S.libCats=Array.isArray(j.cats)?j.cats:[];
         S.libItems=reset?(j.items||[]):S.libItems.concat(j.items||[]); renderLibCats(); renderLegacyCost();
       } else if(t==='pose'){
         const q=new URLSearchParams({offset:S.libOff,limit:24}); if(S.libCat)q.set('cat',S.libCat); if(S.libKw.trim())q.set('q',S.libKw.trim());
-        const j=await(await api('/api/poses?'+q.toString())).json();
+        const j=await readPage('/api/poses?'+q.toString());
         S.libTot=j.total||0; S.libCats=Array.isArray(j.cats)?j.cats:[];
         S.libItems=reset?(j.items||[]):S.libItems.concat(j.items||[]); renderLibCats(); renderLegacyPose();
       } else if(t==='scene'){
         const q=new URLSearchParams({offset:S.libOff,limit:30}); if(S.libCat)q.set('cat',S.libCat); if(S.libKw.trim())q.set('q',S.libKw.trim());
-        const j=await(await api('/api/prompt-craft/mat-scenes-legacy?'+q.toString())).json();
+        const j=await readPage('/api/prompt-craft/mat-scenes-legacy?'+q.toString());
         S.libTot=j.total||0; S.libCats=Array.isArray(j.cats)?j.cats:[];
         S.libItems=reset?(j.items||[]):S.libItems.concat(j.items||[]); renderLibCats(); renderLegacyPromptsList();
       } else if(t==='tag'){
         const q=new URLSearchParams({offset:S.libOff,limit:40,sort:'hot'}); if(S.libCat)q.set('cat',S.libCat); if(S.libKw.trim())q.set('q',S.libKw.trim());
-        const j=await(await api('/api/tags?'+q.toString())).json();
+        const j=await readPage('/api/tags?'+q.toString());
         S.libTot=j.total||0; S.libCats=Array.isArray(j.cats)?j.cats:[];
         S.libItems=reset?(j.items||[]):S.libItems.concat(j.items||[]); renderLibCats(); renderTags();
       } else if(t==='prompt'){
-        if(!S.promptsMeta){ box.innerHTML='<div class="empty">正在索引提示词库…</div>'; S.promptsMeta=await(await api('/api/prompts')).json(); }
+        if(!S.promptsMeta){ box.innerHTML='<div class="empty">正在索引提示词库…</div>'; S.promptsMeta=await readPage('/api/prompts'); }
         S.libCats=(S.promptsMeta.cats||[]).slice(0,28); renderLibCats(); renderPromptSearch(reset);
       }
-    }catch(e){ if(e.message!=='AUTH') box.innerHTML='<div class="empty">加载失败，请重试</div>'; }
+     }catch(e){
+      if(ticket!==mobileListSeq||e.message.startsWith('AUTH'))return;
+      if(reset)$('libBox').textContent='加载失败，请重试';
+      else toast('加载失败，点击重试',true);
+      const btn=$('libMore');
+      btn.classList.remove('hidden');btn.textContent='重试';
+      btn.dataset.retry=reset?'1':'0';
+    }finally{
+      if(ticket===mobileListSeq){mobileListBusy=false;$('libMore').disabled=false;}
+    }
   }
   function showLibMore(){ if(S.libTot>S.libItems.length){$('libMore').textContent=`加载更多（${S.libItems.length} / ${S.libTot}）`;$('libMore').classList.remove('hidden');} }
   function renderChars(isRand){
@@ -1096,17 +1125,20 @@
     S.libTot=filt.length; S.libOff=reset?40:S.libOff+40; S.libItems=filt.slice(0,S.libOff);
     renderLegacyPromptsList();
   }
+  let mobileDetailSeq=0;
   async function openPromptDetail(name){
     openDetail(name,'<div class="empty">读取中…</div>',[]);
+    const ticket=mobileDetailSeq;
     try{
-      const d=await(await api('/api/prompt?name='+encodeURIComponent(name))).json();
+      const r=await api('/api/prompt?name='+encodeURIComponent(name));
+      const d=await r.json();if(ticket!==mobileDetailSeq)return;if(!r.ok)throw Error();
       const val=d.value||d.prompt||'';
       openDetail(name, `${d.zh?`<div class="prebox">${esc(d.zh)}</div>`:''}<div class="prebox">${esc(val||'（空）')}</div>`, [
         { label: '复制', cls: 'btn-sec', onClick: ()=>copyText(val) },
         { label: '追加', cls: 'btn-sec', onClick: ()=>{appendPos(val);closeDetail();} },
         { label: '替换去创作', cls: 'btn-pri', onClick: ()=>{$('posIn').value=val;saveDraft();closeDetail();switchTab('compose');switchCMode('gen');toast('已替换正向词');} },
       ]);
-    }catch{ openDetail(name,'<div class="empty">读取失败</div>',[]); }
+    }catch{ if(ticket===mobileDetailSeq)openDetail(name,'<div class="empty">读取失败</div>',[]); }
   }
 
   // ── Compose / Generate / Jobs ──
@@ -1165,11 +1197,11 @@
     try{
       const loras = S.chain.map(c => ({loader:c.loader, weight:Number(c.weight)}));
       const style = S.style;
-      const r=await api('/api/gen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pos,neg,workflow:wf,loras, ...activeStyle(),params,stepsForce:$('stepsForce').checked})});
+      const r=await api('/api/gen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pos,neg,workflow:wf,loras, ...activeStyle(),asyncQueue:true,params,stepsForce:$('stepsForce').checked})});
       const j=await r.json().catch(()=>({}));
-      if(!r.ok||!j.ok){toast(j.error||('提交失败 '+r.status),true);return;}
-      S.jobs.unshift({pid:j.pid,state:'running',pos,neg,workflow:j.workflow||wf,params,loras, style,images:[],error:null,started:Date.now()});
-      saveJobs();toast(j.presetWarning || '已提交出图任务', !!j.presetWarning);switchCMode('jobs');schedulePoll(900);
+      if(!r.ok||!j.ok||!j.pid){toast(j.error||('提交失败 '+r.status),true);return;}
+      S.jobs.unshift({pid:j.pid,state:j.queued?'pending':'running',pos,neg,workflow:j.workflow||wf,params,loras, style,images:[],error:null,started:Date.now()});
+      S.jobs=jobHistory(S.jobs);saveJobs();toast(j.presetWarning || '已提交出图任务', !!j.presetWarning);switchCMode('jobs');schedulePoll(900);
     }catch(e){if(e.message!=='AUTH')toast('提交失败：'+e.message,true);}
     finally{S.submitting=false;$('btnGen').disabled=false;$('btnGen').textContent='✦ 开始生图';}
   }
@@ -1200,11 +1232,16 @@
   function schedulePoll(ms){ clearTimeout(S.pollTimer); if(!S.pollPaused)S.pollTimer=setTimeout(pollJobs,ms||2500); }
 
   // ── Gallery ──
+  let gallerySeq=0,lightboxSeq=0;
   async function loadGal(force){
     if(S.galLoaded&&!force)return;
+    const seq=++gallerySeq;
     $('galBox').className='';$('galBox').innerHTML='<div class="empty">正在加载图库…</div>';
-    try{const j=await(await api('/api/gallery/list?sort=new')).json();S.galAll=Array.isArray(j.items)?j.items:[];S.galDirs=Array.isArray(j.dirs)?j.dirs:[];S.galLoaded=true;renderGalDirs();renderGal();}
-    catch(e){if(e.message!=='AUTH')$('galBox').innerHTML='<div class="empty">图库加载失败</div>';}
+    try{const r=await api('/api/gallery/list?sort=new'), j=await r.json();
+      if(seq!==gallerySeq)return;
+      if(!r.ok || !Array.isArray(j?.items))throw Error('列表不完整');
+      S.galAll=Array.isArray(j.items)?j.items:[];S.galDirs=Array.isArray(j.dirs)?j.dirs:[];S.galLoaded=true;renderGalDirs();renderGal();}
+    catch(e){if(seq!==gallerySeq)return;S.galLoaded=false;if(e.message!=='AUTH')$('galBox').innerHTML='<div class="empty">图库加载失败</div>';}
   }
   function renderGalDirs(){
     $('galDirs').innerHTML=[{name:'',label:`全部 ${S.galAll.length}`}].concat(S.galDirs.slice(0,22).map(d=>({name:d.name,label:`${d.name.slice(5)} (${d.count})`}))).map(c=>`<button type="button" class="chip${S.galDir===c.name?' on':''}" data-d="${esc(c.name)}">${esc(c.label)}</button>`).join('');
@@ -1213,7 +1250,7 @@
   function renderGal(){
     const kw=S.galKw.trim().toLowerCase();
     let arr=S.galAll.filter(it=>{
-      if(S.galDir&&it.dir!==S.galDir)return false;
+      if(S.galDir&&(it.day||it.dir)!==S.galDir)return false;
       if(S.galFav&&!it.fav)return false;
       if(S.galNsfw==='sfw'&&it.nsfw)return false;
       if(S.galNsfw==='nsfw'&&!it.nsfw)return false;
@@ -1225,27 +1262,31 @@
     if(!arr.length){box.className='';box.innerHTML='<div class="empty">没有符合条件的图片</div>';return;}
     const sl=arr.slice(0,S.galLim);
     box.className=S.galCols===2?'grid2':'grid3';
-    box.innerHTML=sl.map((it,i)=>`<div class="gitem" data-i="${i}"><img loading="lazy" decoding="async" src="/api/gallery/thumb?p=${encodeURIComponent(it.rel)}&w=280&c=1">${it.fav?'<span class="ov-fav">⭐</span>':''}${it.nsfw?'<span class="ov-nsfw">R18</span>':''}</div>`).join('');
+    box.innerHTML=sl.map((it,i)=>`<div class="gitem" data-i="${i}"><img loading="lazy" decoding="async" src="/api/gallery/thumb?p=${encodeURIComponent(it.rel)}&w=280&c=1&v=${Number(it.mtime)||0}_${Number(it.size)||0}">${it.fav?'<span class="ov-fav">⭐</span>':''}${it.nsfw?'<span class="ov-nsfw">R18</span>':''}</div>`).join('');
     box.querySelectorAll('.gitem').forEach(e=>e.onclick=()=>openGalLb(Number(e.dataset.i)));
     if(arr.length>sl.length){more.textContent=`加载更多（${sl.length} / ${arr.length}）`;more.classList.remove('hidden');}
   }
   function openLb(src, name, meta, idx){
+    ++lightboxSeq;
     S.lbSrc=src; S.lbName=name||'seraph.png'; S.lbIdx=idx; S.lbMeta=meta;
     $('lbImg').src=src; $('lbInfo').textContent=S.lbName;
     $('lbMeta').classList.toggle('hidden', !meta); $('lb').classList.add('on');
   }
   async function openGalLb(i){
     const it=S.galFilt[i]; if(!it)return;
-    openLb(`/api/gallery/file?p=${encodeURIComponent(it.rel)}`,it.name,it,i);
+    openLb(`/api/gallery/file?p=${encodeURIComponent(it.rel)}&v=${Number(it.mtime)||0}_${Number(it.size)||0}`,it.name,it,i);
     $('lbInfo').textContent=[it.dir||'',`${it.w||'?'}×${it.h||'?'}`].filter(Boolean).join(' · ');
     $('lbStat').textContent='读取完整参数与 LoRA…'; $('lbLoras').innerHTML=''; $('lbPos').textContent='';
+    const req=lightboxSeq;
     try{
-      const d=await(await api('/api/gallery/meta?p='+encodeURIComponent(it.rel))).json();
+      const r=await api('/api/gallery/meta?p='+encodeURIComponent(it.rel));
+      const d=await r.json();
+      if(req!==lightboxSeq)return;if(!r.ok||d?.ok===false)throw Error();
       S.lbMeta=Object.assign({},it,d);
       $('lbStat').textContent=[d.model||'',d.steps?d.steps+'步':'',d.cfg!=null?'CFG '+d.cfg:'',d.seed!=null?'Seed '+d.seed:'',d.sampler||'',d.scheduler||'',(d.nsfw??it.nsfw)?'NSFW':''].filter(Boolean).join(' · ');
       $('lbLoras').innerHTML=(Array.isArray(d.loras)?d.loras:[]).map(l=>`<span class="tag" style="background:rgba(96,165,250,.2);color:#bfdbfe">${esc(shortNm(l.name))} · ${l.strength??1}</span>`).join('');
       $('lbPos').textContent=d.positive||'（没有内嵌正向提示词）';
-    }catch{$('lbStat').textContent='元信息读取失败';}
+    }catch{ if(req===lightboxSeq)$('lbStat').textContent='元信息读取失败';}
   }
   $('lbClose').onclick=()=>$('lb').classList.remove('on');
   $('lbSave').onclick=()=>{if(S.lbSrc)window.seraphSaveImage(S.lbSrc,S.lbName);};
@@ -1300,7 +1341,12 @@
     }
   };
   $('btnLibImg').onclick=()=>{const t=S.libTab;if(t==='cost'||t==='scene'){S.libImgOnly[t]=!S.libImgOnly[t];loadLib(true);}};
-  $('libMore').onclick=()=>{if(S.libTab==='prompt')renderPromptSearch(false);else{S.libOff+=(S.libTab==='tag'?40:S.libTab==='scene'&&S.libSrc.scene==='legacy'?30:24);loadLib(false);}};
+  $('libMore').onclick=()=>{
+    if(mobileListBusy)return;
+    if($('libMore').dataset.retry==='1')return loadLib(true);
+    if(S.libTab==='prompt')return renderPromptSearch(false);
+    return loadLib(false);
+  };
 
   $('btnQual').onclick=()=>appendPos('masterpiece, best quality, absurdres, highres');
   $('btnCopyPos').onclick=()=>copyText($('posIn').value);

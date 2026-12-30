@@ -10,13 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { createRemoteAuth, resolveDataDir } from './remote-auth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// —— 独立部署：外部目录全部可被环境变量覆盖，插件自带一份 data，不再依赖别处的服务 ——
+// prompt-lib 优先找插件自带的，没有才回落到开发目录
 // 数据目录：优先显式 LORA_MENU_DATA；否则用 AstrBot 正式数据目录（instance\core\data\plugin_data\...），
-// 这就是桌面端 items 206 条 / 预设 29 个所在的位置。只有实在找不到时才回落插件自带 _core\data。
+// 这就是桌面端 items / 预设所在的位置。只有实在找不到时才回落插件自带 _core\data。
 // AstrBot 更新插件是整目录替换，_core\data 里的东西留不住。
 // 解析规则与 start_remote_server.ps1 共用 remote-auth.mjs: resolveDataDir()（见 P0-1）。
 const DATA = resolveDataDir(HERE);
-// —— 独立部署：外部目录全部可被环境变量覆盖，插件自带一份 data，不再依赖别处的服务 ——
-// prompt-lib 优先找插件自带的，没有才回落到数据目录
+
 const EXT_PROMPT_LIB = process.env.LORA_MENU_PROMPT_LIB
   || (fs.existsSync(path.join(HERE, 'prompt-lib'))
     ? path.join(HERE, 'prompt-lib')
@@ -35,7 +36,6 @@ const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
 const FFMPEG_BIN = (() => {
   const cands = [
     process.env.LORA_MENU_FFMPEG,
-    path.join(HERE, 'bin', 'ffmpeg.exe'),
     path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
     'ffmpeg',
   ].filter(Boolean);
@@ -132,14 +132,10 @@ acquireDataLock();
 
 // 缩略图要缩一下再用（81 张原图合起来两百多兆，直接当缩略图滚动会卡）
 // 系统里本来就有这个 ffmpeg，不额外装东西
-const FFMPEG = [
-  process.env.LORA_MENU_FFMPEG,
-  process.env.FFMPEG_PATH,
-  path.join(HERE, 'bin', 'ffmpeg.exe'),
-  path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
-].find(p0 => { try { return !!p0 && fs.existsSync(p0); } catch { return false; } }) || '';
+const FFMPEG = process.env.LORA_MENU_FFMPEG || process.env.FFMPEG_PATH
+  || path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
 let HAS_FF = false;
-try { HAS_FF = !!FFMPEG && fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
+try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
 // 预设的预览图放在 D:\Lora\预览图（本机存在时优先沿用；新环境落回 DATA/preset-gallery）
@@ -219,6 +215,49 @@ const PROMPT_F = path.join(EXT_PROMPT_LIB, 'manifest-NSFW-Part01.json');
 // 爸自己导进来的资源包（Gallery 导出格式，一份一个文件）
 const PIMP_DIR = path.join(EXT_PROMPT_LIB, 'imported');
 const PSEL_F = path.join(DATA, 'selected_prompt.json');
+const UI_PREFS_F = path.join(DATA, 'ui-prefs.json');
+
+function readUiPrefs() {
+  const raw = readJSON(UI_PREFS_F, {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof k === 'string' && typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
+function uiPrefsInlineScript() {
+  const json = JSON.stringify(readUiPrefs())
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return `<script id="seraph-ui-prefs-init">window.__SERAPH_UI_PREFS__=${json};</script>`;
+}
+function saveUiPrefsPatch(patch) {
+  const cur = readUiPrefs();
+  if (patch && patch.set && typeof patch.set === 'object' && !Array.isArray(patch.set)) {
+    for (const [k, v] of Object.entries(patch.set)) {
+      const key = String(k || '');
+      if (!key || key.length > 120 || key.startsWith('seraph:remote')) continue;
+      if (v === null || v === undefined) { delete cur[key]; continue; }
+      const val = String(v);
+      if (val.length > 65536) continue;
+      cur[key] = val;
+    }
+  }
+  if (patch && Array.isArray(patch.remove)) {
+    for (const k of patch.remove) {
+      const key = String(k || '');
+      if (key) delete cur[key];
+    }
+  }
+  const keys = Object.keys(cur);
+  if (keys.length > 200) throw new Error('偏好项数量超出上限');
+  const serialized = JSON.stringify(cur);
+  if (serialized.length > 524288) throw new Error('偏好存档体积超出上限');
+  writeJSON(UI_PREFS_F, cur);
+  return cur;
+}
 
 // 提示词页的数据源 = 内置那份 + imported/ 下所有包
 function promptFiles() {
@@ -1538,7 +1577,7 @@ function injectWorkflow(graph, o) {
   const notes = [];
   let positiveWritten = false;
   const ids = Object.keys(graph);
-  const sampler = ids.find(id => /^(?:KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type));
+  const sampler = ids.find(id => /^(?:(?:XB_)?KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type));
   if (sampler) {
     const si = graph[sampler].inputs || {};
     const pn = findTextNode(graph, 'positive', sampler);
@@ -1616,7 +1655,7 @@ function injectWorkflow(graph, o) {
     }
     if (!Array.isArray(link) || !graph[link[0]]) throw Error('找不到采样器模型输入，无法挂载 LoRA');
     // 单采样器原 LoRA 的 CLIP 输出只沿 clip 槽回溯，不改变无关分支。
-    if (ids.filter(id => /^(?:KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type)).length === 1) {
+    if (ids.filter(id => /^(?:(?:XB_)?KSampler(?:Advanced)?|SamplerCustom(?:Advanced)?)$/i.test(graph[id].class_type)).length === 1) {
       for (const key of ['positive','negative']) {
         const encoder = graph[findTextNode(graph,key,sampler)]?.inputs;
         if (!encoder) continue;
@@ -2292,6 +2331,7 @@ const API_METHOD_RULES = [
   [/^\/api\/auth\/(?:session|status)$/, ['GET']],
   [/^\/api\/auth\/(?:login|logout)$/, ['POST']],
   [/^\/api\/items$/, ['GET']],
+  [/^\/api\/accel-loras$/, ['GET']],
   [/^\/api\/manga\/url$/, ['GET']],
   [/^\/api\/auto-zh$/, ['GET', 'POST']],
   [/^\/api\/prompts$/, ['GET']],
@@ -2326,6 +2366,7 @@ const API_METHOD_RULES = [
   [/^\/api\/gen\/ping$/, ['GET']],
   [/^\/api\/workflows$/, ['GET']],
   [/^\/api\/gen\/settings$/, ['POST']],
+  [/^\/api\/ui-prefs$/, ['GET', 'POST']],
   [/^\/api\/gen$/, ['GET', 'POST']],
   [/^\/api\/out$/, ['GET']],
   [/^\/api\/ext-img$/, ['GET']],
@@ -2345,7 +2386,7 @@ const PROMPT_CRAFT_PORT = Number(process.env.PROMPT_CRAFT_BRIDGE_PORT || 5189);
 const LOCAL_ONLY_PATHS_ANY = new Set(['/api/scan', '/api/dedup', '/api/dedup/disk']);
 function isLocalOnlyBlocked(method, pathname) {
   if (LOCAL_ONLY_PATHS_ANY.has(pathname)) return true;
-  if (STUDIO_MODULES_ON && (pathname.startsWith('/api/prompt-craft/') || pathname.startsWith('/api/roulette/'))) return false;
+  if (STUDIO_MODULES_ON && (pathname.startsWith('/api/prompt-craft/') || pathname.startsWith('/api/roulette/') || pathname.startsWith('/api/anima-wardrobe/'))) return false;
   const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(method);
   if (isWrite && !REMOTE_WRITE_ALLOW.has(pathname)) return true;
   return false;
@@ -2471,7 +2512,7 @@ const server = http.createServer(async (req, res) => {
   const methodOk = allowedRouteMethods(req.method, p);
   if (methodOk === false) return send(res, 405, JSON.stringify({ ok: false, error: 'method not allowed' }));
 
-  if (req.method !== 'GET' && (/^\/(preset-thumb|api\/(presets|removed|scan|tags|gallery|forge|gen\/settings))\b/.test(p))) {
+  if (req.method !== 'GET' && (/^\/(preset-thumb|api\/(presets|removed|scan|tags|gallery|forge|gen\/settings|ui-prefs))\b/.test(p))) {
     const prior = pendingWrite;
     let release;
     const done = new Promise(resolve => { release = resolve; });
@@ -2481,6 +2522,21 @@ const server = http.createServer(async (req, res) => {
     await prior;
     if (res.destroyed) return;
   }
+  if (p === '/api/ui-prefs') {
+    if (req.method === 'GET') {
+      return send(res, 200, JSON.stringify({ ok: true, prefs: localOperator ? readUiPrefs() : {} }));
+    }
+    if (req.method === 'POST') {
+      let j = {};
+      try { j = requestObject(await body(req, 524288)); } catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: 'json' })); }
+      try {
+        const cur = saveUiPrefsPatch(j);
+        return send(res, 200, JSON.stringify({ ok: true, count: Object.keys(cur).length }));
+      } catch (e) {
+        return send(res, 400, JSON.stringify({ ok: false, error: String(e.message || e) }));
+      }
+    }
+  }
   if (await gallery(req, res, p, u)) return;
 
   if (p === '/api/prompt-craft/html' && req.method === 'GET') {
@@ -2488,6 +2544,7 @@ const server = http.createServer(async (req, res) => {
     const cf = path.join(HERE, '..', 'views', 'prompt-craft', 'index.html');
     if (!fs.existsSync(cf)) return send(res, 404, JSON.stringify({ ok: false, error: 'prompt-craft index not found' }));
     let ch = fs.readFileSync(cf, 'utf8');
+    if (localOperator && !ch.includes('id="seraph-ui-prefs-init"')) ch = ch.replace('<head>', '<head>' + uiPrefsInlineScript());
     ch = ch.replace('</head>', `<style>@media(max-width:768px){html,body{max-width:100vw!important;overflow-x:hidden!important;overflow-y:auto!important;height:auto!important}header,nav,.tabs,.toolbar,.top-bar,.pg-top,.pc-tabs{flex-wrap:wrap!important;max-width:100vw!important}.main,.layout,.grid,.cols,.pg-grid,.pg-body,.split,.two-col,.pc-grid,.cv-grid,.g-grid{display:flex!important;flex-direction:column!important;grid-template-columns:1fr!important;width:100%!important}*{box-sizing:border-box}input,select,textarea{max-width:100%!important;font-size:15px}}</style></head>`);
     return send(res, 200, JSON.stringify({ ok: true, html: ch }));
   }
@@ -2522,6 +2579,14 @@ const server = http.createServer(async (req, res) => {
     finally { preparing--; }
     return send(res,200,JSON.stringify({ok:removed,removed,error:removed?'':'取消未确认，请继续查看任务状态'}));
   }
+  if (p.startsWith('/api/anima-wardrobe/')) {
+    if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持 Anima 词库，请在电脑端 AstrBot 面板使用'}));
+    if (p.startsWith('/api/anima-wardrobe/img/') && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+    }
+    await proxyLocalHttp(req, res, PROMPT_CRAFT_PORT, p + (u.search || ''), 120000);
+    return;
+  }
   if (p.startsWith('/api/prompt-craft/')) {
     if (!STUDIO_MODULES_ON) return send(res,403,JSON.stringify({ok:false,disabled:true,code:'FEATURE_DISABLED',error:'独立远程模式暂不支持构图工坊，请在电脑端 AstrBot 面板使用'}));
     if ((p === '/api/prompt-craft/mat-img' || p === '/api/prompt-craft/qtc-img') && req.method === 'GET') {
@@ -2542,7 +2607,7 @@ const server = http.createServer(async (req, res) => {
     const imp = JSON.stringify({ imports: { preact: modUri('preact.module.js'), 'preact/hooks': modUri('hooks.module.js'), htm: modUri('htm.module.js') } });
     const bridge = `<script>(function(){
       var frameId=Math.random().toString(36).slice(2)+'_',seq=0,pend=new Map(),imgPend=new Map(),imgCache=new Map(),inflight=new Map(),queue=[],active=0,MAX_CONC=6;
-      window.addEventListener('message',function(ev){if(ev.source!==window.parent)return;var d=ev.data;if(!d||typeof d!=='object')return;if(d.__roul_res&&pend.has(d.id)){var cb=pend.get(d.id);pend.delete(d.id);cb(d);}else if(d.__roul_img_res&&imgPend.has(d.id)){var icb=imgPend.get(d.id);imgPend.delete(d.id);icb(d);}else if(d.type==='amane-theme'){if(document.body)document.body.classList.toggle('amane-night',!!d.night);}});
+      window.addEventListener('message',function(ev){if(ev.source!==window.parent)return;var d=ev.data;if(!d||typeof d!=='object')return;if(d.__roul_res&&pend.has(d.id)){var cb=pend.get(d.id);pend.delete(d.id);cb(d);}else if(d.__roul_img_res&&imgPend.has(d.id)){var icb=imgPend.get(d.id);imgPend.delete(d.id);icb(d);}else if(d.type==='amane-theme'){if(document.body)document.body.classList.toggle('amane-night',!!d.night);document.documentElement.classList.toggle('roul-dark',!!d.night);}});
       var of=window.fetch?window.fetch.bind(window):null;
       window.fetch=function(input,init){var u=typeof input==='string'?input:((input&&input.url)||'');if(!u.startsWith('/api/'))return of?of(input,init):Promise.reject(new Error('blocked'));var m=((init&&init.method)||(input&&input.method)||'GET').toUpperCase();var b=null;if(init&&init.body!=null){if(typeof init.body==='string'){try{b=JSON.parse(init.body);}catch{b=init.body;}}else b=init.body;}var id='rr_'+frameId+(++seq);return new Promise(function(res,rej){var tm=setTimeout(function(){pend.delete(id);rej(new Error('请求超时'));},120000);pend.set(id,function(msg){clearTimeout(tm);var txt=typeof msg.raw==='string'?msg.raw:JSON.stringify(msg.data==null?{}:msg.data);var ok=msg.status?(msg.status>=200&&msg.status<300):(msg.ok!==false);res({ok:ok,status:msg.status||(ok?200:500),headers:{get:function(k){return /^content-type$/i.test(k)?'application/json; charset=utf-8':null;}},json:function(){try{return Promise.resolve(JSON.parse(txt));}catch{return Promise.resolve({});}},text:function(){return Promise.resolve(txt);}});});window.parent.postMessage({__roul_req:1,id:id,method:m,path:'/api/roulette/'+u.slice(5),body:b},'*');});};
       function settle(src,dataUrl){var list=inflight.get(src)||[];inflight.delete(src);if(dataUrl){if(imgCache.size>240)imgCache.delete(imgCache.keys().next().value);imgCache.set(src,dataUrl);}for(var i=0;i<list.length;i++){var el=list[i];if(!el||!el.isConnected||el.getAttribute('data-roul-src')!==src)continue;if(dataUrl)el.setAttribute('src',dataUrl);else el.dispatchEvent(new Event('error'));}}
@@ -2554,7 +2619,7 @@ const server = http.createServer(async (req, res) => {
       var mo=new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='attributes'&&m.attributeName==='src')fix(m.target);else{if(m.removedNodes&&io)m.removedNodes.forEach(unobs);if(m.addedNodes)m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.tagName==='IMG')fix(n);else if(n.querySelectorAll)n.querySelectorAll('img[src^="/images/"]').forEach(fix);});}});});
       document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('img[src^="/images/"]').forEach(fix);mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});});
     })();</script>`;
-    const built = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoRA Roulette</title><style>${css}</style><style>@media(max-width:768px){html,body{max-width:100vw;overflow-x:hidden;overflow-y:auto!important}.wrap,.container,.main,.layout,.grid{grid-template-columns:1fr!important;flex-direction:column!important}*{box-sizing:border-box}}</style><script type="importmap">${imp}</script>${bridge}</head><body><div id="app"></div><script type="module">${appJs}</script></body></html>`;
+    const built = `<!doctype html><html lang="zh-CN" data-roul-embed="astrbot"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LoRA Roulette</title><script>window.__ROULETTE_EMBED__=true;</script><style>${css}</style><style>@media(max-width:768px){html,body{max-width:100vw;overflow-x:hidden;overflow-y:auto!important}.wrap,.container,.main,.layout,.grid{grid-template-columns:1fr!important;flex-direction:column!important}*{box-sizing:border-box}}</style><script type="importmap">${imp}</script>${bridge}</head><body><div id="app"></div><script type="module">${appJs}</script></body></html>`;
     return send(res, 200, JSON.stringify({ ok: true, html: built }));
   }
   if (p.startsWith('/api/roulette/img/')) {
@@ -2724,6 +2789,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!html.includes('id="seraph-standalone-flag"')) html = html.replace('<head>', '<head><script id="seraph-standalone-flag">window.__SERAPH_STANDALONE__=true;window.__SERAPH_CAPABILITIES__={promptCraft:false,roulette:false,manga:false};</script>');
     if (remoteAuth.authRequired && !localOperator && !html.includes('id="seraph-remote-flag"')) html = html.replace('<head>', '<head><script id="seraph-remote-flag">window.__SERAPH_REMOTE_RESTRICTED__=true;</script>');
+    if (localOperator && !html.includes('id="seraph-ui-prefs-init"')) html = html.replace('<head>', '<head>' + uiPrefsInlineScript());
     if (!skipMobileSkin && !html.includes('id="seraph-mobile-skin"')) {
       html = html.replace('</head>', '<link id="seraph-mobile-skin" rel="stylesheet" href="/mobile-skin.css?v=1"></head>');
     }
@@ -3100,6 +3166,66 @@ const server = http.createServer(async (req, res) => {
   }
 
   // 预设：把当前这套挂载存下来，以后一键套回去；也能改名、设封面、打开目录、删
+  if (p === '/api/accel-loras' && req.method === 'GET') {
+    const accelItems = readJSON(ACCEL_F, []);
+    const normalItems = readJSON(ITEMS_F, []);
+    const ACCEL_RE = /(?:dmd|4step|8step|4[-_ ]?steps?|8[-_ ]?steps?|12[-_ ]?steps?|fast12|turbo[-_ ]?anima|anima[-_ ]?turbo|krea2turbo|viggle[-_ ]?turbo|moss8步加速)/i;
+    const rawList = [
+      ...(Array.isArray(normalItems) ? normalItems.filter(x => x && (String(x.cat || '').includes('加速') || ACCEL_RE.test(String(x.loader || x.file || '')))) : []),
+      ...(Array.isArray(accelItems) ? accelItems : []),
+    ];
+    const seen = new Map();
+    for (const x of rawList) {
+      const loader = String(x.loader || '').trim();
+      if (!loader) continue;
+      const file = String(x.file || loader.split(/[\\/]/).pop() || loader);
+      const key = file.toLowerCase();
+      // Prefer moss_image\ / D_Lora\ over scan_Lora\ duplicate when same filename exists.
+      if (seen.has(key)) {
+        const prev = seen.get(key);
+        if (/^scan_lora[\\/]/i.test(prev.loader) && !/^scan_lora[\\/]/i.test(loader)) {
+          seen.set(key, { ...x, loader, file });
+        }
+        continue;
+      }
+      seen.set(key, { ...x, loader, file });
+    }
+    const items = [];
+    for (const x of seen.values()) {
+      const low = (x.loader + ' ' + x.file + ' ' + (x.cat || '')).toLowerCase();
+      let base = 'other';
+      if (/krea2|krea[-_ ]?2/.test(low)) base = 'krea2';
+      else if (/anima/.test(low)) base = 'anima';
+      else if (/qwen/.test(low)) base = 'other';
+      else if (/moss|dmd2|8[-_ ]?steps|4[-_ ]?steps|fast12|12_step/.test(low)) base = 'moss';
+      let recSteps = 8;
+      if (/12[-_ ]?step|fast12/.test(low)) recSteps = 12;
+      else if (/4[-_ ]?step|4step/.test(low) && !/8步加速/.test(low)) recSteps = 6;
+      else if (/turbo[-_ ]?anima/.test(low)) recSteps = 8;
+      const recCfg = 1.0;
+      const stem = x.file.replace(/\.safetensors$/i, '');
+      const tag = /12[-_ ]?step|fast12/.test(low) ? '12步'
+        : (/4[-_ ]?step|4step/.test(low) && !/8步加速/.test(low)) ? '4-6步'
+        : /dmd2|dmd/i.test(low) ? '8步 DMD'
+        : /turbo/i.test(low) ? 'Turbo'
+        : '8步';
+      items.push({
+        loader: x.loader,
+        file: x.file,
+        stem,
+        base,
+        tag,
+        recSteps,
+        recCfg,
+        defaultWeight: 1.0,
+        cat: x.cat || '加速',
+        label: `⚡ ${tag} · ${stem}（推荐 ${recSteps}步 / CFG ${recCfg}）`,
+      });
+    }
+    items.sort((a, b) => a.base.localeCompare(b.base) || a.recSteps - b.recSteps || a.stem.localeCompare(b.stem));
+    return send(res, 200, JSON.stringify({ ok: true, items }));
+  }
+
   if (p === '/api/presets') {
     if (req.method === 'GET') {
       const j = readJSON(PRESETS_F, { presets: [] });

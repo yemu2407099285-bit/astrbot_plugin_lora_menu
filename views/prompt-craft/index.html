@@ -1,6 +1,79 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script id="seraph-pc-prefs-bridge">(function(){
+  var init = (window.__SERAPH_UI_PREFS__ && typeof window.__SERAPH_UI_PREFS__ === 'object') ? window.__SERAPH_UI_PREFS__ : {};
+  var store = Object.create(null);
+  for (var ik in init) {
+    if (Object.prototype.hasOwnProperty.call(init, ik) && typeof init[ik] === 'string') store[ik] = init[ik];
+  }
+  var nativeLS = null;
+  try {
+    var pk = '__seraph_pc_probe__';
+    window.localStorage.setItem(pk, '1');
+    window.localStorage.removeItem(pk);
+    nativeLS = window.localStorage;
+  } catch (e) { nativeLS = null; }
+
+  var dirtySet = Object.create(null), dirtyRemove = Object.create(null), tmr = 0;
+  function flush(immediate) {
+    var sk = Object.keys(dirtySet), rk = Object.keys(dirtyRemove);
+    if (!sk.length && !rk.length) return;
+    var patch = {};
+    if (sk.length) { patch.set = dirtySet; dirtySet = Object.create(null); }
+    if (rk.length) { patch.remove = rk; dirtyRemove = Object.create(null); }
+    if (window.parent && window.parent !== window) {
+      try { window.parent.postMessage(Object.assign({ type: 'pc-ui-pref' }, patch), '*'); } catch (e) {}
+    } else if (!window.__SERAPH_REMOTE_RESTRICTED__) {
+      try {
+        fetch('/api/ui-prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch), keepalive: !!immediate }).catch(function(){});
+      } catch (e) {}
+    }
+  }
+  function schedule() {
+    clearTimeout(tmr);
+    tmr = setTimeout(function(){ tmr = 0; flush(false); }, 120);
+  }
+  function recordSet(k, v) {
+    var ks = String(k), vs = String(v);
+    if (store[ks] === vs) return;
+    store[ks] = vs;
+    if (ks && ks.length <= 120 && !ks.startsWith('seraph:remote') && vs.length <= 65536) {
+      delete dirtyRemove[ks];
+      dirtySet[ks] = vs;
+      schedule();
+    }
+  }
+  function recordRemove(k) {
+    var ks = String(k);
+    if (!(ks in store)) return;
+    delete store[ks];
+    if (ks && ks.length <= 120 && !ks.startsWith('seraph:remote')) {
+      delete dirtySet[ks];
+      dirtyRemove[ks] = true;
+      schedule();
+    }
+  }
+
+  if (nativeLS) {
+    for (var k0 in store) { try { nativeLS.setItem(k0, store[k0]); } catch (e) {} }
+    var origSet = Storage.prototype.setItem;
+    var origRemove = Storage.prototype.removeItem;
+    Storage.prototype.setItem = function(k, v) { origSet.call(this, k, v); if (this === nativeLS) recordSet(k, v); };
+    Storage.prototype.removeItem = function(k) { origRemove.call(this, k); if (this === nativeLS) recordRemove(k); };
+  } else {
+    var shim = {
+      getItem: function(k) { k = String(k); return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+      setItem: function(k, v) { recordSet(k, v); },
+      removeItem: function(k) { recordRemove(k); },
+      clear: function() { var ks = Object.keys(store); for (var j = 0; j < ks.length; j++) recordRemove(ks[j]); },
+      key: function(i) { var ks = Object.keys(store); return (i >= 0 && i < ks.length) ? ks[i] : null; },
+      get length() { return Object.keys(store).length; }
+    };
+    try { Object.defineProperty(window, 'localStorage', { value: shim, configurable: true }); } catch (e) {}
+  }
+  window.addEventListener('pagehide', function(){ clearTimeout(tmr); tmr = 0; flush(true); });
+})();</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>构图工坊 · Prompt-Craft</title>
@@ -189,7 +262,6 @@
   button.cv-lock{padding:1px 6px;font-size:11px;min-width:26px;line-height:1.3;border-radius:7px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;transition:.14s}
   button.cv-lock.on{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 2px 8px rgba(47,107,255,.26)}
   .cv-locked-box{border-color:rgba(47,107,255,.55)!important;background:rgba(47,107,255,.04)!important}
-  #pane-cover.pane.on{grid-template-columns:1fr 390px}
   .cv-work-split{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(310px,1fr);gap:14px;align-items:stretch}
   .cv-left-big{min-width:0;display:flex;flex-direction:column;gap:12px}
   .cv-right-texts{min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
@@ -642,6 +714,427 @@ body.amane-night #pane-brain{--wash:#141b2c;--sheet:#1e2942;--line:#344261;--sof
  #pane-brain .wb-checklist label{font-size:13px}
 }
 
+/* 封面分镜：复用现有日夜主题。各栏独立滚动，工具和提交区始终可见。 */
+#pane-cover{
+  --cs-space:clamp(14px,1.32vw,26px); --cs-gap:clamp(11px,1vw,20px);
+  --cs-surface:rgba(255,255,255,.91); --cs-solid:#fff; --cs-faint:#f6f9ff; --cs-blue:#315fd3;
+  --cs-row:clamp(48px,6.4vh,66px); --cs-footer:clamp(60px,7.8vh,82px);
+  --cs-tint:rgba(47,107,255,.085);position:relative;
+}
+body.amane-night #pane-cover{--cs-surface:rgba(20,33,67,.93);--cs-solid:#162543;--cs-faint:#101f40;--cs-blue:#a3c3ff;--cs-tint:rgba(115,163,255,.15)}
+#pane-cover.on{grid-template-columns:clamp(265px,21vw,354px) minmax(0,1fr) clamp(328px,28vw,530px);gap:var(--cs-gap);
+  padding:var(--cs-gap) clamp(12px,1.4vw,28px);grid-template-rows:minmax(0,1fr)}
+#pane-cover [hidden],.cs-switch{display:none!important}
+#pane-cover button{font-family:inherit;min-width:0}
+#pane-cover button:focus-visible,#pane-cover [role=button]:focus-visible{outline:2px solid var(--cs-blue);outline-offset:1px}
+.cs-ico{width:16px;height:16px;flex:none;vertical-align:-3px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
+.cs-panel{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--cs-surface);box-shadow:0 5px 21px rgba(27,67,146,.055)}
+.cs-head,.cs-label,.cs-inline,.cs-info,.cs-foot,.cs-pv-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cs-head{min-height:var(--cs-row);padding:0 var(--cs-space);border-bottom:1px solid var(--line);flex:none}
+.cs-head h2{font-size:clamp(15px,1.1vw,18px);margin:0;color:var(--txt);font-weight:700;letter-spacing:.5px}
+.cs-head h2 .cs-ico{color:var(--cs-blue);width:19px;height:19px}
+.cs-scroll{overflow:auto;min-height:0;flex:1;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.cs-controls,.cs-fields{padding:clamp(12px,1.9vh,24px) var(--cs-space);display:flex;flex-direction:column;gap:clamp(11px,1.85vh,24px)}
+#pane-cover .cs-lite,#pane-cover .cs-more>button,#pane-cover :is(.field>label,.t-head) button{
+  background:transparent;border:1px solid transparent;color:var(--dim);font-size:12.5px!important;
+  white-space:nowrap;line-height:1.4;min-height:28px;padding:3px 6px!important;box-shadow:none;border-radius:7px}
+#pane-cover .cs-lite,#pane-cover .cs-accent{color:var(--cs-blue);font-weight:600}
+#pane-cover .cs-accent{background:var(--cs-tint);border-color:transparent}
+#pane-cover .cs-lite:hover,#pane-cover .cs-more>button:hover,#pane-cover :is(.field>label,.t-head) button:hover,#pane-cover button.cv-lock.on{
+  background:var(--cs-tint);color:var(--cs-blue);border-color:transparent}
+#pane-cover button.cv-lock.on{box-shadow:inset 0 0 0 1px var(--line)}
+#pane-cover button .cs-ico:not(:only-child){margin-right:3px}
+#pane-cover button .cs-ico:only-child{margin:0}
+#pane-cover .cs-scroll .field{margin:0;min-width:0;gap:7px;flex:none}
+#pane-cover .cs-controls .field>label,.cs-label{font-size:13.5px;font-weight:650;color:var(--txt);min-height:25px}
+.cs-label>.cs-lite{margin-right:-5px}
+#pane-cover :is(input,select,textarea){min-width:0;background:var(--cs-faint);border-color:var(--line)}
+#pane-cover :is(input,select,textarea):focus{background:var(--cs-solid);border-color:var(--cs-blue)}
+#pane-cover :is(.cs-controls,.cs-grid) select{min-height:39px;text-overflow:ellipsis}
+#pane-cover :is(select,option){color:var(--txt);background-color:var(--cs-faint)}
+#pane-cover .cs-layout{background:var(--cs-solid);padding:9px 11px;display:grid;grid-template-columns:35px minmax(0,1fr) 16px;align-items:center;gap:12px;text-align:left}
+#csMini{width:35px;height:44px;position:relative;display:block;border:1px solid var(--line);border-radius:4px;overflow:hidden;isolation:isolate;background:var(--cs-faint)}
+#csMini i{position:absolute;border-radius:1px;opacity:.64;box-shadow:inset 0 0 0 .6px var(--cs-solid)}
+.cs-layout strong,.cs-layout small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-layout strong{font-size:14px;color:var(--txt)}
+.cs-layout small{font-size:12px;color:var(--dim);margin-top:4px}
+.cs-layout .cs-ico{color:var(--dim)}
+#cvBaseSeg{display:flex;padding:3px}
+#cvBaseSeg button{flex:1;min-height:30px;font-size:13px}
+.cs-more{padding-top:6px;border-top:1px solid var(--line)}
+#pane-cover .cs-more>button{display:flex;align-items:center;gap:6px;color:var(--txt);width:100%;font-weight:600;min-height:40px;padding-inline:0!important;font-size:13px!important}
+.cs-more>button span{margin-left:auto;color:var(--dim);font-weight:400;font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.cs-more>button svg{color:var(--dim)}
+#pane-cover .cs-more :is(#cvArtistBadge,#cvCharTagBadge){max-width:100%!important;margin:3px 0;vertical-align:middle}
+#pane-cover .cs-more>.pill button{flex:none}
+.cs-foot{padding:9px var(--cs-space);min-height:var(--cs-footer);border-top:1px solid var(--line);flex:none}
+.cs-panel>.cs-foot>button{width:100%;font-size:14px;min-height:41px;white-space:nowrap;padding:8px}
+#pane-cover .cs-editor .cs-head,#pane-cover .cs-preview .cs-head{border:0}
+.cs-tabs{display:flex;align-items:center;gap:clamp(14px,1.6vw,32px);padding:0 var(--cs-space);border-bottom:1px solid var(--line)}
+#pane-cover .cs-tabs button{font-size:14px;font-weight:600;color:var(--dim);background:transparent;border:0;border-radius:0;padding:6px 0 10px;white-space:nowrap}
+#pane-cover .cs-tabs button[aria-pressed=true]{color:var(--cs-blue);box-shadow:inset 0 -3px var(--acc)}
+.cs-tabs button span{font-size:12px;padding:2px 6px;background:var(--cs-tint);border-radius:6px}
+.cs-empty{color:var(--dim);text-align:center;padding:25px 0}
+#pane-cover :is(.cv-core-grid,.cv-panels-grid){display:flex;flex-direction:column;gap:clamp(12px,2vh,24px);flex:1 0 auto}
+#pane-cover .cv-panels-wrap{flex:1 0 auto}
+#pane-cover :is(.cv-core-grid,.cv-panels-grid)>.field{padding:0;flex:1 0 auto}
+#pane-cover .cv-core-grid #cvHeroCard{flex-grow:1.5}
+#pane-cover .cs-fields :is(.field,.card,.cv-right-texts){border:0;padding:0;background:transparent!important;box-shadow:none!important;backdrop-filter:none}
+#pane-cover .cs-fields .cv-card-active>textarea{border-color:var(--cs-blue);box-shadow:0 0 0 2px var(--cs-tint)}
+#pane-cover .cs-fields :is(.field>label,.t-lbl){font-size:14px;color:var(--txt);font-weight:650;min-width:0}
+#pane-cover .cs-fields .field>label>span:last-child{flex:none;align-items:center}
+#pane-cover .cs-fields .field label>span:first-child{display:inline-flex;align-items:center}
+#pane-cover .cv-dot{width:9px;height:9px;border-radius:3px;margin:0 9px 0 2px}
+#pane-cover .cs-fields .field>textarea{font-size:15px;line-height:1.65;min-height:clamp(103px,13.5vh,158px);padding:10px 14px;border-radius:12px;flex:1 0 auto;scrollbar-width:thin;field-sizing:fixed}
+#pane-cover .cs-fields #cvHero{min-height:clamp(120px,16vh,200px)}
+#pane-cover .cv-panels-grid>.field{max-height:none}
+#pane-cover .cs-fields .cv-right-texts .row>div{flex-wrap:wrap}
+#pane-cover .cs-fields .row{margin-bottom:14px!important}
+#pane-cover .cv-texts-grid{gap:17px}
+#pane-cover .cv-texts-grid textarea[data-text-idx]{min-height:76px;padding:10px 14px;font-size:14px}
+#pane-cover .cs-fields .t-lbl{display:block;line-height:28px}
+#pane-cover .cv-tr-box.on{flex:none}
+#pane-cover #cvAiEditBar{width:100%;padding:5px 6px 5px 11px;margin:0;gap:5px;background:var(--cs-tint)}
+#cvAiEditBar>.cs-ico{color:var(--cs-blue);width:19px;height:19px}
+#pane-cover #cvAiGlobalInput{flex:1;min-width:0;background:transparent;border:0;padding:5px 6px;font-size:13.5px}
+#pane-cover #cvAiGlobalBtn{padding:7px 11px;background:var(--cs-solid);border-color:var(--line);font-size:13px}
+#pane-cover #cvAiStatus{color:var(--cs-blue);max-height:8vh;overflow:auto}
+
+/* 图层按原始 bbox 定位，标注不截获其他框的鼠标事件。 */
+.cs-preview .cs-head{gap:5px}
+.cs-check{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--dim);font-size:12px;cursor:pointer}
+.cs-check input{width:14px;height:14px;accent-color:var(--acc);margin:0}
+.cs-preview-body{display:flex;flex:1;min-height:0;flex-direction:column;overflow:auto;padding:0 var(--cs-space) 7px}
+#pane-cover #cvPreviewBox{flex:1;margin:0;min-height:175px;container-type:size;padding:8px;background:radial-gradient(var(--line) .85px,transparent 1.1px) 0 0/12px 12px,var(--cs-faint)}
+#cvPreviewBox .cv-prev-stage{width:min(95cqw,calc(94cqh * var(--cs-ar)));background:var(--cs-solid);border-radius:4px;box-shadow:0 0 0 1px var(--line),0 3px 13px rgba(26,55,115,.12)}
+#cvPreviewBox .cv-prev-bg{max-height:none;border-radius:0}
+#cvPreviewBox .cv-box{z-index:var(--cs-z);border-width:1.5px;border-radius:4px;transition:opacity .12s,box-shadow .12s;container-type:size}
+#cvPreviewBox .cv-box.active{z-index:var(--cs-z)!important;box-shadow:0 0 0 2px var(--bc);border-color:var(--bc);background:var(--bbg)}
+#cvPreviewBox .cv-box-tag,#cvPreviewBox .cv-box-txt{pointer-events:none;line-height:1.4}
+#cvPreviewBox .cv-box-tag{font-size:clamp(10px,1.25vh,14px);padding:1px 4px;overflow:hidden;text-overflow:ellipsis;max-height:100%;background:color-mix(in srgb,var(--bc),#142041 22%)}
+#cvPreviewBox .cv-box-txt{background:var(--cs-solid);color:var(--txt);text-shadow:none;border-radius:3px;padding:0 3px}
+@container (max-height:38px){#cvPreviewBox .cv-box-txt{display:none}}
+.cs-info{margin-top:6px;min-height:28px}
+#cvHoverInfo{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+#pane-cover .cs-info button{flex:none}
+#pane-cover .cs-pv-actions{gap:3px;flex:none}
+#pane-cover .cs-pv-actions button{font-size:12.5px!important;font-weight:500;padding:5px 1px!important;color:var(--dim)}
+#pane-cover .cs-pv-actions button:hover{color:var(--cs-blue)}
+#pane-cover.cs-zoom .cs-preview{position:fixed;inset:2vh max(12px,12vw);z-index:74;background:var(--cs-solid);box-shadow:0 0 0 100vmax rgba(16,27,60,.55)}
+#pane-cover.cs-zoom .cs-pv-actions{justify-content:center;gap:clamp(9px,3vw,48px)}
+#pane-cover .cs-deliver{display:grid;grid-template-columns:1fr 1.15fr;gap:9px}
+.cs-shade{position:fixed;inset:0;display:grid;place-items:center;background:rgba(17,32,70,.35);z-index:80;padding:12px}
+.cs-pop{display:flex;flex-direction:column;width:min(560px,100%);max-height:min(88dvh,900px);min-width:0;border-radius:17px;background:var(--cs-solid);box-shadow:0 12px 60px rgba(14,30,52,.2);overflow:hidden;outline:none}
+.cs-shade:is([data-pop=output],[data-pop=layouts]) .cs-pop{width:min(770px,100%)}
+.cs-shade{grid-template-columns:minmax(0,1fr)}
+#csPopBody{flex:auto;padding:var(--cs-space)}
+#csPopBody>[data-cv-pop]{display:flex;flex-direction:column;gap:14px}
+#csPopBody .cv-prev-stage{overflow:hidden}
+#csPopBody .cs-inline{justify-content:flex-start;flex-wrap:wrap}
+#csPopBody .cs-inline input[type=search]{flex:1;min-width:120px}
+#csPopBody .chk-pill{min-height:39px;padding:8px 11px;font-size:13px!important}
+#csPopBody .chk-pill input{width:15px;height:15px}
+#csPopBody .cs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#csPopBody .cs-grid select{margin-top:6px;width:100%}
+#csPopBody .cs-grid label{font-weight:600}
+#csPopBody .cs-grid .chk-pill{font-weight:500}
+#csPopBody .cs-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px}
+#csPopBody .cs-search button{padding-inline:10px}
+#csPopBody .layout-grid{margin:0;overflow-wrap:anywhere}
+#csPopBody .layout-grid[aria-busy=true]{opacity:.58}
+#csPopBody .lbtn{min-height:77px}
+#csPopBody #cvAnalyzeCard{padding:13px!important;margin:0!important;box-shadow:none}
+#csPopBody #cvAnalyzeCard input{padding:9px!important;font-size:13px!important}
+#csPopBody #cvAnalyzeCard b{flex-basis:100%}
+#csPopBody #cvAnalyzeCard .row{gap:10px!important;margin-bottom:10px!important}
+#csPopBody #cvAnalyzeCard button{padding:8px!important}
+#csPopBody #cvAnalyzeStatus{overflow-wrap:anywhere}
+#csPopBody #cvDelLayoutBtn{align-self:flex-start}
+#csPopBody #cvNegOut{font-size:13px!important}
+#csPopBody .row,#csPopBody pre{margin:0}
+.cs-confirm{color:var(--dim);font-size:12px}
+.cs-confirm button{min-width:90px}
+#csLayers{display:grid;gap:7px}
+#csLayers button{display:flex;align-items:center;text-align:left;white-space:nowrap;gap:10px;font-size:13px}
+#csLayers button:before{content:"";width:10px;height:10px;background:var(--cs-dot);border-radius:3px;flex:none}
+#csLayers button small{overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-size:12px}
+@media(max-height:840px){
+  #pane-cover{--cs-row:50px;--cs-footer:62px}
+  #pane-cover .cs-controls,#pane-cover .cs-fields{gap:10px;padding-block:10px}
+  #pane-cover .cs-controls .field{gap:4px}
+  #pane-cover .cs-controls select{min-height:35px;padding-block:5px}
+  #pane-cover .cs-more>button{min-height:35px}
+  #pane-cover :is(.cv-core-grid,.cv-panels-grid){gap:10px}
+  #pane-cover .cs-fields .field>textarea{font-size:14px;min-height:95px;padding:9px 11px}
+  #pane-cover .cs-fields #cvHero{min-height:112px}
+}
+@media(max-width:1250px){
+  #pane-cover{--cs-space:13px;--cs-gap:10px}
+  #pane-cover .cs-pv-actions button{font-size:12px!important}
+  #pane-cover .cs-pv-actions svg{width:14px}
+  #pane-cover .cs-more>button{font-size:12.5px!important}
+  #pane-cover .cs-tabs{gap:14px}
+}
+@media(max-width:1080px){
+  #pane-cover.on{grid-template-columns:minmax(0,1fr) minmax(312px,38%);grid-template-rows:auto minmax(0,1fr)}
+  #pane-cover[data-cv-view=settings].on{grid-template-columns:270px minmax(0,1fr)}
+  #pane-cover .cs-switch{display:flex!important;gap:5px;grid-column:1/-1}
+  #pane-cover .cs-switch button{flex:0 1 auto;font-weight:600;font-size:13px;white-space:nowrap;padding:6px 12px}
+  #pane-cover .cs-switch button[aria-pressed=true]{color:var(--cs-blue);border-color:var(--cs-blue);background:var(--cs-solid)}
+  #pane-cover:not([data-cv-view=settings]) .cs-settings,#pane-cover[data-cv-view=settings] .cs-preview{display:none}
+  #pane-cover .cs-fields .t-head{flex-wrap:wrap}
+}
+@media(max-width:820px){
+  body:has(#pane-cover.on){height:100dvh;overflow:hidden;padding:0}
+  .wrap:has(#pane-cover.on){min-height:0;height:100dvh}
+  .wrap:has(#pane-cover.on) .subnav{flex:none;display:flex;flex-wrap:wrap;padding:6px 9px;gap:6px}
+  .wrap:has(#pane-cover.on) .subnav .meta{flex:1 0 100%;min-width:0;justify-content:flex-start;white-space:nowrap}
+  .wrap:has(#pane-cover.on) #pcAiModelSel{min-width:0!important;flex:1;max-width:none!important;font-size:13px!important;padding:5px}
+  .wrap:has(#pane-cover.on) #pcTabs{max-width:100%;flex:1 0 100%}
+  .wrap:has(#pane-cover.on) #pcTabs button{flex:1;font-size:12px;min-height:32px;padding:5px 7px}
+  .wrap:has(#pane-cover.on) #pcAiModelRefreshBtn{min-height:32px}
+  #pane-cover.on{grid-template-columns:minmax(0,1fr)!important;height:100%!important;padding:5px 9px max(9px,env(safe-area-inset-bottom));gap:7px;--cs-row:45px}
+  #pane-cover:not([data-cv-view=edit]) .cs-editor,#pane-cover:not([data-cv-view=preview]) .cs-preview{display:none}
+  #pane-cover .cs-switch button{flex:1;padding:5px 3px;min-height:35px}
+  #pane-cover .cs-switch svg{width:14px}
+  #pane-cover .cs-tabs button{font-size:13px;min-height:34px}
+  #pane-cover .cs-panel .cs-lite,#pane-cover .cs-panel :is(.field>label,.t-head) button{min-height:31px;padding-inline:4px!important}
+  #pane-cover .cs-fields .field>textarea{font-size:15px!important}
+  #pane-cover #cvAiGlobalInput{font-size:14px!important}
+  #pane-cover .cs-fields .field>label{flex-wrap:wrap}
+  #pane-cover .cs-fields .field>label>span{font-size:13px}
+  #pane-cover.cs-zoom .cs-preview{inset:6px}
+  #csPopBody .cs-search{grid-template-columns:1fr 1fr}
+  #csPopBody .cs-search input{grid-column:1/-1}
+  #csPopBody .layout-grid{grid-template-columns:1fr 1fr}
+  #csPopBody .cs-grid .chk-pill{padding:6px!important}
+  #csPopBody .cs-grid select{font-size:14px!important}
+}
+@media(max-width:380px){
+  #pane-cover .cs-tabs{gap:10px}
+  #pane-cover .cs-tabs button{font-size:12px}
+  #pane-cover .cs-pv-actions svg,#cvAiEditBar>.cs-ico,#pane-cover .cs-switch svg,#pane-cover .cs-deliver button svg:last-child{display:none}
+  #pane-cover .cs-head h2{font-size:14px}
+  #pane-cover .cs-more>button,#pane-cover .cs-controls .field>label{font-size:12px!important}
+  #csPopBody .cs-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* 提示不遮挡底部出图按钮。保留原图层顺序，高亮不抬高层级。 */
+body:has(#pane-cover.on) .toast{pointer-events:none;top:12px;left:50%;bottom:auto;right:auto;transform:translateX(-50%);max-width:min(85vw,640px);width:max-content;overflow-wrap:anywhere;background:#faffff}
+body.amane-night:has(#pane-cover.on) .toast{background:#172748}
+#cvPreviewBox .cv-box.props{background:transparent;pointer-events:auto}
+#cvPreviewBox .cv-box:not(.active).props .cv-box-tag{display:none}
+#cvPreviewBox .cv-box.active.props .cv-box-tag{left:5px;right:auto;background:var(--bc)}
+#cvPreviewBox .cv-box[data-kind=text]{background:color-mix(in srgb,var(--bc) 6%,var(--cs-solid))}
+#cvPreviewBox .cv-box-tag{box-shadow:none;text-shadow:none}
+#cvPreviewBox .cv-box:not(.props) .cv-box-tag{
+  color:color-mix(in srgb,var(--bc) 65%,var(--txt));background:none;
+  font-weight:700;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(11px,1.45vh,16px);line-height:1.25;
+  padding:0 2px;max-width:100%;text-align:center;overflow:hidden;text-overflow:ellipsis
+}
+#cvPreviewBox .cv-box-tag svg{display:block;width:clamp(19px,30cqw,35px);height:clamp(19px,30cqw,35px);margin:0 auto 6px;stroke-width:1.45;opacity:.8}
+#cvPreviewBox .cv-box[data-kind=hero] svg{width:clamp(24px,26cqw,63px);height:clamp(24px,26cqw,63px)}
+#cvPreviewBox .cv-box[data-kind=text] .cv-box-tag{font-size:clamp(10px,1.2vh,14px)}
+#cvPreviewBox .cv-box-txt{color:var(--txt);background:transparent;bottom:3px;line-height:1.3;text-align:center;font-size:clamp(11px,1.35vh,14px)}
+#cvPreviewBox .cv-box .cs-number{display:none}
+@container (max-height:67px) or (max-width:63px){#cvPreviewBox .cv-box-tag svg{display:none}}
+@container (min-height:39px){
+  #cvPreviewBox .cv-box[data-kind=text]:has(.cv-box-txt:not(:empty)) .cv-box-tag{top:25%}
+  #cvPreviewBox .cv-box .cv-box-txt{top:65%;bottom:auto;transform:translateY(-50%)}
+}
+@container (max-width:48px) or (max-height:14px){
+  #cvPreviewBox .cv-box .cs-number{display:inline}
+  #cvPreviewBox .cv-box .cs-long{display:none}
+  #cvPreviewBox .cv-box:not(.props) .cv-box-tag{font-size:10px}
+}
+#cvPreviewBox .cv-prev-stage:has(.cv-prev-bg) .cv-box .cv-box-tag{background:var(--cs-solid);border-radius:3px}
+#cvPreviewBox .cv-prev-stage:has(.cv-prev-bg) .cv-box:not(.active):not(.props) .cv-box-tag{left:0;top:0;transform:none;font-size:10px}
+#cvPreviewBox .cv-prev-stage:has(.cv-prev-bg) .cv-box-tag svg{display:none}
+#cvPreviewBox .cv-prev-stage:has(.cv-prev-bg) .cv-box[data-kind=text]{background:transparent}
+#cvPreviewBox .cv-prev-stage:has(.cv-prev-bg) .cv-box-txt{display:none}
+
+
+/* 测图工坊，仅在面板桌面模式挂载 */
+#pane-probe.pd-on.on{display:block}
+#pane-probe.pd-on>.col,#pdDesk [hidden],#pdDesk input[type=file],#pdDesk #prImgBox>span{display:none!important}
+#pdDesk{--pd-ink:#1c3156;--pd-paper:#fff;--pd-soft:#f6f9ff;--pd-sub:#617595;--pd-blue:#3166e5;--pd-tint:#edf3ff;--pd-line:#dce6f6;
+  --pd-gap:clamp(13px,1.4vw,25px);--pd-pad:clamp(16px,1.62vw,31px);--pd-ctrl:42px;
+  display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);grid-template-rows:minmax(0,1fr);gap:var(--pd-gap);
+  color:var(--pd-ink);height:100%;padding:var(--pd-gap) clamp(14px,1.9vw,40px);max-width:2080px;margin:auto;font-size:14px}
+.amane-night #pdDesk{--pd-ink:#e3edff;--pd-paper:#152444;--pd-soft:#1a2d52;--pd-line:#344971;--pd-sub:#afc3e6;--pd-blue:#97baff;--pd-tint:#243d69;color-scheme:dark}
+.pd-icon{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vertical-align:middle}
+#pdDesk .pd-card{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--pd-paper);border-radius:18px;overflow:hidden;border:1px solid var(--pd-line);box-shadow:0 6px 22px #3154840a}
+#pdDesk :is(header,footer,.pd-line),#pdArchive{display:flex;align-items:center;gap:10px}
+#pdDesk :is(header,footer){flex:none;min-height:73px;padding-inline:var(--pd-pad)}
+#pdDesk :is(header,.pd-line)>:last-child{margin-left:auto}
+#pdDesk h2{color:inherit;font-size:17px;font-weight:700;margin:0;gap:9px}
+#pdDesk h2 .pd-icon{color:var(--pd-blue);width:21px;height:21px}
+#pdDesk button,#pdArchive{display:inline-flex;justify-content:center;align-items:center;gap:6px;font-weight:550;white-space:nowrap;min-height:30px;font-size:13px}
+#pdDesk button:not(.primary,.danger){color:var(--pd-sub);background:var(--pd-paper);border-color:var(--pd-line)}
+#pdDesk button:not(.primary):hover,#pdDesk .pd-switch button[aria-pressed=true]{color:var(--pd-blue);background:var(--pd-tint)}
+#pdDesk button.pd-link{padding:1px 4px;gap:4px;color:var(--pd-blue);border:none;background:none}
+#pdDesk .pd-link .pd-icon{width:15px;height:15px}
+#pdDesk .pd-line{min-height:28px;margin-bottom:6px}
+#pdDesk :is(small,.pd-meta){color:var(--pd-sub);font-size:12px;font-weight:400}
+#pdDesk :is(label,b){font-weight:600;color:var(--pd-ink)}
+#pdDesk small{margin-left:4px}
+#pdDesk :is(input,textarea,select){background:var(--pd-soft);border-color:var(--pd-line);font-size:14px;color:var(--pd-ink);padding:8px 12px;min-width:0;font-weight:400}
+#pdDesk :is(input,select){height:var(--pd-ctrl)}
+#pdDesk label>:is(input,select,textarea){display:block;margin-top:7px}
+#pdDesk textarea{padding:12px 15px;line-height:1.8;resize:vertical;min-height:115px}
+#pdDesk :is(input,textarea,select):focus{border-color:var(--pd-blue);background:var(--pd-paper)}
+#pdDesk :is(button,[tabindex]):focus-visible{outline:2px solid var(--pd-blue);outline-offset:1px}
+#pdDesk .pd-scroll{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--pd-pad) 18px;scrollbar-width:thin;scrollbar-color:var(--pd-line) transparent}
+#pdDesk :is(.pd-single,.pd-compare,.pd-body){display:flex;flex-direction:column}
+#pdDesk .pd-scroll>*{flex-shrink:0}
+#pdDesk footer{background:var(--pd-soft);border-top:1px solid var(--pd-line);padding-block:15px;gap:12px}
+#pdDesk footer button{height:43px;font-size:14px;padding:0 18px}
+#pdDesk footer button.primary{border:0;background:linear-gradient(110deg,#285cdc,#467af9);color:white;box-shadow:0 4px 11px #2451bf22}
+#pdDesk .pd-left footer button.primary{flex:1}
+#pdDesk #prAiBtn{flex:0 1 37%}
+#pdDesk .pd-switch{display:flex;gap:3px;background:var(--pd-soft);border:1px solid var(--pd-line);padding:3px;border-radius:12px}
+#pdDesk .pd-switch button{border:none;padding:0 12px;background:none;height:32px;border-radius:8px}
+#pdDesk .pd-switch button[aria-pressed=true]{background:var(--pd-paper);box-shadow:0 1px 6px #3458a21c}
+#pdDesk .pd-image{flex:1 0 204px;position:relative;border-radius:13px;background:var(--pd-soft);overflow:hidden}
+#pdDesk #prImgBox{position:absolute;inset:0;min-height:0!important;padding:0;margin:0;border-radius:inherit;background:transparent;border:0}
+#pdDesk #prImgBox img{width:100%;height:100%;object-fit:contain;max-height:none;cursor:zoom-in}
+#pdDesk .pd-empty{pointer-events:none;position:absolute;inset:6px;display:flex;flex-direction:column;gap:10px;background:transparent;color:var(--pd-sub);border:1px dashed color-mix(in srgb,var(--pd-blue) 46%,transparent)}
+#pdDesk .pd-empty strong{font-size:17px;color:var(--pd-ink)}
+#pdDesk .pd-empty .pd-icon{width:49px;height:49px;color:var(--pd-blue);padding:10px;background:var(--pd-tint);border-radius:15px}
+#pdDesk .pd-imgtools{position:absolute;right:11px;top:11px;display:flex;gap:6px}
+#pdDesk .pd-imgtools button{color:white;background:#182f52ba;min-width:32px;padding:0 8px;border:1px solid #ffffff55;border-radius:8px;font-size:12px;height:32px}
+#pdDesk .pd-imgtools button:hover{background:#173259;color:#fff}
+#pdDesk .pd-meta{margin:8px 0 12px;min-height:22px}
+#pdDesk #pdFilename{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pdSize{flex:none}
+#pdDesk .pd-result{border-top:1px solid var(--pd-line);padding-top:12px}
+#pdStatus,#pdBadge,#pdCount{font-size:12px;line-height:1.5;background:var(--pd-tint,var(--panel2));color:var(--pd-blue,var(--navy));padding:3px 8px;border-radius:7px;white-space:nowrap}
+#pdStatus.ready{background:#dcf7ef;color:#16705e}
+#pdDesk #prStatus{color:var(--pd-sub)!important;font-size:13px!important;overflow-wrap:anywhere}
+#pdDesk .pd-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0;gap:8px}
+.pd-stats>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.pd-stats>div+div{border-left:1px solid var(--pd-line);padding-left:clamp(9px,1vw,20px)}
+.pd-stats span{font-size:12px;color:var(--pd-sub);display:flex;align-items:center;gap:5px}
+.pd-stats strong{font:650 clamp(19px,1.65vw,27px)/1.2 "Segoe UI",sans-serif}
+.pd-tones,.pd-key{display:flex;gap:4px;justify-content:space-between;align-items:center}
+.pd-tones i{height:8px;border-radius:3px}.pd-key{padding-top:8px;font-size:12px;color:var(--pd-sub)}
+.pd-key i{width:8px;height:8px;margin-right:5px;display:inline-block;border-radius:4px}
+#pdDesk .pd-compare{gap:15px}
+#pdDesk .pd-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex:1 0 205px}
+#pdDesk .pd-duo>div{display:flex;flex-direction:column;font-size:13px;font-weight:600}
+#pdDesk .pd-duo .preview-box{flex:1;min-height:140px!important;height:auto!important;position:relative;padding:0;margin:0;background:var(--pd-soft);text-align:center;cursor:pointer;color:var(--pd-sub)}
+#pdDesk .pd-duo .preview-box img{position:absolute;inset:0;width:100%;height:100%;max-height:none!important;object-fit:contain}
+#pdDesk .pd-hint{display:flex;align-items:center;gap:6px;font-size:13px;padding:13px;border-radius:11px;color:var(--pd-sub);background:var(--pd-tint)}
+#pdDesk #prDiffRes:not([style*="display: none"]):not([style*="display:none"])+.pd-hint{display:none}
+#pdDesk #prDiffRes{max-height:210px;overflow:auto;overflow-wrap:anywhere;color:var(--pd-ink)}
+#pdDesk #prDiffRes ul{padding-left:18px;margin-block:6px}
+#pdDesk .pd-title{display:grid;grid-template-columns:minmax(0,1fr) clamp(167px,14vw,233px);gap:15px}
+#pdDesk #gnTitle{font-weight:600;font-size:15px}
+#pdDesk .pd-tabs{display:flex;gap:24px;margin:15px 0 0;border-bottom:1px solid var(--pd-line);position:sticky;top:0;background:var(--pd-paper);z-index:1}
+#pdDesk .pd-tabs button{padding:0 3px;border:none;height:43px;color:var(--pd-sub);border-radius:0;position:relative;font-size:14px}
+#pdDesk .pd-tabs button[aria-pressed=true]{color:var(--pd-blue);font-weight:700}
+#pdDesk .pd-tabs button[aria-pressed=true]:after{position:absolute;content:"";height:3px;background:var(--pd-blue);bottom:-1px;left:0;right:0;border-radius:4px}
+#pdDesk [data-sheet]{flex:1 0 auto;display:flex;flex-direction:column;gap:16px;margin-top:18px}
+#pdDesk .pd-field{flex:1 0 auto;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;align-items:center}
+#pdDesk .pd-field textarea{grid-column:span 2;align-self:stretch;flex:1;min-height:130px}
+#pdDesk #gnEnStyle{min-height:200px!important;font-size:15px!important}
+#pdDesk #pdTable{border:1px solid var(--pd-line);border-radius:11px;overflow:hidden}
+#pdDesk .pd-tr{display:grid;grid-template-columns:22% 55% 23%;align-items:center;min-height:40px;padding:0 10px;border-top:1px solid var(--pd-line);font-size:13px}
+#pdDesk .pd-tr:first-child{background:var(--pd-soft);min-height:32px;border:0;font-size:12px;color:var(--pd-sub)}
+.pd-tr>span{padding-left:6px}
+#pdDesk .pd-tr input{font-size:13px;background:transparent;border-color:transparent;padding:0 6px;border-radius:6px;height:31px;text-overflow:ellipsis}
+#pdDesk .pd-tr input:hover{background:var(--pd-soft)}
+#pdDesk .pd-tr input:focus{border-color:var(--pd-blue)}
+#pdDesk .pd-ratio{display:flex;align-items:center;gap:5px;min-width:0}
+#pdDesk .pd-ratio input{width:62px;text-align:right;padding-inline:3px}
+.pd-meter{flex:1;height:7px;overflow:hidden;background:var(--pd-tint);border-radius:6px}
+.pd-meter i{height:100%;display:block;border-radius:6px}
+#pdDesk #pdColors{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+#pdDesk .pd-swatch{display:flex;flex-direction:column;padding:0 0 6px;gap:2px;background:var(--pd-paper);overflow:hidden}
+#pdDesk .pd-swatch i{width:100%;height:34px;margin-bottom:4px}
+#pdDesk .pd-swatch b{font:600 12px "Segoe UI",sans-serif}
+#pdDesk .pd-swatch small{max-width:93%;text-overflow:ellipsis;overflow:hidden;margin:0}
+#pdDesk .pd-blank{background:var(--pd-soft);border-radius:9px;color:var(--pd-sub);font-size:13px;padding:15px;grid-column:1/-1}
+#pdRaw{margin-top:8px}
+#pdDesk .pd-save{justify-content:space-between}
+#pdDesk .pd-save label{display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:13px;color:var(--pd-sub)}
+#pdDesk #gnTargetId{margin:0;width:auto;max-width:197px;background:var(--pd-paper);font-size:13px;height:38px}
+#pdDesk #gnSaveBtn{min-width:151px}
+#pdDesk #gnDupBox{margin:0 var(--pd-pad) 10px;flex:none!important}
+#pdShade{position:fixed;inset:0;z-index:88;background:#1a345b60;display:grid;place-items:center;padding:20px}
+#pdDesk .pd-pop{width:min(830px,93vw);max-height:92vh;box-shadow:0 15px 55px #0f285339}
+#pdDesk .pd-pop header{min-height:60px}
+#pdDesk .pd-pop h3{font-size:14px;color:var(--pd-ink);margin-top:12px}
+#pdDesk .pd-pop .pd-scroll{padding-top:4px}
+#pdFull{display:block;width:100%;object-fit:contain;max-height:75vh}
+#pdDesk #prMetrics{grid-template-columns:repeat(6,minmax(0,1fr))}
+#pdDesk .mbox{background:var(--pd-soft);border-color:var(--pd-line)}
+#pdDesk #prMetricsWrap{display:grid!important;grid-template-columns:38fr 62fr;column-gap:24px;align-items:start}
+#pdDesk #prMetricsWrap>:nth-child(-n+2){grid-column:1/-1}
+#pdDesk #prMetricsWrap>:nth-child(5){grid-column:2;grid-row:3}
+#pdDesk :is(#prGrid6,#prHex16){max-width:none;margin:0}
+#pdDesk #prHex16 div{cursor:pointer}
+#pdDesk #prHex16 div:hover{outline:2px solid var(--pd-blue)}
+#pdDesk #gnProbeLink{white-space:normal;overflow-wrap:anywhere;border-radius:9px;padding:6px 10px}
+#pdDesk #pdSearch{position:sticky;top:-4px;background:var(--pd-soft);z-index:2}
+#pdList details{padding:12px;margin-top:11px;border:1px solid var(--pd-line);border-radius:12px;overflow-wrap:anywhere}
+#pdList summary{cursor:pointer;font-weight:600}
+#pdList .pd-line{margin:10px 0 0;flex-wrap:wrap;gap:7px}
+#pdList pre{white-space:pre-wrap;max-height:none;overflow-wrap:anywhere;font-family:inherit;font-size:13px}
+#pdList .pd-line .danger{color:var(--err)}
+body:has(#pane-probe.pd-on.on) .toast{pointer-events:none;top:14px;bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:82vw;background:#193462ed;color:#fff;overflow-wrap:anywhere}
+@media(max-height:895px),(max-width:1250px){
+ #pdDesk{--pd-gap:14px;--pd-pad:17px;--pd-ctrl:37px;padding-inline:16px;font-size:13px}
+ #pdDesk header{min-height:61px}
+ #pdDesk footer{min-height:62px;padding-block:12px}
+ #pdDesk footer button{height:39px;padding-inline:11px}
+ #pdDesk .pd-scroll{padding-bottom:13px}
+ #pdDesk [data-sheet]{gap:10px;margin-top:13px}
+ #pdDesk .pd-field textarea{min-height:104px;padding:8px 11px;line-height:1.65}
+ #pdDesk .pd-tr{min-height:32px}
+ #pdDesk .pd-tr:first-child{min-height:28px}
+ #pdDesk .pd-tr input{height:28px}
+ #pdDesk .pd-tabs{margin-top:9px}
+ #pdDesk .pd-tabs button{height:36px}
+ #pdDesk .pd-swatch i{height:26px}
+ #pdDesk .pd-result{padding-top:8px}
+ #pdDesk .pd-compare{gap:9px}
+ #pdDesk .pd-meta{margin-bottom:7px}
+}
+@media(max-height:730px),(max-width:1100px){
+ #pdDesk{--pd-gap:10px;--pd-pad:13px;--pd-ctrl:34px;padding-inline:11px}
+ #pdDesk header{min-height:53px}
+ #pdDesk .pd-switch button{padding-inline:8px}
+ #pdDesk .pd-switch .pd-icon,.pd-stats .pd-icon{display:none}
+ #pdDesk .pd-line{min-height:24px;margin-bottom:3px}
+ #pdDesk footer{padding-block:9px;min-height:57px;gap:6px}
+ #pdDesk .pd-field textarea{min-height:87px;font-size:13px}
+ #pdDesk .pd-compare{gap:7px}
+ #pdDesk .pd-title{gap:10px}
+ #pdDesk #pdColors{gap:5px}
+ #pdDesk .pd-tabs{gap:15px;margin-top:6px}
+ #pdDesk [data-sheet]{gap:6px;margin-top:8px}
+ #pdDesk .pd-tr{min-height:29px;padding-inline:4px}
+ #pdDesk .pd-tr input{font-size:12px}
+ #pdDesk .pd-ratio input{width:49px}
+ #pdDesk .pd-left footer button{padding-inline:9px;font-size:13px}
+ #pdDesk .pd-save label{font-size:12px}
+ #pdDesk #gnSaveBtn{min-width:123px}
+ #pdDesk .pd-swatch i{height:22px}
+ #pdDesk .pd-swatch b{font-size:11px}
+ #pdDesk .pd-stats{margin-block:8px}
+ #pdDesk .pd-image{flex-basis:158px}
+}
+@media(min-width:921px) and (max-width:1160px){
+ .wrap:has(#pane-probe.pd-on.on) .subnav{padding-inline:10px}
+ .wrap:has(#pane-probe.pd-on.on) .subnav .seg button{padding-inline:9px}
+ .wrap:has(#pane-probe.pd-on.on) #pcAiModelSel{max-width:206px!important}
+ #pdArchive{padding-inline:8px}
+}
+#pdArchive[hidden]{display:none!important}
+#pdDesk .pd-duo .preview-box{max-height:none!important}
+#pdDesk #prImgBox{cursor:pointer}
+#pdDesk .pd-single:has(.drop-hover) .pd-empty{background:var(--pd-tint)}
 </style>
 </head>
 <body>
@@ -664,38 +1157,31 @@ body.amane-night #pane-brain{--wash:#141b2c;--sheet:#1e2942;--line:#344261;--sof
 
   <div class="body">
     <!-- 1. 封面分镜工坊 -->
-    <section class="pane on" id="pane-cover">
-      <div class="col">
-        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:7px;gap:8px">
-          <h2 style="margin:0;flex-wrap:wrap">1. 选择几何布局 <span class="pill ok" id="cvLayoutActiveBadge"></span> <span class="pill" id="cvLayoutCountBadge"></span></h2>
-          <div style="display:flex;align-items:center;gap:6px">
-            <input id="cvLayoutFilter" placeholder="🔍 搜布局名称/编号…" style="width:148px;padding:3px 8px;font-size:11.5px">
-            <button type="button" id="cvLayoutExpandBtn" style="padding:3px 9px;font-size:11.5px;white-space:nowrap" title="展开或彻底收起几何布局列表">▾ 展开全部</button>
+    <section class="pane on" id="pane-cover" data-cv-view="edit">
+      <nav class="cs-switch" aria-label="切换工作区">
+        <button data-cv-pane="settings"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h9m4 0h5M3 18h4m4 0h10M14 4v4M9 16v4M3 12h4m4 0h10M9 10v4"/></svg> 创作设定</button>
+        <button data-cv-pane="edit" aria-pressed="true"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5 19 10M20 13v6q0 2-2 2H5q-2 0-2-2V6q0-2 2-2h6M18 2 8 12 7 17l5-1L22 6Z"/></svg> 内容编辑</button>
+        <button data-cv-pane="preview"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5M7 8h10v8H7Z"/></svg> 构图预览</button>
+      </nav>
+      <aside class="cs-panel cs-settings">
+        <header class="cs-head">
+          <h2><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h9m4 0h5M3 18h4m4 0h10M14 4v4M9 16v4M3 12h4m4 0h10M9 10v4"/></svg> 创作设定</h2>
+          <button class="cs-lite" type="button" id="cvUnlockAllBtn" title="一键解除本页所有锁定的格子"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm6 5v2"/></svg> 全解锁</button>
+        </header>
+        <div class="cs-scroll cs-controls">
+          <div class="field">
+            <div class="cs-label">几何布局<button class="cs-lite" data-cv-open="extract"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Zm-2 14 5-5 4 4 4-5 5 6M15 8h.1"/></svg> 看图反推</button></div>
+            <button class="cs-layout" id="cvLayoutExpandBtn" data-cv-open="layouts" title="浏览、搜索或切换几何布局">
+              <span id="csMini" aria-hidden="true"></span>
+              <span><strong id="cvLayoutActiveBadge"></strong><small id="cvLayoutCountBadge"></small></span><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
           </div>
-        </div>
-        <div class="layout-grid" id="cvLayouts"></div>
-        <div class="card pc-dropzone" id="cvAnalyzeCard" style="padding:8px 10px;margin-bottom:10px">
-          <div class="row" style="gap:6px;margin-bottom:5px;align-items:center">
-            <b style="font-size:12px;color:var(--navy)">✨ 看图反推新增几何布局 <small style="font-weight:400;color:var(--dim)">· 可拖入图片</small></b>
-            <input type="file" id="cvRefFile" accept="image/*" style="flex:1;min-width:160px;font-size:11.5px">
-            <button type="button" class="primary" id="cvAnalyzeBtn" style="padding:5px 10px;font-size:12px;white-space:nowrap">🤖 提取 bbox 构图</button>
-          </div>
-          <div class="row" style="gap:6px;margin-bottom:0;align-items:center">
-            <input id="cvNewName" placeholder="新布局名称，如 左主右三格" style="flex:1;min-width:140px;padding:4px 8px;font-size:12px">
-            <input id="cvNewDesc" placeholder="布局简述，显示在按钮下方" style="flex:1;min-width:140px;padding:4px 8px;font-size:12px">
-            <button type="button" class="ok" id="cvSaveNewBtn" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap">💾 存为新布局</button>
-            <button type="button" class="danger" id="cvDelLayoutBtn" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap" title="删除当前选中的自定义布局">🗑️ 删除此布局</button>
-          </div>
-          <div id="cvAnalyzeStatus" style="font-size:11.5px;color:var(--dim);margin-top:4px;display:none"></div>
-        </div>
-
-        <div class="row">
           <div class="field">
             <label style="display:flex;justify-content:space-between;align-items:center;gap:6px">
               <span>题材预设</span>
               <span style="display:inline-flex;gap:4px;align-items:center">
                 <button type="button" class="cv-lock" data-cvlock="theme" onclick="toggleCvLock('theme')" title="锁定/解锁题材">🔓</button>
-                <button type="button" id="cvRollThemeBtn" style="padding:1px 7px;font-size:11px">🎲 抽题材</button>
+                <button type="button" id="cvRollThemeBtn" style="padding:1px 7px;font-size:11px"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 抽题材</button>
               </span>
             </label>
             <select id="cvTheme"></select>
@@ -704,61 +1190,212 @@ body.amane-night #pane-brain{--wash:#141b2c;--sheet:#1e2942;--line:#344261;--sof
           </div>
           <div class="field">
             <label style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-              <span>带入私人角色卡</span>
+              <span>私人角色卡</span>
               <span style="display:inline-flex;gap:4px;align-items:center">
                 <button type="button" class="cv-lock" data-cvlock="char" onclick="toggleCvLock('char')" title="锁定/解锁角色卡选择">🔓</button>
-                <button type="button" id="cvRollCharBtn" style="padding:1px 7px;font-size:11px">🎲 抽卡库</button>
+                <button type="button" id="cvRollCharBtn" style="padding:1px 7px;font-size:11px"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 抽卡库</button>
               </span>
             </label>
             <select id="cvChar"><option value="">不用私人卡 · 可抽 Danbooru 或手写</option></select>
           </div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.55);border:1px solid var(--line)">
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-            <span style="font-size:11.5px;color:var(--dim)">底模：</span>
-            <div class="seg base-sync-seg" id="cvBaseSeg" title="切换工作台底模（MOSS / Krea2 / Anima，与生图台同步）" style="padding:2px">
-              <button type="button" data-base="moss" class="on" style="padding:3px 9px;font-size:11.5px">MOSS</button>
-              <button type="button" data-base="krea2" style="padding:3px 9px;font-size:11.5px">Krea2</button>
-              <button type="button" data-base="anima" style="padding:3px 9px;font-size:11.5px">Anima</button>
-            </div>
-            <span style="font-size:11.5px;color:var(--dim)">抽卡尺度：</span>
-            <select id="cvRollTier" style="width:auto;padding:4px 8px;font-size:11.5px">
-              <option value="all">全部混抽</option>
-              <option value="sfw">SFW 清新</option>
-              <option value="ecchi">擦边微露</option>
-              <option value="nsfw">NSFW</option>
-            </select>
-            <select id="cvRollScene" style="width:auto;padding:4px 8px;font-size:11.5px" title="按画面类型约束主图与整图构图视角">
-              <option value="all">全部类型</option>
-              <option value="portrait">角色特写</option>
-              <option value="full">全身立绘</option>
-              <option value="scenery">场景插画</option>
-            </select>
-            <select id="cvCountSel" style="width:auto;padding:4px 8px;font-size:11.5px" title="封面主图人数设定（支持单人/双人/多人/无人空景）">
-              <option value="1" selected>1人·单人</option>
-              <option value="2">2人·双人</option>
-              <option value="3">3人·三人</option>
-              <option value="4">4人·群像</option>
-              <option value="0">0人·空景</option>
-            </select>
-            <select id="cvGenderSel" style="width:auto;padding:4px 8px;font-size:11.5px" title="指定封面人物的男女性别组合">
-              <option value="female">全女性</option>
-              <option value="male">全男性</option>
-              <option value="mixed">男女搭配(1男1女)</option>
-              <option value="custom">自定义各角男女</option>
-            </select>
-            <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="抽卡时随机附带画师词条（来自本地画师库）"><input type="checkbox" id="cvOptArtist" checked>含画师</label>
-            <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="生成 9 段式英文 Prompt 与出图时附加 masterpiece, best quality 等质量词"><input type="checkbox" id="cvOptQuality" checked>含质量词</label>
-            <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="扩大 Danbooru 冷门角色池并额外混抽跨界趣味标签"><input type="checkbox" id="cvOptChaos" checked>随机性拉满</label>
-            <div style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <button type="button" id="cvUnlockAllBtn" style="padding:4px 9px;font-size:11.5px" title="一键解除本页所有锁定的格子">🔓 全解锁</button>
-              <button type="button" id="cvTranslateAllBtn" style="padding:4px 9px;font-size:11.5px" title="一键将本页所有格子翻译成中文对照查看">🌐 全栏译中文</button>
-              <button type="button" class="primary" id="cvRollAllBtn" style="padding:5px 12px;font-size:12px;white-space:nowrap">🎲 一键同题材全栏抽卡</button>
+          <div class="field"><div class="cs-label">底模</div>
+            <div class="seg base-sync-seg" id="cvBaseSeg" title="切换工作台底模（MOSS / Krea2 / Anima，与生图台同步）">
+              <button type="button" data-base="moss" class="on">MOSS</button>
+              <button type="button" data-base="krea2">Krea2</button>
+              <button type="button" data-base="anima">Anima</button>
             </div>
           </div>
+          <div class="cs-more">
+            <button data-cv-open="conditions"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></svg> 抽卡条件 <span id="csLimits"></span><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+            <button data-cv-open="libraries"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6q-5-3-10-2v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15"/></svg> 本地词库 <span id="csSources"></span><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+            <button data-cv-open="search"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5"/></svg> 搜角色与画师 <span>本地 / 联网</span><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+            <span id="cvCharTagBadge" class="pill" style="display:none;max-width:290px;gap:4px;padding:3px 8px;font-size:11px;white-space:nowrap;overflow:hidden;align-items:center" title="当前检测或指定的角色 tag"></span>
+            <span id="cvArtistBadge" class="pill" style="display:none;max-width:260px;gap:4px;padding:3px 8px;font-size:11px;white-space:nowrap;overflow:hidden;align-items:center" title="当前画师风格（支持固定锁定）"></span>
+          </div>
+        </div>
+        <footer class="cs-foot">
+          <button type="button" class="primary" id="cvRollAllBtn"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 同题材全栏抽卡</button>
+        </footer>
+      </aside>
+      <section class="cs-panel cs-editor">
+        <header class="cs-head">
+          <h2><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5 19 10M20 13v6q0 2-2 2H5q-2 0-2-2V6q0-2 2-2h6M18 2 8 12 7 17l5-1L22 6Z"/></svg> 内容编辑</h2>
+          <button class="cs-lite" type="button" id="cvTranslateAllBtn" title="一键将本页所有格子翻译成中文对照查看">全栏译中文</button>
+        </header>
+        <nav class="cs-tabs" aria-label="编辑内容">
+          <button data-cv-tab="core" aria-pressed="true">画面内容</button>
+          <button data-cv-tab="panels">分镜 <span id="csPanelsCount">0</span></button>
+          <button data-cv-tab="texts">文字与贴纸 <span id="csTextsCount">0</span></button>
+        </nav>
+        <div class="cs-scroll cs-fields" data-cv-area="core">
+          <div class="cv-core-grid">
+            <div class="field">
+              <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+                <span><i class="cv-dot" style="background:#36bda2"></i>整图背景与定调</span>
+                <span style="display:inline-flex;gap:4px;align-items:center">
+                  <button type="button" class="cv-lock" data-cvlock="summary" onclick="toggleCvLock('summary')" title="锁定/解锁整图背景与定调">🔓</button>
+                  <button type="button" class="cv-tr-btn" data-trbtn="summary" onclick="translateCoverBox('summary')" title="翻译成中文对照 / 写中文时转成MOSS英文">翻译</button>
+                  <button type="button" id="cvRollSummaryBtn" style="padding:1px 8px;font-size:11px"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 随机</button>
+                </span>
+              </label>
+              <textarea id="cvSummary"></textarea>
+              <div class="cv-tr-box" id="cvTr_summary"></div>
+            </div>
+            <div class="field" id="cvHeroCard">
+              <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+                <span style="display:inline-flex;align-items:center"><i class="cv-dot" style="background:#FF5A5A"></i>主图人物</span>
+                <span style="display:inline-flex;gap:4px;align-items:center">
+                  <button type="button" class="cv-lock" data-cvlock="hero" onclick="toggleCvLock('hero')" title="锁定/解锁主图人物">🔓</button>
+                  <button type="button" class="cv-tr-btn" data-trbtn="hero" onclick="translateCoverBox('hero')" title="翻译成中文对照 / 写中文时转成MOSS英文">翻译</button>
+                  <button type="button" id="cvRollHeroBtn" style="padding:1px 8px;font-size:11px"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 抽角色</button>
+                </span>
+              </label>
+              <textarea id="cvHero" class="tall"></textarea>
+              <div class="cv-tr-box" id="cvTr_hero"></div>
+            </div>
+            <div class="field" id="cvPropsCard">
+              <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+                <span style="display:inline-flex;align-items:center"><i class="cv-dot" style="background:#14B8A6"></i>题材叠压道具</span>
+                <span style="display:inline-flex;gap:4px;align-items:center">
+                  <button type="button" class="cv-lock" data-cvlock="props" onclick="toggleCvLock('props')" title="锁定/解锁题材道具">🔓</button>
+                  <button type="button" class="cv-tr-btn" data-trbtn="props" onclick="translateCoverBox('props')" title="翻译成中文对照 / 写中文时转成MOSS英文">翻译</button>
+                  <button type="button" id="cvRollPropsBtn" style="padding:1px 8px;font-size:11px"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 随机</button>
+                </span>
+              </label>
+              <textarea id="cvProps"></textarea>
+              <div class="cv-tr-box" id="cvTr_props"></div>
+            </div>
+          </div>
+        </div>
+        <div class="cs-scroll cs-fields" data-cv-area="panels" hidden>
+          <div class="cv-panels-wrap">
+            <div class="row" style="justify-content:space-between;align-items:center;margin:2px 0 6px">
+              <h3 style="margin:0">分镜面板</h3>
+              <button type="button" id="cvRollAllPanelsBtn" style="padding:3px 9px;font-size:11.5px"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.2m7.8 0h.2M12 12h.2M8 16h.2m7.8 0h.2"/></svg> 全部随机不重样</button>
+            </div>
+            <div id="cvPanels" class="cv-panels-grid"></div>
+          </div>
+          <div class="cs-empty" id="csNoPanels" hidden>当前布局没有独立分镜</div>
+        </div>
+        <div class="cs-scroll cs-fields" data-cv-area="texts" hidden>
+          <div class="cv-right-texts">
+            <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 8px;gap:6px;flex-wrap:wrap">
+              <h3 style="margin:0">文字与贴纸</h3>
+              <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <label class="chk-pill" style="padding:2px 8px;font-size:11.5px" title="开启后优先调用 AI 结合当前题材与人物创作全新文案；关闭则直接从本地预设库秒抽，无需等待"><input type="checkbox" id="cvAiTextChk" checked> AI 匹配文字</label>
+                <button type="button" id="cvRollAllTextsBtn" style="padding:3px 9px;font-size:11.5px">随机全部文字 / 拟声词</button>
+              </div>
+            </div>
+            <div id="cvTexts" class="cv-texts-grid"></div>
+          </div>
+          <div class="cs-empty" id="csNoTexts" hidden>当前布局没有文字或贴纸</div>
+        </div>
+        <footer class="cs-foot cs-ai">
+          <div class="cv-ai-bar" id="cvAiEditBar">
+            <svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m4 17 12-12 3 3L7 20Zm9-9 3 3M6 2v6M3 5h6m9 10v6m-3-3h6"/></svg>
+            <input id="cvAiGlobalInput" aria-label="AI 整体修改" placeholder="输入修改建议，让 AI 调整画面…" title="输入修改建议，AI 自动识别并同步改对应栏位（如：人物换银发双马尾、背景改雨夜霓虹、台词换温柔点…，🔒锁定栏位不动）" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();submitCoverAiEdit('all');}">
+            <button type="button" id="cvAiUndoBtn" onclick="undoCoverAiEdit()" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap" title="撤销上一次 AI 修改">↶ 撤销</button>
+            <button class="cs-accent" type="button" class="primary" id="cvAiGlobalBtn" onclick="submitCoverAiEdit('all')">AI 修改</button>
+            <div class="cv-ai-status" id="cvAiStatus"></div>
+          </div>
+        </footer>
+      </section>
+      <aside class="cs-panel cs-preview">
+        <header class="cs-head">
+          <h2><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5M7 8h10v8H7Z"/></svg> 构图预览</h2>
+          <label class="cs-check"><input type="checkbox" id="cvOverlayChk" checked>中文标注</label>
+          <button id="csExpand" class="cs-lite" aria-label="放大或还原预览" title="放大或还原预览" aria-pressed="false"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+        </header>
+        <div class="cs-preview-body">
+          <div class="preview-box pc-dropzone" id="cvPreviewBox"><span>选择布局或拖入参考图</span></div>
+          <div class="cs-info">
+            <span id="cvHoverInfo">点框定位 / 悬停高亮</span>
+            <button class="cs-lite" data-cv-open="layers" title="从图层列表定位被遮挡的区域"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></svg> 图层</button>
+          </div>
+          <div class="cs-pv-actions">
+            <button class="cs-lite" id="cvPreviewBtn"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Zm-2 14 5-5 4 4 4-5 5 6M15 8h.1"/></svg> 预览框图</button>
+            <button class="cs-lite" id="cvLintBtn" title="使用 prompt-craft v11.0 14 道关自检（lint.py --mode spatial --intent manga）"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-5-8M8 11l4 4 9-10"/></svg> 14 项自检</button>
+            <button id="csOutput" class="cs-lite" data-cv-open="output"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 7-5 5 5 5M18 7l5 5-5 5M14 3l-4 18"/></svg> 编译与输出</button>
+          </div>
+        </div>
+        <footer class="cs-foot cs-deliver">
+          <button class="cs-accent" id="cvSendRoulBtn"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0M3 12h18M12 3v18M6 6l12 12M6 18 18 6"/></svg> 送到轮盘</button>
+          <button class="primary" id="cvSendGenBtn"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M11 3q1 9 9 9-8 1-9 10-1-9-9-10 8 0 9-9M19 2v6m-3-3h6"/></svg> 本页出图 <svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></button>
+        </footer>
+      </aside>
+
+      <div class="cs-shade" id="csShade" hidden>
+        <section role="dialog" aria-labelledby="csHeading" aria-modal="true" tabindex="-1" class="cs-pop">
+          <header class="cs-head"><h2 id="csHeading"></h2><button class="cs-lite" id="csClose" title="关闭" aria-label="关闭"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>
+          <div class="cs-scroll" id="csPopBody">
+        <div data-cv-pop="layouts" data-heading="选择几何布局" hidden>
+          <div class="cs-inline">
+            <input id="cvLayoutFilter" type="search" placeholder="搜索布局名称或编号" aria-label="搜索布局">
+            <button class="cs-accent" data-cv-open="extract"><svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Zm-2 14 5-5 4 4 4-5 5 6M15 8h.1"/></svg> 看图反推</button>
+          </div>
+          <div class="layout-grid expanded" id="cvLayouts"></div>
+          <button type="button" class="danger" id="cvDelLayoutBtn" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap" title="删除当前选中的自定义布局">🗑️ 删除此布局</button>
+        </div>
+        <div data-cv-pop="extract" data-heading="看图反推布局" hidden>
+          <div class="card pc-dropzone" id="cvAnalyzeCard" style="padding:8px 10px;margin-bottom:10px">
+            <div class="row" style="gap:6px;margin-bottom:5px;align-items:center">
+              <b style="font-size:12px;color:var(--navy)">✨ 看图反推新增几何布局 <small style="font-weight:400;color:var(--dim)">· 可拖入图片</small></b>
+              <input type="file" id="cvRefFile" accept="image/*" style="flex:1;min-width:160px;font-size:11.5px">
+              <button type="button" class="primary" id="cvAnalyzeBtn" style="padding:5px 10px;font-size:12px;white-space:nowrap">🤖 提取 bbox 构图</button>
+            </div>
+            <div class="row" style="gap:6px;margin-bottom:0;align-items:center">
+              <input id="cvNewName" placeholder="新布局名称，如 左主右三格" style="flex:1;min-width:140px;padding:4px 8px;font-size:12px">
+              <input id="cvNewDesc" placeholder="布局简述，显示在按钮下方" style="flex:1;min-width:140px;padding:4px 8px;font-size:12px">
+              <button type="button" class="ok" id="cvSaveNewBtn" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap">💾 存为新布局</button>
+            </div>
+            <div id="cvAnalyzeStatus" style="font-size:11.5px;color:var(--dim);margin-top:4px;display:none"></div>
+          </div>
+        </div>
+        <div data-cv-pop="conditions" data-heading="抽卡条件" hidden>
+          <div class="cs-grid">
+            <label>抽卡尺度
+              <select id="cvRollTier">
+                <option value="all">全部混抽</option>
+                <option value="sfw">SFW 清新</option>
+                <option value="ecchi">擦边微露</option>
+                <option value="nsfw">NSFW</option>
+              </select>
+            </label>
+            <label>画面类型
+              <select id="cvRollScene" title="按画面类型约束主图与整图构图视角">
+                <option value="all">全部类型</option>
+                <option value="portrait">角色特写</option>
+                <option value="full">全身立绘</option>
+                <option value="scenery">场景插画</option>
+              </select>
+            </label>
+            <label>人数
+              <select id="cvCountSel" title="封面主图人数设定（支持单人/双人/多人/无人空景）">
+                <option value="1" selected>1人·单人</option>
+                <option value="2">2人·双人</option>
+                <option value="3">3人·三人</option>
+                <option value="4">4人·群像</option>
+                <option value="0">0人·空景</option>
+              </select>
+            </label>
+            <label>性别
+              <select id="cvGenderSel" title="指定封面人物的男女性别组合">
+                <option value="female">全女性</option>
+                <option value="male">全男性</option>
+                <option value="mixed">男女搭配(1男1女)</option>
+                <option value="custom">自定义各角男女</option>
+              </select>
+            </label>
+          </div>
           <div id="cvGenderPills" class="row" style="gap:5px;margin:0;flex-wrap:wrap"></div>
-          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding-top:4px;border-top:1px dashed var(--line)">
-            <span style="font-size:11.5px;color:var(--dim);white-space:nowrap">本地词库：</span>
+          <div class="cs-inline">
+            <label class="chk-pill" title="抽卡时随机附带画师词条（来自本地画师库）"><input type="checkbox" id="cvOptArtist" checked>含画师</label>
+            <label class="chk-pill" title="生成 9 段式英文 Prompt 与出图时附加 masterpiece, best quality 等质量词"><input type="checkbox" id="cvOptQuality" checked>含质量词</label>
+            <label class="chk-pill" title="扩大 Danbooru 冷门角色池并额外混抽跨界趣味标签"><input type="checkbox" id="cvOptChaos" checked>随机性拉满</label>
+          </div>
+        </div>
+        <div data-cv-pop="libraries" data-heading="本地词库" hidden>
+          <div class="cs-grid">
             <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="抽卡时混入场景库（新包 2,658 + 语义环境）描述"><input type="checkbox" id="cvUseWorld" checked>场景库</label>
             <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="抽卡时混入构图库（渡鸦/凉夏 150）与本地光影词条"><input type="checkbox" id="cvUseLight" checked>构图与光影</label>
             <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="未指定私人角色卡时，从离线角色库随机抽取角色"><input type="checkbox" id="cvUseChar" checked>角色库</label>
@@ -767,119 +1404,47 @@ body.amane-night #pane-brain{--wash:#141b2c;--sheet:#1e2942;--line:#344261;--sof
             <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="抽卡时混入词条库语义修饰词"><input type="checkbox" id="cvUseTags" checked>词条库</label>
             <label class="chk-pill" style="padding:3px 7px;font-size:11.5px" title="抽卡时从场景整句参考库（原提示词库拆分）额外抽取氛围参考"><input type="checkbox" id="cvUsePrompt">场景整句参考</label>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <input id="cvCharSearchInput" placeholder="🔍 搜指定角色 tag（中/日/英，如 芙莉莲 / 雷姆）" style="flex:1;min-width:170px;padding:4px 8px;font-size:11.5px">
-            <button type="button" id="cvCharSearchBtn" style="padding:4px 8px;font-size:11.5px;white-space:nowrap" title="先查本地 7.4 万角色库，未命中自动联网搜">🔍 搜角色</button>
-            <button type="button" id="cvCharNetBtn" style="padding:4px 8px;font-size:11.5px;white-space:nowrap" title="直接联网搜索 Bangumi + Danbooru 官方角色 Tag">🌐 联网</button>
-            <input id="cvArtistSearchInput" placeholder="🎨 搜画师（中/英，如 新海诚 / ask / wlop）" style="flex:1;min-width:165px;padding:4px 8px;font-size:11.5px">
-            <button type="button" id="cvArtistSearchBtn" style="padding:4px 8px;font-size:11.5px;white-space:nowrap" title="先查本地 2.1 万画师库，未命中自动联网搜">🎨 搜画师</button>
-            <button type="button" id="cvArtistNetBtn" style="padding:4px 8px;font-size:11.5px;white-space:nowrap" title="直接联网搜索 Danbooru 画师 Tag">🌐 联网</button>
-            <span id="cvCharTagBadge" class="pill" style="display:none;max-width:290px;gap:4px;padding:3px 8px;font-size:11px;white-space:nowrap;overflow:hidden;align-items:center" title="当前检测或指定的角色 tag"></span>
-            <span id="cvArtistBadge" class="pill" style="display:none;max-width:260px;gap:4px;padding:3px 8px;font-size:11px;white-space:nowrap;overflow:hidden;align-items:center" title="当前画师风格（支持固定锁定）"></span>
+        </div>
+        <div data-cv-pop="search" data-heading="搜角色与画师" hidden>
+          <div class="cs-search">
+            <input id="cvCharSearchInput" placeholder="🔍 搜指定角色 tag（中/日/英，如 芙莉莲 / 雷姆）">
+            <button type="button" id="cvCharSearchBtn" title="先查本地 7.4 万角色库，未命中自动联网搜">🔍 搜角色</button>
+            <button type="button" id="cvCharNetBtn" title="直接联网搜索 Bangumi + Danbooru 官方角色 Tag">🌐 联网</button>
           </div>
-        </div>
-        <div id="cvCharSearchRes" style="display:none;margin:-4px 0 10px;max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:var(--panel2);font-size:11.5px"></div>
-        <div id="cvArtistSearchRes" style="display:none;margin:-4px 0 10px;max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:var(--panel2);font-size:11.5px"></div>
-
-        <div class="cv-work-split">
-          <div class="cv-left-big">
-            <div class="cv-ai-bar" id="cvAiEditBar">
-              <span style="font-size:12px;font-weight:700;color:#4338CA;white-space:nowrap">✨ AI 整体一键修改</span>
-              <input id="cvAiGlobalInput" placeholder="输入修改建议，AI 自动识别并同步改对应栏位（如：人物换银发双马尾、背景改雨夜霓虹、台词换温柔点…，🔒锁定栏位不动）" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();submitCoverAiEdit('all');}">
-              <button type="button" class="primary" id="cvAiGlobalBtn" onclick="submitCoverAiEdit('all')" style="padding:5px 12px;font-size:12px;white-space:nowrap">✨ 一键 AI 修改</button>
-              <button type="button" id="cvAiUndoBtn" onclick="undoCoverAiEdit()" style="display:none;padding:5px 10px;font-size:12px;white-space:nowrap" title="撤销上一次 AI 修改">↶ 撤销</button>
-              <div class="cv-ai-status" id="cvAiStatus"></div>
-            </div>
-            <div class="cv-core-grid">
-              <div class="field">
-                <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-                  <span>整图背景与定调</span>
-                  <span style="display:inline-flex;gap:4px;align-items:center">
-                    <button type="button" class="cv-lock" data-cvlock="summary" onclick="toggleCvLock('summary')" title="锁定/解锁整图背景与定调">🔓</button>
-                    <button type="button" class="cv-tr-btn" data-trbtn="summary" onclick="translateCoverBox('summary')" title="翻译成中文对照 / 写中文时转成MOSS英文">🌐 译</button>
-                    <button type="button" id="cvRollSummaryBtn" style="padding:1px 8px;font-size:11px">🎲 随机</button>
-                  </span>
-                </label>
-                <textarea id="cvSummary"></textarea>
-                <div class="cv-tr-box" id="cvTr_summary"></div>
-              </div>
-              <div class="field" id="cvHeroCard">
-                <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-                  <span style="display:inline-flex;align-items:center"><i class="cv-dot" style="background:#FF5A5A"></i>主图人物</span>
-                  <span style="display:inline-flex;gap:4px;align-items:center">
-                    <button type="button" class="cv-lock" data-cvlock="hero" onclick="toggleCvLock('hero')" title="锁定/解锁主图人物">🔓</button>
-                    <button type="button" class="cv-tr-btn" data-trbtn="hero" onclick="translateCoverBox('hero')" title="翻译成中文对照 / 写中文时转成MOSS英文">🌐 译</button>
-                    <button type="button" id="cvRollHeroBtn" style="padding:1px 8px;font-size:11px">🎲 抽角色</button>
-                  </span>
-                </label>
-                <textarea id="cvHero" class="tall"></textarea>
-                <div class="cv-tr-box" id="cvTr_hero"></div>
-              </div>
-              <div class="field" id="cvPropsCard">
-                <label style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-                  <span style="display:inline-flex;align-items:center"><i class="cv-dot" style="background:#14B8A6"></i>题材叠压道具</span>
-                  <span style="display:inline-flex;gap:4px;align-items:center">
-                    <button type="button" class="cv-lock" data-cvlock="props" onclick="toggleCvLock('props')" title="锁定/解锁题材道具">🔓</button>
-                    <button type="button" class="cv-tr-btn" data-trbtn="props" onclick="translateCoverBox('props')" title="翻译成中文对照 / 写中文时转成MOSS英文">🌐 译</button>
-                    <button type="button" id="cvRollPropsBtn" style="padding:1px 8px;font-size:11px">🎲 随机</button>
-                  </span>
-                </label>
-                <textarea id="cvProps"></textarea>
-                <div class="cv-tr-box" id="cvTr_props"></div>
-              </div>
-            </div>
-
-            <div class="cv-panels-wrap">
-              <div class="row" style="justify-content:space-between;align-items:center;margin:2px 0 6px">
-                <h3 style="margin:0">分镜面板</h3>
-                <button type="button" id="cvRollAllPanelsBtn" style="padding:3px 9px;font-size:11.5px">🎲 全部随机不重样</button>
-              </div>
-              <div id="cvPanels" class="cv-panels-grid"></div>
-            </div>
+          <div id="cvCharSearchRes" style="display:none;margin:-4px 0 10px;max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:var(--panel2);font-size:11.5px"></div>
+          <div class="cs-search">
+            <input id="cvArtistSearchInput" placeholder="🎨 搜画师（中/英，如 新海诚 / ask / wlop）">
+            <button type="button" id="cvArtistSearchBtn" title="先查本地 2.1 万画师库，未命中自动联网搜">🎨 搜画师</button>
+            <button type="button" id="cvArtistNetBtn" title="直接联网搜索 Danbooru 画师 Tag">🌐 联网</button>
           </div>
-
-          <div class="cv-right-texts">
-            <div class="row" style="justify-content:space-between;align-items:center;margin:0 0 8px;gap:6px;flex-wrap:wrap">
-              <h3 style="margin:0">多层次文字与贴纸</h3>
-              <div style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <label class="chk-pill" style="padding:2px 8px;font-size:11.5px" title="开启后优先调用 AI 结合当前题材与人物创作全新文案；关闭则直接从本地预设库秒抽，无需等待"><input type="checkbox" id="cvAiTextChk" checked> 🤖 启用 AI 匹配文字</label>
-                <button type="button" id="cvRollAllTextsBtn" style="padding:3px 9px;font-size:11.5px">🎲 随机全部文字/拟声词</button>
-              </div>
+          <div id="cvArtistSearchRes" style="display:none;margin:-4px 0 10px;max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:var(--panel2);font-size:11.5px"></div>
+        </div>
+        <div data-cv-pop="layers" data-heading="选择图层" hidden>
+          <div id="csLayers" class="cs-layer-list"></div>
+        </div>
+        <div data-cv-pop="output" data-heading="编译与输出" hidden>
+          <div class="cs-grid">
+            <button class="primary" id="cvCompileBtn">编译 MOSS JSON</button>
+            <button class="ok" id="cvEnglishBtn">生成 9 段式英文 Prompt</button>
+          </div>
+          <div class="row" style="margin-bottom:4px">
+            <span class="pill" id="cvLintBadge">尚未自检</span>
+            <button id="cvCopyBtn" style="margin-left:auto">复制输出</button>
+          </div>
+          <pre class="out" id="cvOut">等待编译或生成英文 Prompt…</pre>
+          <div id="cvNegWrap">
+            <div class="row" style="margin:6px 0 4px;align-items:center">
+              <span style="font-size:12px;font-weight:600;color:var(--navy)">匹配负面提示词（随抽卡自动同步）</span>
+              <button type="button" id="cvCopyNegBtn" style="margin-left:auto;padding:2px 8px;font-size:11px">复制负向</button>
             </div>
-            <div id="cvTexts" class="cv-texts-grid"></div>
+            <textarea id="cvNegOut" rows="3" style="width:100%;font-size:11.5px;min-height:66px;margin-bottom:8px" placeholder="抽卡或载入布局后自动匹配对应防崩负面提示词…"></textarea>
           </div>
+          <div class="cs-inline"><strong>自检日志</strong><button class="cs-lite" id="csRunLint">运行 14 项自检</button></div>
+          <pre class="out" id="cvLintOut" style="max-height:160px">尚未运行 v11.0 14 关自检 (lint.py --mode spatial)</pre>
         </div>
-      </div>
-
-      <div class="col side">
-        <h2 style="margin-bottom:10px">预览、自检与交付</h2>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:9px">
-          <button id="cvPreviewBtn" style="width:100%;padding:7px 8px;text-align:center;white-space:nowrap">预览框图 (preview.py)</button>
-          <button id="cvLintBtn" title="使用 prompt-craft v11.0 14 道关自检（lint.py --mode spatial --intent manga）" style="width:100%;padding:7px 8px;text-align:center;white-space:nowrap">14 关自检 (v11.0)</button>
-          <button class="primary" id="cvCompileBtn" style="width:100%;padding:7px 8px;text-align:center;white-space:nowrap">编译 MOSS JSON</button>
-          <button class="ok" id="cvEnglishBtn" style="width:100%;padding:7px 8px;text-align:center;white-space:nowrap">生成 9 段式英文 Prompt</button>
-          <button class="warn" id="cvSendGenBtn" style="width:100%;padding:8px 10px;text-align:center;font-weight:600;white-space:nowrap">🎨 本页出图 →</button>
-          <button class="primary" id="cvSendRoulBtn" style="width:100%;padding:8px 10px;text-align:center;font-weight:600;white-space:nowrap">🎲 送到轮盘出图 →</button>
-        </div>
-        <div class="row" style="gap:6px;margin-bottom:5px;align-items:center;font-size:11.5px;color:var(--dim)">
-          <label class="chk-pill" style="padding:2px 8px;font-size:11px"><input type="checkbox" id="cvOverlayChk" checked> 中文对应标注框</label>
-          <span id="cvHoverInfo" style="margin-left:auto;color:var(--navy);font-weight:600;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">点框定位 / 悬停高亮</span>
-        </div>
-        <div class="preview-box pc-dropzone" id="cvPreviewBox" style="min-height:360px"><span style="color:var(--dim);font-size:12px">点击布局后自动显示各栏中文对应区域框图（也可直接拖入参考图反推）</span></div>
-        <div class="row" style="margin-bottom:4px">
-          <span class="pill" id="cvLintBadge">尚未自检</span>
-          <button id="cvCopyBtn" style="margin-left:auto">复制输出</button>
-        </div>
-        <pre class="out" id="cvOut">等待编译或生成英文 Prompt…</pre>
-        <div id="cvNegWrap">
-          <div class="row" style="margin:6px 0 4px;align-items:center">
-            <span style="font-size:12px;font-weight:600;color:var(--navy)">匹配负面提示词（随抽卡自动同步）</span>
-            <button type="button" id="cvCopyNegBtn" style="margin-left:auto;padding:2px 8px;font-size:11px">复制负向</button>
           </div>
-          <textarea id="cvNegOut" rows="3" style="width:100%;font-size:11.5px;min-height:66px;margin-bottom:8px" placeholder="抽卡或载入布局后自动匹配对应防崩负面提示词…"></textarea>
-        </div>
-        <h3>自检日志</h3>
-        <pre class="out" id="cvLintOut" style="max-height:160px">尚未运行 v11.0 14 关自检 (lint.py --mode spatial)</pre>
+          <footer class="cs-foot cs-confirm" hidden><span>更改即时生效</span><button class="primary" id="csDone">完成</button></footer>
+        </section>
       </div>
     </section>
 
@@ -1149,6 +1714,91 @@ body.amane-night #pane-brain{--wash:#141b2c;--sheet:#1e2942;--line:#344261;--sof
       </div>
     </section>
 
+<template id="prDeskTemplate">
+  <article class="pd-card pd-left">
+    <header><h2><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Zm-2 14 5-5 4 4 4-5 5 6M15 8h.1"/></svg> <span id="pdTitle">参考图</span></h2>
+      <nav class="pd-switch"><button data-mode="single" aria-pressed="true"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4m0 8v4h-5m-8 0H3v-4M2 12h20M7 8h10M7 16h10"/></svg> 单图分析</button><button data-mode="diff"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5v16H4q-2 0-2-2V6q0-2 2-2Zm16 0h-5v16h5q2 0 2-2V6q0-2-2-2ZM12 2v20"/></svg> 对比修卡</button></nav>
+    </header>
+    <div class="pd-scroll pd-single" data-section="single">
+      <div class="pd-image">
+        <span data-control="prFile" hidden></span> <span data-control="prImgBox" hidden></span>
+        <button class="pd-empty" id="pdEmpty" data-action="upload"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3M6 9l6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg> <strong>选择或拖入参考图</strong><span>也可以直接粘贴图片</span></button>
+        <div class="pd-imgtools" id="pdTools" hidden>
+          <button data-action="upload"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3M6 9l6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg> 换图</button>
+          <button data-action="zoom" title="放大参考图"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+          <button data-action="remove" title="移除参考图，保留草稿"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+        </div>
+      </div>
+      <div class="pd-line pd-meta"><span id="pdFilename">支持从「本页出图」带入</span><span id="pdSize"></span></div>
+      <div class="pd-result">
+        <div class="pd-line"><b>测图结果</b><span id="pdStatus" aria-live="polite">尚未测图</span><button class="pd-link" data-action="stats" disabled>数据详情 <svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
+        <div id="pdSummary"></div>
+        <div id="pdMessage"><span data-control="prStatus" hidden></span></div>
+      </div>
+    </div>
+    <footer data-section="single"><span data-control="prRunBtn" hidden></span> <span data-control="prAiBtn" hidden></span></footer>
+    <div class="pd-scroll pd-compare" data-section="diff" hidden>
+      <label>目标题材卡 <small>选择后自动载入编辑</small><span data-control="prDiffGenreSel" hidden></span></label>
+      <div class="pd-duo">
+        <div><div class="pd-line">原图参考<button class="pd-link" data-action="reuse">复用参考图</button></div><span data-control="prDiffOrigBox" hidden></span> <span data-control="prDiffOrigFile" hidden></span></div>
+        <div><div class="pd-line">生成图<small>点击或拖入</small></div><span data-control="prDiffGenBox" hidden></span> <span data-control="prDiffGenFile" hidden></span></div>
+      </div>
+      <label>想修正的地方 <small>可选</small><span data-control="prDiffHint" hidden></span></label>
+      <div><span data-control="prDiffRes" hidden></span><div class="pd-hint"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3q1 9 9 9-8 1-9 10-1-9-9-10 8 0 9-9M19 2v6m-3-3h6"/></svg> 选择两张图片后运行对比，确认改写内容后再保存。</div></div>
+      <div class="pd-line"><span data-control="prDiffClearBtn" hidden></span> <span data-control="prDiffUndoBtn" hidden></span></div>
+    </div>
+    <footer data-section="diff" hidden><span data-control="prDiffBtn" hidden></span> <span data-control="prDiffSaveBtn" hidden></span></footer>
+  </article>
+  <article class="pd-card pd-right">
+    <header><h2><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5 19 10M20 13v6q0 2-2 2H5q-2 0-2-2V6q0-2 2-2h6M18 2 8 12 7 17l5-1L22 6Z"/></svg> 题材卡编辑</h2><span id="pdBadge">新草稿</span>
+      <button data-action="new" class="pd-link"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M12 3v18"/></svg> 新建题材卡</button>
+    </header>
+    <div class="pd-scroll pd-body">
+      <div class="pd-title"><label>题材名称 <span data-control="gnTitle" hidden></span></label><label>证据等级 <span data-control="gnEv" hidden></span></label></div>
+      <nav class="pd-tabs">
+        <button data-tab-pr="visual" aria-pressed="true"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></svg> 画面解析</button>
+        <button data-tab-pr="tips"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6q-5-3-10-2v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15"/></svg> 写法与避坑</button>
+        <button data-tab-pr="en"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 7-5 5 5 5M18 7l5 5-5 5M14 3l-4 18"/></svg> 英文骨架</button>
+      </nav>
+      <section data-sheet="visual">
+        <label class="pd-field">识别特征 <small>每行一条</small><span data-control="gnFeat" hidden></span></label>
+        <div>
+          <div class="pd-line"><b>视觉骨架</b><small id="pdTotal"></small><button class="pd-link" data-action="source"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 7-5 5 5 5M18 7l5 5-5 5M14 3l-4 18"/></svg> <span id="pdEditLabel">文本编辑</span></button></div>
+          <div id="pdTable"></div>
+          <div id="pdSource" hidden><span data-control="gnLayers" hidden></span><small>每行填写一层，格式为「层名 | 内容描述 | 占画面」</small></div>
+        </div>
+        <div><div class="pd-line"><b>实测主色板</b><button class="pd-link" data-action="palette"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 1 18 0q0 4-4 4h-2q-2 0-1 2 1 3-2 3a9 9 0 0 1-9-9ZM7 12h.2m2-5h.2m5 0h.2m2 4h.2"/></svg> 编辑色板</button></div>
+          <div id="pdColors"></div>
+          <div id="pdRaw" hidden><span data-control="gnPal" hidden></span><small>多个颜色用英文逗号隔开，可在色号后写用途。</small></div>
+        </div>
+      </section>
+      <section data-sheet="tips" hidden>
+        <label class="pd-field">写法要点 <small>每行一个步骤</small><span data-control="gnKeys" hidden></span></label>
+        <label class="pd-field">失败模式 <small>症状、原因与修正建议</small><span data-control="gnPit" hidden></span></label>
+      </section>
+      <section data-sheet="en" hidden>
+        <label class="pd-field">英文出图骨架 <small>抽卡和出图直接使用，可手动修改</small><span data-control="gnEnStyle" hidden></span></label>
+        <div class="pd-line"><small id="pdLen"></small><button class="pd-link" data-action="copy"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h12v12H9ZM5 15H3V3h12v2"/></svg> 复制英文骨架</button></div>
+      </section>
+    </div>
+    <span data-control="gnDupBox" hidden></span>
+    <footer class="pd-save"><label>保存方式 <span data-control="gnTargetId" hidden></span></label><span data-control="gnSaveBtn" hidden></span></footer>
+  </article>
+  <div id="pdShade" hidden>
+    <section class="pd-card pd-pop" role="dialog" aria-labelledby="pdHeading" aria-modal="true">
+      <header><h2 id="pdHeading"></h2><button class="pd-link" data-action="close" aria-label="关闭"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></header>
+      <div class="pd-scroll">
+        <section data-pop="stats" hidden><span data-control="gnProbeLink" hidden></span> <span data-control="prMetricsWrap" hidden></span></section>
+        <section data-pop="zoom" hidden><img id="pdFull" alt="参考图"></section>
+        <section data-pop="archive" hidden>
+          <input type="search" id="pdSearch" placeholder="按编号或题材名称搜索" aria-label="搜索题材档案">
+          <div id="pdList"></div>
+        </section>
+      </div>
+    </section>
+  </div>
+  <button id="pdArchive" data-action="archive"><svg class="pd-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 10h20"/></svg> 题材档案 <span id="pdCount"></span></button>
+</template>
     <!-- 4. 测图验色 & 题材沉淀 -->
     <section class="pane probe" id="pane-probe">
       <div class="col left-nav" style="background:var(--bg)">
@@ -1306,6 +1956,19 @@ body.amane-night #pane-brain{--wash:#141b2c;--sheet:#1e2942;--line:#344261;--sof
                   <div class="px-grid2">
                     <div><label class="px-lbl" for="pgModel">模型 <span id="pgModelMode"></span></label><select id="pgModel"></select></div>
                     <div><label class="px-lbl" for="pgPreset">预设（画风 / LoRA链）</label><select id="pgPreset"></select></div>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 78px;gap:8px;align-items:end">
+                    <div>
+                      <label class="px-lbl" for="pgAccel" style="display:flex;justify-content:space-between;gap:6px">
+                        <span>⚡ 加速 LoRA</span>
+                        <span id="pgAccelHint" style="font-weight:400;opacity:.82;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">未挂载（全步高质）</span>
+                      </label>
+                      <select id="pgAccel"><option value="">不挂载（全步高质）</option></select>
+                    </div>
+                    <div>
+                      <label class="px-lbl" for="pgAccelW">加速权重</label>
+                      <input id="pgAccelW" type="number" min="0.1" max="2" step="0.05" value="1" disabled title="加速 LoRA 权重（通常 0.8~1.0）">
+                    </div>
                   </div>
                   <div id="pgModelHint" role="status" hidden style="overflow-wrap:anywhere;font-size:12px;line-height:1.4"></div>
                   <div id="pgPresetPromptHint" role="status" hidden style="overflow-wrap:anywhere;font-size:12px;line-height:1.45;padding:6px 9px;border-radius:8px;border:1px solid rgba(129,140,248,.35);background:rgba(129,140,248,.10);color:var(--txt)"></div>
@@ -1522,6 +2185,11 @@ let topLevelDraw = false;
 window.addEventListener('message', ev => {
   if(ev.source!==window.parent) return;
   const d = ev.data || {};
+  if(d.type==='seraph-performance'){
+    const count=({eco:1,normal:2,high:3,max:4})[d.mode];
+    if(Number.isInteger(count))pgPreviewCPU.limit(d.active?count:1);
+    return;
+  }
   if(d.type==='pc-activity'){ pgHostActive=!!d.active; pgSyncActivity(); return; }
   if (d.type === 'pc-presets' && PG_INFO && Array.isArray(d.presets) && Array.isArray(d.chain)) {
     const {chain,presets,activePresetId,activePresetName,activePresetPrompt} = d;
@@ -1588,7 +2256,7 @@ window.addEventListener('message', ev => {
         if (typeof pgUpdateHints === 'function') pgUpdateHints();
         pgMixId=typeof d.mxId==='string'?d.mxId:'';
         if(d.mxRestore)return await pgRestoreMix(d.mxRestore,current);
-        if(d.mxCompare)return pgCompareMix(d.mxCompare,current);
+        if(d.mxCompare)return pgCompareMix(d.mxCompare,current,{mode:d.mxBatchMode||'compare'});
         if (d.autoRun) {
           const btn = $('pgRunBtn');
           if (btn.disabled || $('pgCloud').disabled) {
@@ -1705,6 +2373,7 @@ let PC_USER_SWITCHED = false;
 function switchTab(tab, fromRestore) {
   if (!['cover', 'chars', 'probe', 'gen'].includes(tab)) return;
   if (tab !== 'gen') ++externalGenRev;
+  if (tab !== 'cover') coverWorkspace.leave();
   if (!fromRestore) {
     PC_USER_SWITCHED = true;
     try { localStorage.setItem('promptCraft:lastTab', tab); } catch {}
@@ -1718,6 +2387,7 @@ function switchTab(tab, fromRestore) {
     if (el) el.classList.toggle('on', k === tab);
   });
   if (tab === 'gen') pgEnsureInit();
+  probeDesk.update();
   pgSyncActivity();
 }
 
@@ -1730,8 +2400,19 @@ function detectSizeFromPrompt(txt) {
   if (dimM) {
     return { w: snap16(Number(dimM[1])), h: snap16(Number(dimM[2])), via: '提示词尺寸' };
   }
-  if (PG_SENT_HINT && PG_SENT_HINT.w && PG_SENT_HINT.h && (PG_SENT_HINT.prompt === s || (PG_SENT_HINT.scene != null && typeof pgSceneRev !== 'undefined' && PG_SENT_HINT.scene === pgSceneRev))) {
-    return { w: PG_SENT_HINT.w, h: PG_SENT_HINT.h, via: PG_SENT_HINT.via || '构图方案推荐' };
+  if (PG_SENT_HINT && PG_SENT_HINT.w && PG_SENT_HINT.h) {
+    const exact = PG_SENT_HINT.prompt === s;
+    const sameScene = PG_SENT_HINT.scene != null && typeof pgSceneRev !== 'undefined' && PG_SENT_HINT.scene === pgSceneRev;
+    let notRewritten = exact;
+    if (!notRewritten && sameScene) {
+      const baseToks = String(PG_SENT_HINT.prompt || '').toLowerCase().split(/[,，\n]+/).map(x => x.trim()).filter(Boolean);
+      const curSet = new Set(s.toLowerCase().split(/[,，\n]+/).map(x => x.trim()).filter(Boolean));
+      const hit = baseToks.filter(t => curSet.has(t)).length;
+      notRewritten = !baseToks.length || (hit / Math.max(1, baseToks.length)) >= 0.35;
+    }
+    if (exact || (sameScene && notRewritten)) {
+      return { w: PG_SENT_HINT.w, h: PG_SENT_HINT.h, via: PG_SENT_HINT.via || '构图方案推荐' };
+    }
   }
   if (s.startsWith('{') && s.includes('"summary"')) {
     try {
@@ -1922,11 +2603,16 @@ document.querySelectorAll('#pcTabs button').forEach(b => {
   b.onclick = () => switchTab(b.dataset.tab);
 });
 
+let providerRead=0, providerEdit=0, providerWrites=Promise.resolve();
+let providerLocal=null;
 async function loadAiProviders(showToast) {
+  const request=++providerRead, version=providerEdit;
+  const pending=providerLocal!==null;
   const sel = $('pcAiModelSel');
   if (!sel) return;
   try {
     const j = await api('GET', '/api/prompt-craft/ai-providers');
+    if(request!==providerRead)return;
     if (!j || !j.ok) {
       if (showToast) toast((j && j.error) || '读取 AI 模型列表失败', true);
       return;
@@ -1934,7 +2620,11 @@ async function loadAiProviders(showToast) {
     const items = Array.isArray(j.providers) ? j.providers : [];
     let lsProv = '';
     try { lsProv = localStorage.getItem('promptCraft:aiProvider') || ''; } catch {}
-    const saved = String(j.selected || (STATE && STATE.ui_state && STATE.ui_state.ai_provider) || lsProv).trim();
+    // An empty selection explicitly means automatic. Do not revive an old saved model.
+    const keepLocal=pending || providerLocal!==null || version!==providerEdit;
+    const saved=String(keepLocal ? (providerLocal ?? sel.value) :
+      (j.selected ?? STATE?.ui_state?.ai_provider ?? lsProv)).trim();
+    if(!items.length && j.error){if(showToast)toast(j.error,true);return;}
     sel.innerHTML = '<option value="">自动推荐（视觉/默认优先）</option>' + items.map(p =>
       `<option value="${esc(p.id)}">${p.is_vision ? '👁️ ' : '💬 '}${esc(p.label || p.id)}</option>`
     ).join('');
@@ -1942,7 +2632,7 @@ async function loadAiProviders(showToast) {
     else sel.value = '';
     if (showToast) toast(items.length ? `已刷新 ${items.length} 个可用 AI 模型` : (j.error || '未检测到可用 AI 模型'));
   } catch (e) {
-    if (showToast) toast('刷新 AI 模型失败：' + e.message, true);
+    if (request===providerRead && showToast) toast('刷新 AI 模型失败：' + e.message, true);
   }
 }
 
@@ -1951,7 +2641,18 @@ if ($('pcAiModelSel')) {
     const val = $('pcAiModelSel').value || '';
     const txt = ($('pcAiModelSel').options[$('pcAiModelSel').selectedIndex] || {}).textContent || val;
     try { localStorage.setItem('promptCraft:aiProvider', val); } catch {}
-    try { await api('POST', '/api/prompt-craft/ui-state', { ai_provider: val }); } catch {}
+    const edit=++providerEdit;
+    providerLocal=val;
+    providerWrites=providerWrites.then(async()=>{
+      if(edit!==providerEdit)return;
+      const result=await api('POST','/api/prompt-craft/ui-state',{ai_provider:val});
+      if(!result?.ok)throw Error('未确认保存');
+      if(edit!==providerEdit)return;
+      providerLocal=null;
+      if(STATE?.ui_state)STATE.ui_state.ai_provider=val;
+    }).catch(()=>{if(edit===providerEdit)toast('AI 模型保存失败，本页仍使用当前选择',true);});
+    await providerWrites;
+    if(edit!==providerEdit || providerLocal!==null)return;
     toast(val ? `🤖 已锁定使用 AI 模型：${txt}` : '🤖 已切回自动推荐模型（视觉/默认优先）');
   };
 }
@@ -2116,6 +2817,7 @@ function highlightCoverItem(idx, lockFocus) {
     $('cvHoverInfo').textContent = live ? `${meta.tag} · ${live}` : `${meta.tag} ${bStr}`;
   }
   if (lockFocus && cardEl) {
+    coverWorkspace.jump(cardEl);
     cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     const inp = cardEl.querySelector('textarea, input');
     if (inp) inp.focus({ preventScroll: true });
@@ -2149,14 +2851,13 @@ function renderCoverVisualMap() {
     const height = Math.max(1, Math.min(100, ((y2 - y1) / H) * 100)).toFixed(2);
     const liveTxt = meta.kind === 'text' ? getCoverItemLiveText(idx) : '';
     const fullTag = liveTxt ? `${meta.tag} · ${liveTxt}` : meta.tag;
-    return `<div class="cv-box ${meta.dashed ? 'props' : ''}" data-pidx="${idx}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${meta.z};--bc:${meta.color};--bbg:${meta.color}1C" title="${esc(fullTag + ' | ' + (it.caption || '').slice(0, 60))}">
-      <span class="cv-box-tag">${esc(meta.tag)}</span>
+    return `<div class="cv-box ${meta.dashed ? 'props' : ''}" data-pidx="${idx}" data-kind="${meta.kind}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;--cs-z:${meta.z};--bc:${meta.color};--bbg:${meta.color}1C" title="${esc(fullTag + ' | ' + (it.caption || '').slice(0, 60))}">
+      <span class="cv-box-tag">${meta.kind === 'hero' ? '<svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M17 8a5 5 0 1 1-10 0 5 5 0 1 1 10 0M3 21q0-6 9-6t9 6"/></svg>' : meta.kind === 'panel' ? '<svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Zm-2 14 5-5 4 4 4-5 5 6M15 8h.1"/></svg>' : ''}<span class="cs-long">${esc(meta.tag)}</span><span class="cs-number">${esc(String(meta.seq || meta.tag.slice(0,2)))}</span></span>
       ${liveTxt ? `<span class="cv-box-txt">${esc(liveTxt)}</span>` : ''}
     </div>`;
   }).join('') : '';
 
-  const maxW = Math.round(440 * W / H);
-  box.innerHTML = `<div class="cv-prev-stage" style="aspect-ratio:${W}/${H};max-width:${maxW}px">
+  box.innerHTML = `<div class="cv-prev-stage" style="aspect-ratio:${W}/${H};--cs-ar:${W/H}">
     ${bgSrc ? `<img class="cv-prev-bg" src="${esc(bgSrc)}" style="opacity:${bgOpacity}" alt="preview bg">` : ''}
     <div class="cv-prev-guides"></div>
     <div class="cv-prev-layer">${boxesHtml}</div>
@@ -2167,21 +2868,27 @@ function renderCoverVisualMap() {
     el.onmouseenter = () => highlightCoverItem(pIdx, false);
     el.onmouseleave = () => highlightCoverItem(null, false);
     el.onclick = () => highlightCoverItem(pIdx, true);
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', metaMap[pIdx].tag);
+    el.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
+    };
   });
   if (CV_ACTIVE_ITEM_IDX != null) highlightCoverItem(CV_ACTIVE_ITEM_IDX, false);
 }
 window.highlightCoverItem = highlightCoverItem;
 function renderCoverLayoutButtons(activeLid) {
   const all = STATE.cover_layouts || [];
-  const activeObj = all.find(l => l.id === activeLid) || all[0];
+  const activeObj = all.find(l => l.id === activeLid);
   if ($('cvLayoutActiveBadge')) {
-    $('cvLayoutActiveBadge').textContent = activeObj ? `当前：${activeObj.name}` : '未选布局';
+    $('cvLayoutActiveBadge').textContent = activeObj ? activeObj.name : (CURRENT_DRAFT && !activeLid ? '自定义构图' : '选择布局');
   }
   const q = ($('cvLayoutFilter') ? $('cvLayoutFilter').value : '').trim().toLowerCase();
   const ls = q
     ? all.filter(l => `${l.id} ${l.name} ${l.desc}`.toLowerCase().includes(q))
     : all;
-  if ($('cvLayoutCountBadge')) $('cvLayoutCountBadge').textContent = q ? `${ls.length}/${all.length} 套` : `共 ${all.length} 套`;
+  if ($('cvLayoutCountBadge')) $('cvLayoutCountBadge').textContent = `共 ${all.length} 套布局`;
   $('cvLayouts').innerHTML = ls.length
     ? ls.map(l =>
         `<button class="lbtn ${l.id === activeLid ? 'on' : ''}" data-lid="${esc(l.id)}" title="${esc((l.name || '') + '：' + (l.desc || ''))}"><b>${esc(l.name)}${l.builtin === false ? ' <small style="color:var(--acc)">自定义</small>' : ''}</b><span>${esc(l.desc)}</span></button>`
@@ -2353,6 +3060,7 @@ let coverRefRev=0, coverAnalysisRev=0;
 async function loadCoverRefFile(input) {
   if (!input) return;
   // 换图后立即作废上一张图的「存为新布局」，防止把旧草稿误存成新图的布局
+  coverWorkspace.open('extract');
   const refRev=++coverRefRev; ++coverAnalysisRev;
   if ($('cvSaveNewBtn')) $('cvSaveNewBtn').style.display = 'none';
   if ($('cvNewName')) $('cvNewName').value = '';
@@ -2375,27 +3083,157 @@ async function loadCoverRefFile(input) {
   }
 }
 
+// 只切换可见区域，草稿、锁定、译文始终使用原来的表单节点。
+const coverWorkspace = (() => {
+  const root = $('pane-cover'), shade = $('csShade');
+  const all = sel => [...root.querySelectorAll(sel)];
+  let opener = null;
+  const view = name => {
+    root.dataset.cvView = name;
+    all('[data-cv-pane]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cvPane === name));
+  };
+  function tab(name) {
+    all('[data-cv-tab]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cvTab === name));
+    all('[data-cv-area]').forEach(a => a.hidden = a.dataset.cvArea !== name);
+  }
+  function zoom(on) {
+    root.classList.toggle('cs-zoom', on);
+    $('csExpand').setAttribute('aria-pressed', on);
+    $('csExpand').title = on ? '还原预览 (Esc)' : '放大预览';
+    $('csExpand').setAttribute('aria-label', $('csExpand').title);
+    if (shade.hidden) setInert(false);
+  }
+  function setInert(modal) {
+    for (const el of all('.cs-panel,.cs-switch')) {
+      el.inert = modal || (root.classList.contains('cs-zoom') && !el.classList.contains('cs-preview'));
+    }
+    const nav = document.querySelector('.subnav');
+    if (nav) nav.inert = modal || root.classList.contains('cs-zoom');
+  }
+  function close(restore = true) {
+    if (shade.hidden) return;
+    shade.hidden = true;
+    setInert(false);
+    if (restore && opener?.isConnected) opener.focus({preventScroll:true});
+    opener = null;
+  }
+  function jump(el) {
+    const area = el?.closest('[data-cv-area]');
+    if (!area) return;
+    close(false);
+    zoom(false);
+    view('edit');
+    tab(area.dataset.cvArea);
+  }
+  function layers() {
+    const list = $('csLayers');
+    list.replaceChildren();
+    for (const meta of Object.values(getCoverItemMetaMap(CURRENT_DRAFT))) {
+      const b = document.createElement('button');
+      b.dataset.cvItem = meta.idx;
+      b.style.setProperty('--cs-dot',meta.color);
+      const detail = document.createElement('small');
+      detail.textContent = meta.kind === 'text' ? getCoverItemLiveText(meta.idx) :
+        (CURRENT_DRAFT.items[meta.idx].caption || '');
+      b.append(meta.tag,detail);
+      list.append(b);
+    }
+    if (!list.childElementCount) list.textContent = '先选择几何布局';
+  }
+  function open(key) {
+    if (!root.classList.contains('on')) return;
+    const panel = all('[data-cv-pop]').find(el => el.dataset.cvPop === key);
+    if (!panel) return;
+    if (shade.hidden) opener = document.activeElement;
+    if (key === 'layers') layers();
+    all('[data-cv-pop]').forEach(el => el.hidden = el !== panel);
+    $('csHeading').textContent = panel.dataset.heading;
+    shade.dataset.pop = key;
+    shade.querySelector('.cs-confirm').hidden = !['conditions','libraries'].includes(key);
+    shade.hidden = false;
+    setInert(true);
+    $('csPopBody').scrollTop = 0;
+    const focus = key === 'layouts' ? $('cvLayoutFilter') : key === 'search' ? $('cvCharSearchInput') : $('csClose');
+    focus.focus({preventScroll:true});
+  }
+  function sync() {
+    const tier = $('cvRollTier').selectedOptions[0]?.textContent || '';
+    const count = $('cvCountSel').selectedOptions[0]?.textContent.split('·').pop() || '';
+    $('csLimits').textContent = tier + ' · ' + count;
+    $('csSources').textContent = '已启用 ' + all('[data-cv-pop=libraries] input:checked').length + ' 项';
+  }
+  function draft() {
+    const panels = all('#cvPanels [data-panel-card]').length;
+    const texts = all('#cvTexts [data-text-card]').length;
+    $('csPanelsCount').textContent = panels;
+    $('csTextsCount').textContent = texts;
+    $('csNoPanels').hidden = !!panels;
+    $('csNoTexts').hidden = !!texts;
+    $('cvRollAllPanelsBtn').disabled = !panels;
+    $('cvRollAllTextsBtn').disabled = !texts;
+    const d = CURRENT_DRAFT;
+    const mini = $('csMini');
+    mini.replaceChildren();
+    for (const m of Object.values(getCoverItemMetaMap(d))) {
+      const bb = d.items[m.idx].bbox;
+      if (!Array.isArray(bb) || bb.length !== 4) continue;
+      const [x,y,x2,y2] = bb.map(Number);
+      const w = d.width || 1024, h = d.height || 1536;
+      const rect = document.createElement('i');
+      Object.assign(rect.style,{background:m.color, left:100*x/w+'%', top:100*y/h+'%',
+        width:100*(x2-x)/w+'%',height:100*(y2-y)/h+'%',zIndex:m.z});
+      mini.append(rect);
+    }
+    if (shade.dataset.pop === 'layers' && !shade.hidden) layers();
+    sync();
+  }
+  function resetSelection() {
+    if (shade.dataset.pop === 'layouts') close();
+    all('[data-cv-area]').forEach(el=> el.scrollTop = 0);
+    tab('core');
+    $('cvLintOut').textContent = '尚未运行 14 项自检';
+  }
+  root.addEventListener('change',sync);
+  root.addEventListener('click', e => {
+    if (e.target === shade) return close();
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    const d = b.dataset;
+    if (d.cvPane) view(d.cvPane);
+    if (d.cvTab) tab(d.cvTab);
+    if (d.cvOpen) open(d.cvOpen);
+    if (d.cvItem !== undefined) {
+      close(false);
+      highlightCoverItem(Number(d.cvItem),true);
+    }
+    if (b.id === 'csExpand') zoom(!root.classList.contains('cs-zoom'));
+    if (b.id === 'csClose' || b.id === 'csDone') close();
+    if (b.id === 'csRunLint') $('cvLintBtn').click();
+  });
+  document.addEventListener('keydown',e => {
+    if (e.defaultPrevented || !root.classList.contains('on')) return;
+    if (e.key === 'Escape') {
+      if (!shade.hidden) close();
+      else if (root.classList.contains('cs-zoom')) zoom(false);
+    }
+    if (e.key === 'Tab' && !shade.hidden) {
+      const candidates = [...shade.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(el=>el.getClientRects().length);
+      const end = candidates.length-1;
+      if (!candidates.length) return;
+      if (document.activeElement === candidates[e.shiftKey?0:end]) {
+        e.preventDefault();
+        candidates[e.shiftKey?end:0].focus();
+      }
+    }
+  });
+  sync();
+  return {jump,open,close,draft,resetSelection,leave(){close(false);zoom(false)}};
+})();
+
 function renderCoverInit() {
   const ls = STATE.cover_layouts || [];
   renderCoverLayoutButtons(ls[0] ? ls[0].id : '');
-  if ($('cvLayoutFilter')) {
-    $('cvLayoutFilter').oninput = () => {
-      const box = $('cvLayouts');
-      if (box && $('cvLayoutFilter').value.trim() && !box.classList.contains('expanded')) {
-        box.classList.add('expanded');
-        if ($('cvLayoutExpandBtn')) $('cvLayoutExpandBtn').textContent = '▴ 收起';
-      }
-      renderCoverLayoutButtons(CURRENT_DRAFT ? CURRENT_DRAFT.id : (ls[0] ? ls[0].id : ''));
-    };
-  }
-  if ($('cvLayoutExpandBtn')) {
-    $('cvLayoutExpandBtn').onclick = () => {
-      const box = $('cvLayouts');
-      if (!box) return;
-      const exp = box.classList.toggle('expanded');
-      $('cvLayoutExpandBtn').textContent = exp ? '▴ 收起' : '▾ 展开全部';
-    };
-  }
+  if ($('cvLayoutFilter')) $('cvLayoutFilter').oninput = () => renderCoverLayoutButtons(CV_CURRENT_LID);
   renderCoverThemeSelect();
   $('cvTheme').onchange = () => {
     const inp = $('cvCustomThemeInput');
@@ -2543,6 +3381,7 @@ async function analyzeCoverRefImage() {
   if (!CV_REF_B64) return toast('请先选择一张参考图片', true);
   const revision=++coverAnalysisRev, ref=CV_REF_B64;
   ++CV_LOAD_SEQ;
+  finishCoverLoad();
   $('cvAnalyzeBtn').disabled = true;
   const st = $('cvAnalyzeStatus');
   if (st) { st.style.display = 'block'; st.textContent = '🤖 正在调用 AstrBot 视觉模型拆解画格 bbox 坐标并自检…'; }
@@ -2553,6 +3392,8 @@ async function analyzeCoverRefImage() {
     CURRENT_DRAFT = j.draft;
     setBaseCoverDraft(CURRENT_DRAFT);
     CV_CURRENT_LID = '';
+    coverWorkspace.resetSelection();
+    renderCoverLayoutButtons('');
     CV_PREVIEW_PY_B64 = j.preview_b64 || '';
     document.querySelectorAll('#cvLayouts .lbtn').forEach(b => b.classList.remove('on'));
     resetCoverOutBox();
@@ -2571,7 +3412,7 @@ async function analyzeCoverRefImage() {
     $('cvLintBadge').textContent = j.lint_passed ? '自检通过 (0 FAIL)' : '待微调 (有 FAIL)';
     if (st) {
       const ow = Array.isArray(j.overlap_warnings) && j.overlap_warnings.length ? `　⚠️ 疑似穿模：${j.overlap_warnings.slice(0, 3).join('；')}（请对照右侧框图确认）` : '';
-      st.textContent = `✅ 已提取 ${(CURRENT_DRAFT.items || []).length} 个画格/文字框（${j.provider || '视觉模型'} · ${CURRENT_DRAFT.width}×${CURRENT_DRAFT.height}），可先在下方微调，满意后点「💾 存为新布局」！${ow}`;
+      st.textContent = `✅ 已提取 ${(CURRENT_DRAFT.items || []).length} 个画格/文字框（${j.provider || '视觉模型'} · ${CURRENT_DRAFT.width}×${CURRENT_DRAFT.height}），可先关闭此窗口微调，再打开「看图反推」，满意后点「💾 存为新布局」！${ow}`;
     }
     toast('已提取参考图几何构图与 bbox，确认无误后点「存为新布局」即可入库');
   } catch (e) {
@@ -2584,6 +3425,7 @@ async function analyzeCoverRefImage() {
 }
 
 async function saveCustomCoverLayout() {
+  const revision=CV_LOAD_SEQ;
   const d = collectDraftFromForm();
   if (!d) return toast('当前没有可保存的草稿', true);
   if (!ensureCoverDraftValid(d)) return;
@@ -2594,10 +3436,11 @@ async function saveCustomCoverLayout() {
     const j = await api('POST', '/api/prompt-craft/cover-save', { name, desc, draft: d });
     if (!j || !j.ok) throw new Error((j && j.error) || '保存失败');
     STATE.cover_layouts = j.layouts || STATE.cover_layouts;
-    renderCoverLayoutButtons(j.id);
+    renderCoverLayoutButtons(CV_CURRENT_LID);
+    if(revision!==CV_LOAD_SEQ)return toast('已保存布局，保留当前选择');
     if ($('cvSaveNewBtn')) $('cvSaveNewBtn').style.display = 'none';
     const st = $('cvAnalyzeStatus');
-    if (st) { st.style.display = 'block'; st.textContent = `✅ 已保存为「${j.name}」（${j.id}.json），现已加入上方轮换布局栏！`; }
+    if (st) { st.style.display = 'block'; st.textContent = `✅ 已保存为「${j.name}」（${j.id}.json），现已加入布局列表！`; }
     toast(`已新增布局「${j.name}」`);
     await loadCoverLayout(j.id);
   } catch (e) {
@@ -2608,18 +3451,23 @@ async function saveCustomCoverLayout() {
 }
 
 async function deleteCustomCoverLayout() {
-  const lid = CV_CURRENT_LID;
+  const revision=CV_LOAD_SEQ, lid=CV_CURRENT_LID;
   if (!lid) return;
   const info = (STATE.cover_layouts || []).find(x => x.id === lid);
   if (!info || info.builtin !== false) return toast('内置 L1–L7 布局不可删除', true);
   if (!(await pcConfirm(`确定删除自定义布局「${info.name}」吗？删除后不可恢复。`, '确认删除', true))) return;
   try {
+    if(revision!==CV_LOAD_SEQ || lid!==CV_CURRENT_LID)return toast('布局已切换，取消删除');
     const j = await api('POST', '/api/prompt-craft/cover-delete', { id: lid });
     if (!j || !j.ok) throw new Error((j && j.error) || '删除失败');
     STATE.cover_layouts = j.layouts || [];
     const firstId = STATE.cover_layouts[0] ? STATE.cover_layouts[0].id : '';
-    renderCoverLayoutButtons(firstId);
-    if (firstId) await loadCoverLayout(firstId);
+    if(CV_CURRENT_LID===lid){
+      CV_CURRENT_LID='';
+      $('cvDelLayoutBtn').style.display='none';
+      renderCoverLayoutButtons('');
+      if(firstId && revision===CV_LOAD_SEQ)await loadCoverLayout(firstId);
+    }else renderCoverLayoutButtons(CV_CURRENT_LID);
     toast(`已删除自定义布局「${info.name}」`);
   } catch (e) {
     toast('删除失败：' + e.message, true);
@@ -2630,16 +3478,20 @@ let CV_LOAD_SEQ = 0;
 async function loadCoverLayout(lid) {
   ++coverAnalysisRev;
   const seq = ++CV_LOAD_SEQ;
-  CV_CURRENT_LID = lid;
-  document.querySelectorAll('#cvLayouts .lbtn').forEach(b => b.classList.toggle('on', b.dataset.lid === lid));
-  const info = (STATE.cover_layouts || []).find(x => x.id === lid);
-  if ($('cvDelLayoutBtn')) $('cvDelLayoutBtn').style.display = (info && info.builtin === false) ? 'inline-block' : 'none';
-  if ($('cvSaveNewBtn')) $('cvSaveNewBtn').style.display = 'none';
+  const info=(STATE.cover_layouts||[]).find(x=>x.id===lid);
+  $('cvLayouts').setAttribute('aria-busy','true');
+  if($('cvDelLayoutBtn'))$('cvDelLayoutBtn').disabled=true;
   try {
     const j = await api('GET', '/api/prompt-craft/cover-layout?id=' + encodeURIComponent(lid));
     // 快速连点多个布局时，丢弃过期响应，避免按钮高亮 L3 而表单却是 L2
     if (seq !== CV_LOAD_SEQ) return;
-    if (!j.ok) throw new Error(j.error);
+    if(!j?.ok||!j.draft||!Array.isArray(j.draft.items))throw Error(j?.error||'布局数据不完整');
+    CV_CURRENT_LID=lid;
+    $('cvLayoutFilter').value = '';
+    coverWorkspace.resetSelection();
+    renderCoverLayoutButtons(lid);
+    if($('cvDelLayoutBtn'))$('cvDelLayoutBtn').style.display=info?.builtin===false?'inline-block':'none';
+    if($('cvSaveNewBtn'))$('cvSaveNewBtn').style.display='none';
     CURRENT_DRAFT = j.draft;
     setBaseCoverDraft(CURRENT_DRAFT);
     CV_PREVIEW_PY_B64 = '';
@@ -2654,8 +3506,16 @@ async function loadCoverLayout(lid) {
     $('cvLintBadge').textContent = '待自检';
   } catch (e) {
     if(seq!==CV_LOAD_SEQ) return;
+    renderCoverLayoutButtons(CV_CURRENT_LID);
     toast(e.message, true);
+  } finally {
+    if(seq===CV_LOAD_SEQ)finishCoverLoad();
   }
+}
+
+function finishCoverLoad(){
+  $('cvLayouts').removeAttribute('aria-busy');
+  if($('cvDelLayoutBtn'))$('cvDelLayoutBtn').disabled=false;
 }
 
 function bindDraftToForm() {
@@ -2676,8 +3536,8 @@ function bindDraftToForm() {
        <span style="display:inline-flex;align-items:center"><i class="cv-dot" style="background:${col}"></i>分镜 ${n + 1}</span>
        <span style="display:inline-flex;gap:4px;align-items:center">
          <button type="button" class="cv-lock" data-cvlock="panel:${p.idx}" onclick="toggleCvLock('panel:${p.idx}')" title="锁定/解锁此分镜">🔓</button>
-         <button type="button" class="cv-tr-btn" data-trbtn="panel:${p.idx}" onclick="translateCoverBox('panel:${p.idx}')" title="翻译此分镜">🌐 译</button>
-         <button type="button" onclick="rollCoverPanels(${p.idx}, false)" style="padding:1px 7px;font-size:11px">🎲 换</button>
+         <button type="button" class="cv-tr-btn" data-trbtn="panel:${p.idx}" onclick="translateCoverBox('panel:${p.idx}')" title="翻译此分镜">翻译</button>
+         <button type="button" onclick="rollCoverPanels(${p.idx}, false)" style="padding:1px 7px;font-size:11px">换一条</button>
        </span>
      </label>
      <textarea data-item-idx="${p.idx}">${esc(p.it.caption || '')}</textarea>
@@ -2691,8 +3551,8 @@ function bindDraftToForm() {
       <div class="t-head">
         <span class="t-lbl" title="${esc(t.it.caption || '')}"><i class="cv-dot" style="background:${col}"></i>文字 ${n + 1} · ${esc((t.it.caption || '').slice(0, 24))}</span>
         <button type="button" class="cv-lock" data-cvlock="text:${t.idx}" onclick="toggleCvLock('text:${t.idx}')" title="锁定/解锁此文字框">🔓</button>
-        <button type="button" class="cv-tr-btn" data-trbtn="text:${t.idx}" onclick="translateCoverBox('text:${t.idx}')" title="翻译位置与文字意思">🌐 译</button>
-        <button type="button" onclick="rollCoverTexts(${t.idx}, false)" style="padding:1px 7px;font-size:11px;white-space:nowrap">🎲 换</button>
+        <button type="button" class="cv-tr-btn" data-trbtn="text:${t.idx}" onclick="translateCoverBox('text:${t.idx}')" title="翻译位置与文字意思">翻译</button>
+        <button type="button" onclick="rollCoverTexts(${t.idx}, false)" style="padding:1px 7px;font-size:11px;white-space:nowrap">换一条</button>
       </div>
       <textarea data-text-idx="${t.idx}" rows="2">${esc(t.it.text || '')}</textarea>
       <div class="cv-tr-box" data-trbox="text:${t.idx}"></div>
@@ -2721,6 +3581,7 @@ function bindDraftToForm() {
           box.appendChild(span);
         }
         if (span) span.textContent = val;
+        box.title = [metaMap[idx]?.tag, val].filter(Boolean).join(' · ');
       }
       if ($('cvHoverInfo')) {
         const meta = metaMap[idx];
@@ -2728,6 +3589,7 @@ function bindDraftToForm() {
       }
     };
   });
+  coverWorkspace.draft();
   renderCvLockButtons();
   renderCoverVisualMap();
   detectCoverCharBadgeFromHero();
@@ -3199,7 +4061,10 @@ function renderCvLockButtons() {
     const k = btn.dataset.cvlock;
     const on = isCvLocked(k);
     btn.classList.toggle('on', on);
-    btn.textContent = on ? '🔒' : '🔓';
+    btn.innerHTML = on ? '<svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm6 5v2"/></svg>' : '<svg class="cs-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm6 5v2"/></svg>';
+    btn.title = on ? '解除锁定' : '锁定此栏';
+    btn.setAttribute('aria-label',btn.title);
+    btn.setAttribute('aria-pressed',String(on));
   });
   const bindBox = (el, on) => { if (el) el.classList.toggle('cv-locked-box', !!on); };
   bindBox($('cvTheme'), isCvLocked('theme'));
@@ -3313,7 +4178,7 @@ function renderCoverGenderPills() {
   const box = $('cvGenderPills');
   if (!box) return;
   const cnt = getCoverCount();
-  if (cnt <= 0 || $('brGenderSel').value!=='custom') {
+  if (cnt <= 0 || $('cvGenderSel').value!=='custom') {
     box.style.display = 'none';
     box.innerHTML = '';
     return;
@@ -4494,6 +5359,7 @@ function ensureCoverDraftValid(d) {
   if (!errs.length) return true;
   const first = errs[0];
   if (first && first.el) {
+    coverWorkspace.jump(first.el);
     first.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     first.el.focus({ preventScroll: true });
   }
@@ -4565,6 +5431,10 @@ $('cvLintBtn').onclick = async () => {
     if (JSON.stringify(d)!==JSON.stringify(collectDraftFromForm())) return toast('草稿已变化，请重新执行',true);
     if (!j.ok) throw new Error(j.error);
     $('cvLintOut').textContent = j.output || '';
+    if ($('pane-cover').classList.contains('on') && ($('csShade').hidden || $('csShade').dataset.pop === 'output')) {
+      coverWorkspace.open('output');
+      $('cvLintOut').scrollIntoView({block:'nearest'});
+    }
     $('cvLintBadge').className = 'pill ' + (j.passed ? 'ok' : 'err');
     $('cvLintBadge').textContent = j.passed ? '14 关通过 (0 FAIL)' : '未通过 (有 FAIL)';
   } catch (e) { toast(e.message, true); }
@@ -5551,36 +6421,64 @@ function pcUnwatch(root){
   }
 }
 // Reuse a single request per output across preview, queue, zoom and AI tools.
-// One serial CPU queue per view. If the host forbids blob workers, use the original path.
-function seraphCPU(program, name) {
-  let worker, disabled=false, seq=0;
-  const jobs=new Map();
-  function finish(id,value){
-    const job=jobs.get(id);
+// Lazy preview workers run only while there are images to resize.
+function seraphCPU(program,name){
+  const lanes=new Set(),queue=[];
+  let max=2,seq=0,disabled=false;
+  function close(lane){
+    clearTimeout(lane.timer);
+    lane.worker.terminate();
+    lanes.delete(lane);
+  }
+  function finish(lane,value,failed=false){
+    const job=lane.job;
     if(!job)return;
-    clearTimeout(job.timeout);jobs.delete(id);job.resolve(value);
+    clearTimeout(lane.timer);
+    lane.job=null;job.resolve(value);
+    if(failed||lanes.size>max)close(lane);
+    else lane.timer=setTimeout(()=>close(lane),45000);
+    pump();
   }
   function stop(){
     disabled=true;
-    worker?.terminate();
-    for(const id of jobs.keys())finish(id,null);
+    for(const lane of lanes){
+      lane.job?.resolve(null);close(lane);
+    }
+    for(const job of queue.splice(0))job.resolve(null);
   }
-  return payload=>new Promise(resolve=>{
-    if(disabled)return resolve(null);
-    let url;
+  function create(){
+    const url=URL.createObjectURL(new Blob(['(',program.toString(),')()'],{type:'text/javascript'}));
     try{
-      if(!worker){
-        url=URL.createObjectURL(new Blob(['(',program.toString(),')()'],{type:'text/javascript'}));
-        worker=new Worker(url,{name});
-        worker.onerror=worker.onmessageerror=stop;
-        worker.onmessage=({data})=>finish(data.id,data.result);
-      }
-      const id=++seq;
-      jobs.set(id,{resolve,timeout:setTimeout(stop,15000)});
-      worker.postMessage({id,payload});
-    }catch{stop();resolve(null);}
-    finally{if(url)URL.revokeObjectURL(url);}
+      const worker=new Worker(url,{name});
+      const lane={worker,job:null};
+      worker.onerror=worker.onmessageerror=stop;
+      worker.onmessage=({data})=>{if(lane.job?.id===data.id)finish(lane,data.result)};
+      lanes.add(lane);
+      return lane;
+    }finally{URL.revokeObjectURL(url)}
+  }
+  function pump(){
+    while(queue.length && !disabled){
+      try{
+        let lane=[...lanes].find(l=>!l.job);
+        if(!lane){if(lanes.size>=max)return;lane=create()}
+        clearTimeout(lane.timer);
+        const job=lane.job=queue.shift();
+        lane.timer=setTimeout(()=>finish(lane,null,true),15000);
+        lane.worker.postMessage({id:job.id,payload:job.payload});
+      }catch{stop()}
+    }
+  }
+  const run=payload=>new Promise(resolve=>{
+    if(disabled)return resolve(null);
+    queue.push({id:++seq,payload,resolve});pump();
   });
+  run.limit=n=>{
+    max=Math.min(n,Math.max(1,(navigator.hardwareConcurrency||4)-1));
+    for(const lane of lanes)if(!lane.job && lanes.size>max)close(lane);
+    pump();
+  };
+  return run;
 }
 
 const pgPreviewCPU=seraphCPU(function(){
@@ -5606,6 +6504,7 @@ const pgPreviewCPU=seraphCPU(function(){
 },'Seraph-preview');
 function pgShowPreview(img,media){
   if(img.hasAttribute('src')||img.pgLoading)return;
+  img.decoding='async';
   img.pgLoading=true;
   media.preview().then(src=>{
     if(!img.isConnected)return;
@@ -8549,6 +9448,317 @@ $('chSendGenBtn').onclick = () => {
 };
 
 // ---------- 4. 测图验色 & 题材沉淀 ----------
+// 仅由 AstrBot 面板的桌面工坊启用。移动原节点，复用同一套数据和请求逻辑。
+const probeDesk = (() => {
+  const host = $('pane-probe'), wide = matchMedia('(min-width:921px)');
+  const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const fields = ['gnTitle','gnFeat','gnLayers','gnPal','gnKeys','gnPit','gnEnStyle'];
+  let desk, archive, mounted=false, dirty=false, revision=0, source=false, previous, saving=false;
+  const slots=[], titles = {'stats':'测图数据详情','zoom':'参考图预览','archive':'题材档案'};
+  const all = selector => [...desk.querySelectorAll(selector)];
+  const action = name => desk.querySelector('[data-action="'+name+'"]');
+  const text = (id,value)=> { $(id).textContent=value; };
+  function create(){
+    desk=document.createElement('div');
+    desk.id='pdDesk';
+    desk.append($('prDeskTemplate').content.cloneNode(true));
+    archive=desk.querySelector('#pdArchive');
+    archive.onclick=()=>open('archive');
+    for (const slot of all('[data-control]')) {
+      const node=$(slot.dataset.control), home=document.createComment(node.id);
+      node.before(home);
+      slots.push({slot,node,home});
+    }
+    desk.addEventListener('click',click);
+    desk.addEventListener('input',onInput);
+    desk.addEventListener('keydown',e=>{
+      if(e.key==='Escape' && !$('pdShade').hidden){e.preventDefault();close()}
+      if((e.key==='Enter'||e.key===' ') && ['prImgBox','prDiffOrigBox','prDiffGenBox','prHex16'].includes(e.target.closest('[id]')?.id)){
+        e.preventDefault();e.target.click();
+      }
+    });
+    desk.addEventListener('click',beforeAnalyze,true);
+  }
+  function update(){
+    if(!topLevelDraw || mobile) return;
+    const enabled=wide.matches;
+    if(enabled!==mounted){
+      if(enabled){
+        if(!desk) create();
+        host.append(desk);
+        document.querySelector('.subnav .meta').append(archive);
+        for(const {slot,node} of slots)slot.after(node);
+        mounted=true;
+        host.classList.add('pd-on');
+        for(const id of ['prImgBox','prDiffOrigBox','prDiffGenBox']){
+          $(id).tabIndex=0;$(id).setAttribute('role','button');
+          $(id).setAttribute('aria-label',$(id).title||'选择或查看参考图');
+        }
+        $('prDiffBtn').classList.add('primary');
+        $('pdSearch').oninput=renderList;
+        sync(); setMetrics(); images(); refresh();
+      }else{
+        close();mounted=false;
+        for(const id of ['prImgBox','prDiffOrigBox','prDiffGenBox']){
+          for(const attr of ['tabindex','role','aria-label'])$(id).removeAttribute(attr);
+        }
+        for(const {node,home} of slots)home.after(node);
+        text('gnSaveBtn','写入 genres.md 沉淀题材卡');
+        host.classList.remove('pd-on');
+        archive.remove(); desk.remove();
+      }
+    }
+    if(mounted){
+      archive.hidden=!host.classList.contains('on');
+      if(archive.hidden)close();
+    }
+  }
+  wide.addEventListener('change',update);
+  function mode(key){
+    all('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===key));
+    all('[data-section]').forEach(p=>p.hidden=p.dataset.section!==key);
+    text('pdTitle',key==='single'?'参考图':'原图对比');
+  }
+  function tab(key){
+    all('[data-tab-pr]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tabPr===key));
+    all('[data-sheet]').forEach(p=>p.hidden=p.dataset.sheet!==key);
+    desk.querySelector('.pd-body').scrollTop=0;
+  }
+  function open(key){
+    previous=document.activeElement;
+    all('[data-pop]').forEach(p=>p.hidden=p.dataset.pop!==key);
+    text('pdHeading',titles[key]);
+    if(key==='zoom')$('pdFull').src=PROBE_B64;
+    if(key==='archive'){$('pdSearch').value='';renderList()}
+    $('pdShade').hidden=false;
+    all(':scope > .pd-card').forEach(p=>p.inert=true);
+    desk.querySelector('.pd-pop .pd-scroll').scrollTop=0;
+    (key==='archive'?$('pdSearch'):action('close')).focus({preventScroll:true});
+  }
+  function close(){
+    if(!mounted||$('pdShade').hidden)return;
+    $('pdShade').hidden=true;
+    $('pdFull').removeAttribute('src');
+    all(':scope > .pd-card').forEach(p=>p.inert=false);
+    if(previous?.isConnected && host.classList.contains('on')) previous.focus({preventScroll:true});
+  }
+  function renderList(){
+    const q=$('pdSearch').value.trim().toLowerCase();
+    const list=$('pdList');list.replaceChildren();
+    for(const g of STATE?.genres||[]){
+      if(!(g.id+' '+g.title).toLowerCase().includes(q))continue;
+      const item=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('pre'),bar=document.createElement('div');
+      summary.textContent=[g.id,g.title,g.evidence,g.id==='G-01'?'内置':''].filter(Boolean).join(' · ');
+      body.textContent=g.body||'';bar.className='pd-line';
+      function add(name,fn,cls=''){const b=document.createElement('button');b.textContent=name;b.onclick=fn;b.className=cls;bar.append(b)}
+      add('载入编辑',async()=>{
+        if(!await replaceOK())return;
+        close();editGenreCard(g.id);
+      },'primary');
+      add('复制文本',()=>copyGenreCard(g.id));
+      add('导出 .md',()=>exportGenreCardMd(g.id));
+      if(g.id!=='G-01')add('删除',async e=>{
+        const btn=e.currentTarget;
+        if(!GENRE_DEL_ARM.has(g.id)){btn.dataset.confirmed='1'}
+        else if(!btn.dataset.confirmed){GENRE_DEL_ARM.delete(g.id);btn.dataset.confirmed='1'}
+        await deleteGenreCard(g.id,btn);
+      },'danger');
+      item.append(summary,body);list.append(item,bar);
+    }
+    if(!list.childElementCount)list.textContent=q?'没有匹配的题材卡':'暂无题材卡';
+  }
+  function sync(){
+    if(!mounted)return;
+    const target=$('gnTargetId').value;
+    if($('prDiffGenreSel').value!==target)$('prDiffGenreSel').value=target;
+    text('pdCount',STATE?.genres?.length||0);
+    text('gnSaveBtn',saving?'保存中…':target?'更新 '+target:'保存题材卡');
+    text('pdBadge',dirty?'未保存':target||'新草稿');
+    if(!$('pdShade').hidden && !desk.querySelector('[data-pop=archive]').hidden)renderList();
+  }
+  function changed(){
+    ++revision;dirty=true;
+    if(!mounted)return;
+    $('gnDupBox').style.display='none';sync();
+  }
+  function reset(){
+    ++revision;dirty=false;
+    if(!mounted)return;
+    source=false;tab('visual');$('pdRaw').hidden=true;
+    $('gnDupBox').style.display='none';
+    refresh();sync();
+  }
+  async function replaceOK(){
+    return !mounted||!dirty||await pcConfirm('当前题材卡有未保存的更改，继续会替换这份草稿。','继续');
+  }
+  function images(){
+    if(!mounted)return;
+    $('pdEmpty').hidden=!!PROBE_B64;
+    $('pdTools').hidden=!PROBE_B64;
+    action('reuse').disabled=!PROBE_B64||!DIFF_ORIG_B64;
+    const image=$('prImgBox').querySelector('img');
+    text('pdSize','');
+    if(image){
+      const size=()=>{if(image.isConnected&&image.naturalWidth)text('pdSize',image.naturalWidth+' × '+image.naturalHeight+' px')};
+      if(image.complete)size();else image.addEventListener('load',size,{once:true});
+    }
+  }
+  function uploaded(name){
+    if(!mounted)return;
+    invalidateDiff();mode('single');close();
+    text('pdFilename',name||'参考图');
+    $('prDiffGenreSel').value='';
+    $('gnDupBox').style.display='none';
+    images();setMetrics();sync();
+  }
+  function setMetrics(){
+    if(!mounted)return;
+    const m=LAST_PROBE?.metrics;
+    action('stats').disabled=!m;
+    text('pdStatus',m?'测量完成':PROBE_B64?'待测图':'尚未测图');
+    $('pdStatus').classList.toggle('ready',!!m);
+    $('pdMessage').hidden=false;
+    if(!m){text('pdSummary','');return}
+    const number=(v,pct)=>v!=null&&Number.isFinite(Number(v))?(Number(v)*(pct?100:1)).toFixed(pct?1:2)+(pct?'%':''):'—';
+    const entries=[['mean','平均明度'],['sat','饱和度'],['nw','高光占比'],['flat','平坦区域']];
+    const tones=[['dark','暗部','#38578c'],['mid','中间调','#719bf2'],['bright','亮部','#b5dafb']];
+    $('pdSummary').innerHTML='<div class="pd-stats">'+entries.map(([k,n],i)=>'<div><span>'+n+'</span><strong>'+number(m[k],i>1)+'</strong></div>').join('')+
+      '</div><div class="pd-tones">'+tones.map(([k,n,c])=>'<i style="flex:'+Math.max(0,Number(m[k])||0)+';background:'+c+'"></i>').join('')+
+      '</div><div class="pd-key">'+tones.map(([k,n,c])=>'<span><i style="background:'+c+'"></i>'+n+' '+number(m[k],true)+'</span>').join('')+'</div>';
+    const keys=['平均明度','暗部','中调','亮部','高光','暗端','亮端','饱和度','亮部饱和度','暗部饱和度','平坦度'];
+    all('#prMetrics small').forEach((el,i)=>{if(!el.dataset.label){el.dataset.label=el.textContent;el.textContent=keys[i]+' '+el.textContent}});
+    all('#prHex16>div').forEach(el=>{el.tabIndex=0;el.setAttribute('role','button')});
+  }
+  function vision(done){
+    if(!mounted)return;
+    setMetrics();text('pdStatus',done?'解析完成':'数值已测');
+    $('pdMessage').hidden=done;
+    if(!done)text('prStatus',$('gnProbeLink').textContent);
+    changed();refresh();
+  }
+// 原文本是保存和 AI 接口的唯一来源。无法无损拆列时继续使用原文。
+  function table(){
+    const raw=$('gnLayers'),lines=raw.value.split('\n'),data=[];
+    for(let i=0;i<lines.length;i++){
+      if(!lines[i].trim())continue;
+      const cells=lines[i].trim().replace(/^\||\|$/g,'').split('|').map(t=>t.trim());
+      if(cells.length!==3){source=true;break}
+      data.push({i,cells});
+    }
+    $('pdTable').hidden=source;$('pdSource').hidden=!source;
+    text('pdEditLabel',source?'查看表格':'文本编辑');text('pdTotal','');
+    if(source)return;
+    if(!data.length){$('pdTable').innerHTML='<button class="pd-link" data-action="source">＋ 添加视觉层级</button>';return}
+    const t=$('pdTable');
+    t.innerHTML='<div class="pd-tr"><span>层级</span><span>内容描述</span><span>占画面</span></div>';
+    for(const {i,cells} of data){
+      const row=document.createElement('div');row.className='pd-tr';row.dataset.line=i;
+      row.innerHTML='<input aria-label="层级"><input aria-label="内容描述"><div class="pd-ratio"><span class="pd-meter"><i></i></span><input aria-label="占画面"></div>';
+      row.querySelectorAll('input').forEach((e,k)=>{e.value=e.title=cells[k]});
+      t.append(row);
+    }
+    meters();
+  }
+  function meters(){
+    let sum=0,exact=true;
+    all('#pdTable .pd-ratio input').forEach((el,i)=>{
+      const n=el.value.trim().match(/^(?:约\s*)?(\d+(?:\.\d+)?)\s*[%％]?$/);
+      if(!n||el.value.includes('约'))exact=false;
+      const val=n?Number(n[1]):0;sum+=val;
+      const bar=el.parentElement.querySelector('i');
+      bar.style.width=Math.min(100,val)+'%';
+      bar.style.background=['#699af8','#54c7ae','#f5bc72','#b598f3'][i%4];
+    });
+    text('pdTotal',exact&&Math.abs(sum-100)>.01?'合计 '+Number(sum.toFixed(1))+'%':'');
+  }
+  function palette(){
+    const t=$('pdColors');t.replaceChildren();
+    const colors=$('gnPal').value;
+    for(const m of colors.matchAll(/#[\da-f]{6}\b[^,，#]*/ig)){
+      const b=document.createElement('button'),swatch=document.createElement('i'),hex=document.createElement('b'),name=document.createElement('small');
+      b.className='pd-swatch';b.dataset.offset=m.index;
+      hex.textContent=m[0].slice(0,7).toUpperCase();swatch.style.background=hex.textContent;
+      name.textContent=m[0].slice(7).replace(/^[\s:：\-（(]+|[）)\s]+$/g,'')||'自选色';
+      b.title=m[0];b.append(swatch,hex,name);t.append(b);
+    }
+    if(!t.childElementCount){const empty=document.createElement('div');empty.className='pd-blank';empty.textContent=colors||'测图后自动填入，也可手动编辑或从数据详情选色。';t.append(empty)}
+  }
+  function refresh(){
+    if(!mounted)return;
+    table();palette();text('pdLen',$('gnEnStyle').value.length+' 字符');
+  }
+  function onInput(e){
+    const el=e.target,row=el.closest('[data-line]');
+    if(row){
+      const lines=$('gnLayers').value.split('\n');
+      el.title=el.value;
+      lines[row.dataset.line]='| '+[...row.querySelectorAll('input')].map(f=>f.value.replaceAll('|','／')).join(' | ')+' |';
+      $('gnLayers').value=lines.join('\n');
+      $('gnLayers').dispatchEvent(new Event('input',{bubbles:true}));meters();
+    }
+    if(el.id==='gnPal')palette();
+    if(el.id==='gnEnStyle')text('pdLen',el.value.length+' 字符');
+    if(fields.includes(el.id)||el.id==='gnEv')changed();
+  }
+  function click(e){
+    if(e.target===$('pdShade'))return close();
+    if(e.target.closest('#prImgBox'))return PROBE_B64?open('zoom'):$('prFile').click();
+    const b=e.target.closest('button');if(!b)return;
+    const d=b.dataset;
+    if(d.mode)mode(d.mode);
+    if(d.tabPr)tab(d.tabPr);
+    if(d.offset!=null){
+      $('pdRaw').hidden=false;
+      $('gnPal').focus();$('gnPal').setSelectionRange(+d.offset,+d.offset+b.title.length);
+    }
+    switch(d.action){
+      case 'upload':$('prFile').click();break;
+      case 'remove':
+        ++probeInputRev; ++probeRev; ++visionRev;PROBE_B64='';LAST_PROBE=null;
+        $('prMetricsWrap').style.display='none';
+        $('prImgBox').replaceChildren();$('prFile').value='';
+        $('prAiBtn').disabled=true;$('prRunBtn').disabled=false;
+        text('prStatus','选择图片后开始测图');text('gnProbeLink','尚未测图');
+        text('pdFilename','支持从「本页出图」带入');
+        syncDiffOrigPreview();invalidateDiff();images();setMetrics();break;
+      case 'reuse': DIFF_ORIG_B64='';invalidateDiff();syncDiffOrigPreview();images();break;
+      case 'copy':copyText($('gnEnStyle').value);break;
+      case 'palette':$('pdRaw').hidden=!$('pdRaw').hidden;if(!$('pdRaw').hidden)$('gnPal').focus();break;
+      case 'source':source=!source;table();if(source){$('gnLayers').focus();if(!$('gnLayers').value)$('gnLayers').placeholder='| 层名 | 内容描述 | 占画面 |'}break;
+      case 'new':replaceOK().then(ok=>{
+        if(!ok)return;
+        ++probeRev;++probeInputRev;++visionRev;invalidateDiff();
+        for(const id of fields){$(id).value='';$(id).dataset.auto='1'}
+        $('gnEv').selectedIndex=0;$('gnTargetId').value='';
+        LAST_VISION_SUBJECT_COUNT=LAST_VISION_POSTER=null;EDIT_METRICS_OVERRIDE={};
+        $('prRunBtn').disabled=false;$('prAiBtn').disabled=!LAST_PROBE;
+        reset();$('gnTitle').focus();
+      });break;
+      case 'zoom':case 'stats':open(d.action);break;
+      case 'close':close();break;
+    }
+  }
+  function beforeAnalyze(e){
+    const btn=e.target.closest('button');
+    if(!btn||!['prRunBtn','prAiBtn'].includes(btn.id)||!PROBE_B64||btn.disabled)return;
+    if(dirty&&!btn.dataset.approved){
+      e.preventDefault();e.stopImmediatePropagation();
+      replaceOK().then(ok=>{if(ok&&mounted){btn.dataset.approved='1';btn.click();delete btn.dataset.approved}});
+      return;
+    }
+    mode('single');invalidateDiff();
+    $('pdMessage').hidden=false;
+    text('pdStatus','解析中');
+    if(btn.id==='prRunBtn'){
+      $('gnDupBox').style.display='none';text('pdSummary','');action('stats').disabled=true;
+    }
+  }
+  return {update,reset,sync,images,uploaded,vision,changed,refresh,mode,close,tab,setMetrics,replaceOK,
+    get active(){return mounted},get revision(){return revision},get dirty(){return dirty},get saving(){return saving},
+    savingState(v){saving=v;$('gnSaveBtn').disabled=v;$('prDiffSaveBtn').disabled=v;if(mounted)sync()},
+    saved(){dirty=false;sync()}};
+})();
 let probeRev=0, probeInputRev=0, visionRev=0;
 function setProbeSource(uri) {
   ++probeRev; ++visionRev;
@@ -8561,6 +9771,7 @@ function setProbeSource(uri) {
   $('prRunBtn').disabled=false;
   $('prImgBox').replaceChildren(Object.assign(document.createElement('img'),{src:uri,alt:'target'}));
   if (typeof syncDiffOrigPreview === 'function') syncDiffOrigPreview();
+  probeDesk.uploaded('本页出图');
 }
 let PROBE_B64 = '';
 async function loadProbeFile(input) {
@@ -8571,6 +9782,7 @@ async function loadProbeFile(input) {
     if (!res || !res.dataUri) return;
     if (revision!==probeInputRev) return;
     setProbeSource(res.dataUri);
+    if(probeDesk.active) $('pdFilename').textContent=res.name;
     $('prStatus').textContent = `已载入：${res.name}（点「开始测图」解析）`;
     toast(`已载入「${res.name}」`);
   } catch (err) {
@@ -8616,6 +9828,7 @@ function renderDiffBox(boxId, uri, placeholderHtml) {
   }
 }
 function syncDiffOrigPreview() {
+  probeDesk.images();
   renderDiffBox('prDiffOrigBox', DIFF_ORIG_B64 || PROBE_B64, '<span style="color:var(--dim);font-size:11.5px">原图参考<br>点击或拖入</span>');
 }
 async function loadDiffOrigFile(input) {
@@ -8680,11 +9893,19 @@ if ($('prDiffUndoBtn')) {
     $('prDiffUndoBtn').style.display = 'none';
     if ($('prDiffSaveBtn')) $('prDiffSaveBtn').style.display = 'none';
     toast('已撤销本次对比改写');
+    if(probeDesk.active){invalidateDiff();probeDesk.changed();probeDesk.refresh()}
   };
 }
+$('gnTargetId').addEventListener('change',()=>{
+  if(probeDesk.active){invalidateDiff();probeDesk.changed()}
+});
 if ($('prDiffGenreSel')) {
-  $('prDiffGenreSel').onchange = () => {
+  $('prDiffGenreSel').onchange = async () => {
     const gid = $('prDiffGenreSel').value;
+    if(probeDesk.active){
+      if(gid && !(await probeDesk.replaceOK())){probeDesk.sync();return}
+      if(!gid){$('gnTargetId').value='';probeDesk.sync()}
+    }
     invalidateDiff();
     if (gid) window.editGenreCard(gid);
     if ($('prDiffSaveBtn') && $('prDiffSaveBtn').style.display !== 'none') {
@@ -8774,6 +9995,7 @@ if ($('prDiffBtn')) {
         $('prDiffSaveBtn').style.display = 'inline-block';
       }
       toast('已完成双图对比并回填修正骨架，确认无误点保存即可');
+      if(probeDesk.active){probeDesk.changed();probeDesk.refresh();probeDesk.tab('en')}
     } catch (e) {
       if (rev !== diffRev) return;
       if (resBox) resBox.textContent = '对比失败：' + e.message;
@@ -8822,17 +10044,25 @@ $('prRunBtn').onclick = async () => {
       `<div style="background:${hx}" title="点击添加 ${hx}" onclick="addPalHex('${hx}')"></div>`
     ).join('');
     autoFillGenreFromProbe(j);
+    if(probeDesk.active){probeDesk.setMetrics();probeDesk.changed();probeDesk.refresh()}
     await runAiGenreAnalyze(false);
   } catch (e) {
     if (revision!==probeRev) return;
     toast(e.message, true);
     $('prStatus').textContent = '测量失败';
+    if(probeDesk.active){probeDesk.setMetrics();$('pdStatus').textContent='测量失败'}
   } finally {
     if (revision===probeRev) { $('prRunBtn').disabled=false; $('prAiBtn').disabled=!LAST_PROBE; }
   }
 };
 
-$('prAiBtn').onclick = () => runAiGenreAnalyze(true);
+$('prAiBtn').onclick = async () => {
+  if(!probeDesk.active)return runAiGenreAnalyze(true);
+  const r=probeRev;
+  $('prRunBtn').disabled=$('prAiBtn').disabled=true;
+  try {await runAiGenreAnalyze(true)}
+  finally {if(probeRev===r){$('prRunBtn').disabled=false;$('prAiBtn').disabled=!LAST_PROBE}}
+};
 
 let LAST_VISION_SUBJECT_COUNT = null;
 let LAST_VISION_POSTER = null;
@@ -8840,6 +10070,7 @@ let EDIT_METRICS_OVERRIDE = null;
 async function runAiGenreAnalyze(forceOverwrite) {
   if (!PROBE_B64 || !LAST_PROBE) return toast('请先选图并运行测图', true);
   const revision=++visionRev;
+  const initial=probeDesk.active?Object.fromEntries(['gnTitle','gnFeat','gnLayers','gnPal','gnKeys','gnPit','gnEnStyle'].map(k=>[k,$(k).value])):null;
   $('prStatus').textContent = '2/2 正在用 AstrBot 视觉模型深度拆解画面结构（对标 G-01）…';
   const badge = $('gnProbeLink');
   if (badge) badge.textContent = '🤖 视觉模型正在看图拆解中，请稍候…';
@@ -8857,6 +10088,7 @@ async function runAiGenreAnalyze(forceOverwrite) {
     LAST_VISION_POSTER = (a.is_poster_layout != null) ? !!a.is_poster_layout : null;
     EDIT_METRICS_OVERRIDE = null;
     const applyVal = (id, val) => {
+      if(initial && initial[id]!==$(id).value)return;
       if (!val) return;
       if (forceOverwrite) { $(id).value = val; $(id).dataset.auto = '1'; }
       else setAutoVal(id, val);
@@ -8884,6 +10116,7 @@ async function runAiGenreAnalyze(forceOverwrite) {
       badge.textContent = `✅ 完整解析完成（${j.provider || '视觉模型'} + probe.py · ${m.size || ''}）`;
     }
     $('prStatus').textContent = '测量 + AI 深度解析完成';
+    probeDesk.vision(true);
     toast('已完成 G-01 级完整分析并填入右侧');
   } catch (e) {
     if (revision!==visionRev) return;
@@ -8893,6 +10126,7 @@ async function runAiGenreAnalyze(forceOverwrite) {
       badge.textContent = `已填入 probe.py 数值（视觉解析未启用：${e.message}）`;
     }
     $('prStatus').textContent = '数值测图完成（' + (m.size || '') + '）';
+    probeDesk.vision(false);
     if (forceOverwrite) toast('视觉解析失败：' + e.message, true);
   }
 }
@@ -8967,9 +10201,11 @@ function autoFillGenreFromProbe(j) {
 }
 
 window.addPalHex = hx => {
+  if(probeDesk.active&&$('gnPal').value.toUpperCase().includes(hx.toUpperCase()))return toast('主色板已包含 '+hx);
   const cur = $('gnPal').value.split(',').map(x => x.trim()).filter(Boolean);
   if (!cur.includes(hx)) cur.push(hx);
   $('gnPal').value = cur.join(', ');
+  if(probeDesk.active){$('gnPal').dispatchEvent(new Event('input',{bubbles:true}));probeDesk.tab('visual')}
   toast('已添加主色 ' + hx);
 };
 
@@ -8994,9 +10230,22 @@ async function saveGenreCard(allowDuplicate) {
     metrics: EDIT_METRICS_OVERRIDE || (LAST_PROBE && LAST_PROBE.metrics) || {},
   };
   const savedRevision=probeRev;
+  const deskSave=probeDesk.active, editRevision=probeDesk.revision;
+  if(deskSave){
+    if(probeDesk.saving)return;
+    if(payload.id==='G-01')return toast('内置卡仅支持另存',true);
+    if(payload.id && !await pcConfirm('确认将当前内容写入 '+payload.id+'？','确认更新'))return;
+    if(savedRevision!==probeRev||editRevision!==probeDesk.revision||payload.id!==$('gnTargetId').value)return toast('草稿已变化，请重新保存',true);
+    if(probeDesk.saving)return;
+    probeDesk.savingState(true);
+  }
   try {
     const j = await api('POST', '/api/prompt-craft/genre-save', payload);
-    if (savedRevision!==probeRev) { if(j.ok){STATE.genres=j.genres;renderGenres();} return; }
+    if (savedRevision!==probeRev || (deskSave && editRevision!==probeDesk.revision)) {
+      if(j.ok){STATE.genres=j.genres;renderGenres()}
+      if(deskSave)toast(j.ok?'已保存提交时的内容，后续修改尚未保存':'旧草稿未保存，请重新检查当前内容',!j.ok);
+      return;
+    }
     if (!j.ok && j.duplicate_id && dupBox) {
       dupBox.innerHTML = `<span>与 <b>${esc(j.duplicate_id)}</b> 风格高度重合：</span>` +
         (j.duplicate_id==='G-01' ? '' : `<button type="button" class="primary" style="padding:3px 9px;font-size:11.5px" onclick="$('gnTargetId').value='${esc(j.duplicate_id)}';saveGenreCard(true)">覆盖更新 ${esc(j.duplicate_id)}</button>` ) +
@@ -9010,8 +10259,10 @@ async function saveGenreCard(allowDuplicate) {
     renderBrainGenreSelect();
     $('gnTargetId').value = j.id;
     EDIT_METRICS_OVERRIDE = payload.metrics;
+    if(deskSave){invalidateDiff();probeDesk.saved()}
     toast('已保存题材卡 ' + j.id);
   } catch (e) { toast(e.message, true); }
+  finally {if(deskSave)probeDesk.savingState(false)}
 }
 $('gnSaveBtn').onclick = () => saveGenreCard(false);
 
@@ -9050,11 +10301,14 @@ window.editGenreCard = gid => {
   $('gnLayers').value = layRaw.split('\n').filter(l => l.trim().startsWith('|') && !l.includes('---') && !l.includes('占画面')).join('\n');
   const palM = body.match(/\*\*实测主色板\*\*[：:]\s*(.*)/);
   if (palM) $('gnPal').value = palM[1].trim();
+  else if(probeDesk.active)$('gnPal').value='';
   $('gnKeys').value = sec(/###\s*写法要点[^\n]*\n([\s\S]*?)(?=\n###\s|$)/);
   const pitRaw = sec(/###\s*失败模式[^\n]*\n([\s\S]*?)(?=\n###\s|$)/);
   $('gnPit').value = pitRaw.split('\n').filter(l => l.trim().startsWith('|') && !l.includes('---') && !l.includes('写错了会怎样')).join('\n');
   if ($('gnEnStyle')) $('gnEnStyle').value = sec(/###\s*英文出图骨架[^\n]*\n([\s\S]*?)(?=\n###\s|$)/);
   ['gnTitle','gnFeat','gnLayers','gnPal','gnKeys','gnPit','gnEnStyle'].forEach(id => { if ($(id)) $(id).dataset.auto = '0'; });
+  probeDesk.reset();
+  if(probeDesk.active && g.id==='G-01')return toast('已载入内置题材，保存将另建新卡');
   toast('已载入 ' + g.id + '（已隔离其原有测图数值与人数），修改后点写入即可覆盖更新');
 };
 
@@ -9078,6 +10332,7 @@ window.deleteGenreCard = async (gid, btn) => {
 };
 
 function renderGenres() {
+  // 已有档案渲染仍供独立入口和手机端使用。
   if (typeof renderBrainGenreSelect === 'function') renderBrainGenreSelect();
   const gs = (STATE && STATE.genres) || [];
   const sel = $('gnTargetId');
@@ -9094,6 +10349,7 @@ function renderGenres() {
       gs.filter(g => g.id !== 'G-01').map(g => `<option value="${esc(g.id)}">${esc(g.id)} · ${esc(String(g.title || '').slice(0, 26))}</option>`).join('');
     if ([...diffSel.options].some(o => o.value === prevD)) diffSel.value = prevD;
   }
+  probeDesk.sync();
   $('gnList').innerHTML = gs.map(g =>
     `<div class="card">
       <div class="row" style="margin-bottom:6px">
@@ -9225,12 +10481,49 @@ function bridgeCall(type, extra) {
   return Promise.reject(new Error('独立打开模式暂不支持主面板桥接'));
 }
 
+const PG_UI_PREFS_KEY = 'promptCraft:genUiPrefs:v1';
+const PG_UI_PREFS = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(PG_UI_PREFS_KEY) || '{}');
+    return (j && typeof j === 'object' && !Array.isArray(j)) ? j : {};
+  } catch { return {}; }
+})();
+let _pgUiSaveT = 0;
+function pgSaveUiPrefs(immediate = false) {
+  const run = () => {
+    const next = Object.assign({}, PG_UI_PREFS, {
+      theme: $('pgTheme') ? $('pgTheme').value : (PG_UI_PREFS.theme || 'seraph'),
+      lastWf: { moss: PG_LAST_WF.moss || '', krea2: PG_LAST_WF.krea2 || '', anima: PG_LAST_WF.anima || '' },
+      lastPreset: { moss: PG_LAST_PRESET.moss ?? '', krea2: PG_LAST_PRESET.krea2 ?? '', anima: PG_LAST_PRESET.anima ?? '' },
+      ratio: $('pgRatio') ? $('pgRatio').value : (PG_UI_PREFS.ratio || 'auto'),
+      w: $('pgW') ? Number($('pgW').value) || 1024 : (PG_UI_PREFS.w || 1024),
+      h: $('pgH') ? Number($('pgH').value) || 1536 : (PG_UI_PREFS.h || 1536),
+      steps: $('pgSteps') ? Number($('pgSteps').value) : PG_UI_PREFS.steps,
+      cfg: $('pgCfg') ? $('pgCfg').value : PG_UI_PREFS.cfg,
+      stepsDirty: !!pgStepsDirty,
+      sampler: $('pgSampler') ? $('pgSampler').value.trim() : (PG_UI_PREFS.sampler || ''),
+      sched: $('pgSched') ? $('pgSched').value.trim() : (PG_UI_PREFS.sched || ''),
+      seedLock: !!PG_SEED_LOCK,
+      seed: $('pgSeed') ? Number($('pgSeed').value) || 0 : (PG_UI_PREFS.seed || 0),
+      aiWithImg: $('pgAiWithImg') ? !!$('pgAiWithImg').checked : (PG_UI_PREFS.aiWithImg !== false),
+      avoid: $('pgAvoid') ? $('pgAvoid').value : (PG_UI_PREFS.avoid || ''),
+      negManual: $('pgNeg') ? ($('pgNeg').dataset.autoNeg === '0') : !!PG_UI_PREFS.negManual,
+      neg: ($('pgNeg') && $('pgNeg').dataset.autoNeg === '0') ? $('pgNeg').value : (PG_UI_PREFS.negManual ? (PG_UI_PREFS.neg || '') : ''),
+    });
+    Object.assign(PG_UI_PREFS, next);
+    try { localStorage.setItem(PG_UI_PREFS_KEY, JSON.stringify(next)); } catch {}
+  };
+  clearTimeout(_pgUiSaveT);
+  if (immediate) run();
+  else _pgUiSaveT = setTimeout(run, 200);
+}
 function setSeedLock(locked) {
   PG_SEED_LOCK = !!locked;
   if (PG_SEED_LOCK && (!Number($('pgSeed').value) || Number($('pgSeed').value) <= 0)) {
     $('pgSeed').value = Math.floor(Math.random() * 1e9) + 1;
   }
   pgUpdateHints();
+  if (PG_INITED) pgSaveUiPrefs(true);
 }
 
 let pgWorkflowSize = null, pgPreviousSize = null, pgImageResolution = false;
@@ -9296,8 +10589,8 @@ function pgShowModel(mode, hint = '', blocked = false) {
 
 let PG_BASE = 'moss';
 const PG_BASE_LABELS = { moss: 'MOSS', krea2: 'Krea2', anima: 'Anima' };
-const PG_LAST_WF = { moss: '', krea2: '', anima: '' };
-const PG_LAST_PRESET = { moss: '', krea2: '', anima: '' };
+const PG_LAST_WF = Object.assign({ moss: '', krea2: '', anima: '' }, (PG_UI_PREFS.lastWf && typeof PG_UI_PREFS.lastWf === 'object') ? PG_UI_PREFS.lastWf : {});
+const PG_LAST_PRESET = Object.assign({ moss: '', krea2: '', anima: '' }, (PG_UI_PREFS.lastPreset && typeof PG_UI_PREFS.lastPreset === 'object') ? PG_UI_PREFS.lastPreset : {});
 function detectPgBaseFromText(raw) {
   const s = String(raw || '').toLowerCase();
   if (!s) return '';
@@ -9426,6 +10719,115 @@ function pgRenderPresetSelect(preferVal = undefined) {
   pgUpdatePresetPromptHint();
   return matched.length;
 }
+const PG_ACCEL_PREF_KEY = 'promptCraft:accelPref:v1';
+const PG_ACCEL_FULL_KEY = 'promptCraft:accelFullParams:v1';
+const PG_ACCEL_NAME_RE = /(?:lodestones-8-steps-dmd2-lora|moss-image-(?:sft|base)-8-steps|moss_image_sft_8_steps_dmd|base-8-steps-dmd2-lora|12_step_turbo_moss|moss_image_sft_4step|moss8步加速|moss_opd_fast12|turbo-anima|anima-turbo-lora|krea2turbo|viggle-turbo-4step)/i;
+const PG_LAST_ACCEL = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(PG_ACCEL_PREF_KEY) || '{}');
+    return (j && typeof j === 'object') ? j : {};
+  } catch { return {}; }
+})();
+const PG_FULL_PARAMS = (() => {
+  try {
+    const j = JSON.parse(localStorage.getItem(PG_ACCEL_FULL_KEY) || '{}');
+    return (j && typeof j === 'object') ? j : {};
+  } catch { return {}; }
+})();
+function pgSaveAccelPref() {
+  try { localStorage.setItem(PG_ACCEL_PREF_KEY, JSON.stringify(PG_LAST_ACCEL)); } catch {}
+  try { localStorage.setItem(PG_ACCEL_FULL_KEY, JSON.stringify(PG_FULL_PARAMS)); } catch {}
+}
+function pgAccelListForBase(base = PG_BASE) {
+  const all = Array.isArray(PG_INFO && PG_INFO.accelLoras) ? PG_INFO.accelLoras : [];
+  return all.filter(x => x && x.base === base);
+}
+function pgFindAccelMeta(loader) {
+  if (!loader) return null;
+  const low = String(loader).toLowerCase();
+  const all = Array.isArray(PG_INFO && PG_INFO.accelLoras) ? PG_INFO.accelLoras : [];
+  return all.find(x => String(x.loader || '').toLowerCase() === low) || null;
+}
+function pgUpdateAccelUi() {
+  const sel = $('pgAccel'), wEl = $('pgAccelW'), hint = $('pgAccelHint');
+  if (!sel) return;
+  const loader = sel.value || '';
+  const meta = pgFindAccelMeta(loader);
+  if (wEl) wEl.disabled = !loader;
+  if (hint) {
+    if (meta) {
+      hint.textContent = `已挂 ${meta.tag} · 联动 ${meta.recSteps}步/CFG ${meta.recCfg}`;
+      hint.style.color = '#f59e0b';
+    } else if (loader) {
+      hint.textContent = '已挂载自定义加速 LoRA';
+      hint.style.color = '#f59e0b';
+    } else {
+      hint.textContent = '未挂载（全步高质）';
+      hint.style.color = '';
+    }
+  }
+}
+function pgRenderAccelSelect(preferLoader = undefined, preferWeight = undefined) {
+  const sel = $('pgAccel'), wEl = $('pgAccelW');
+  if (!sel) return 0;
+  const list = pgAccelListForBase(PG_BASE);
+  const saved = PG_LAST_ACCEL[PG_BASE] || {};
+  const wantLoader = preferLoader !== undefined ? String(preferLoader || '') : String(saved.loader || '');
+  const wantWeight = preferWeight !== undefined ? Number(preferWeight) : (Number(saved.weight) || 1);
+  sel.replaceChildren();
+  sel.add(new Option('不挂载（全步高质）', ''));
+  for (const item of list) {
+    sel.add(new Option(item.label || item.stem || item.file, item.loader));
+  }
+  if (!list.length) {
+    const empty = new Option(`（暂无 ${PG_BASE_LABELS[PG_BASE] || PG_BASE} 加速 LoRA）`, '__empty__');
+    empty.disabled = true;
+    sel.add(empty);
+  }
+  const hasWant = wantLoader && [...sel.options].some(o => !o.disabled && o.value === wantLoader);
+  sel.value = hasWant ? wantLoader : '';
+  if (wEl) {
+    const w = Number.isFinite(wantWeight) && wantWeight >= 0.1 && wantWeight <= 2 ? wantWeight : 1;
+    wEl.value = String(w);
+  }
+  pgUpdateAccelUi();
+  return list.length;
+}
+function pgApplyAccelParams(loader, fromUser = false) {
+  const meta = pgFindAccelMeta(loader);
+  const stepsEl = $('pgSteps'), cfgEl = $('pgCfg');
+  if (!stepsEl || !cfgEl) return;
+  if (meta) {
+    const curSteps = Number(stepsEl.value) || 0;
+    const curCfg = Number(cfgEl.value);
+    if (fromUser && curSteps >= 16) {
+      PG_FULL_PARAMS[PG_BASE] = { steps: curSteps, cfg: Number.isFinite(curCfg) ? curCfg : 1.8 };
+    }
+    stepsEl.value = String(meta.recSteps);
+    if (PG_BASE !== 'krea2') cfgEl.value = String(meta.recCfg);
+    pgStepsDirty = true;
+    if (fromUser) toast(`⚡ 已挂载 ${meta.stem}，自动联动 ${meta.recSteps} 步 / CFG ${meta.recCfg}`);
+  } else if (fromUser) {
+    const full = PG_FULL_PARAMS[PG_BASE];
+    const wfMeta = ((PG_INFO?.workflows?.files) || []).find(f => f.name === ($('pgWf')?.value || ''));
+    const fallbackSteps = (wfMeta && Number(wfMeta.steps) >= 16) ? Number(wfMeta.steps) : (PG_BASE === 'anima' ? 28 : 24);
+    const fallbackCfg = PG_BASE === 'krea2' ? 1 : (PG_BASE === 'anima' ? 4 : 1.8);
+    stepsEl.value = String((full && full.steps >= 16) ? full.steps : fallbackSteps);
+    if (PG_BASE !== 'krea2') cfgEl.value = String((full && Number.isFinite(full.cfg)) ? full.cfg : fallbackCfg);
+    pgStepsDirty = true;
+    toast(`已卸下加速 LoRA，恢复全步参数（${stepsEl.value} 步 / CFG ${cfgEl.value}）`);
+  }
+  pgUpdateAccelUi();
+}
+function pgAttachAccelLora(loras) {
+  const out = (Array.isArray(loras) ? loras : []).filter(l => l && l.loader && !PG_ACCEL_NAME_RE.test(String(l.loader)));
+  const loader = ($('pgAccel')?.value || '').trim();
+  if (!loader || loader === '__empty__') return out;
+  const rawW = Number($('pgAccelW')?.value);
+  const weight = (Number.isFinite(rawW) && rawW > 0 && rawW <= 2) ? rawW : 1;
+  out.push({ loader, weight });
+  return out;
+}
 function pgRenderWfSelect(preferWf = undefined) {
   const wSel = $('pgWf');
   if (!wSel || !PG_INFO) return 0;
@@ -9475,10 +10877,12 @@ async function switchPgBase(nextBase, silent = false) {
   }
   const pCount = pgRenderPresetSelect(PG_LAST_PRESET[PG_BASE]);
   const wCount = pgRenderWfSelect(PG_LAST_WF[PG_BASE] || undefined);
+  pgRenderAccelSelect();
   const wfName = $('pgWf').value || '';
   PG_LAST_WF[PG_BASE] = wfName;
   PG_LAST_PRESET[PG_BASE] = $('pgPreset').value;
   await syncWorkflowParams(wfName, true);
+  if ($('pgAccel')?.value) pgApplyAccelParams($('pgAccel').value, false);
   if (!silent) {
     toast(`已切换到 ${PG_BASE_LABELS[PG_BASE]} 工作台（${wCount} 个工作流 · ${pCount} 个预设${PG_BASE === 'krea2' ? ' · 仅正向' : ''}）`);
   }
@@ -9672,9 +11076,13 @@ async function loadPgInfo(force) {
     }
     pgUpdateBaseSegUi();
 
-    pgRenderPresetSelect(initial ? undefined : previousPreset);
+    const savedPresetPref = (PG_UI_PREFS.lastPreset && Object.prototype.hasOwnProperty.call(PG_UI_PREFS.lastPreset, PG_BASE))
+      ? PG_LAST_PRESET[PG_BASE]
+      : undefined;
+    pgRenderPresetSelect(initial ? savedPresetPref : previousPreset);
+    pgRenderAccelSelect();
     const wSel = $('pgWf');
-    pgRenderWfSelect(initial ? (wfs.current || PG_LAST_WF[PG_BASE] || undefined) : previousWf);
+    pgRenderWfSelect(initial ? (PG_LAST_WF[PG_BASE] || wfs.current || undefined) : previousWf);
     PG_LAST_WF[PG_BASE] = wSel.value || '';
     PG_LAST_PRESET[PG_BASE] = pSel.value;
 
@@ -9692,6 +11100,39 @@ async function loadPgInfo(force) {
     }
     const same = !initial && wSel.value === previousWf && !$('pgCloud').disabled;
     await syncWorkflowParams(wSel.value, true, same, same ? pgManualModel : '');
+    if ($('pgAccel')?.value) pgApplyAccelParams($('pgAccel').value, false);
+    if (initial) {
+      if (PG_UI_PREFS.ratio && [...$('pgRatio').options].some(o => o.value === PG_UI_PREFS.ratio)) {
+        $('pgRatio').value = PG_UI_PREFS.ratio;
+      }
+      if ($('pgRatio').value === 'custom') {
+        if (Number(PG_UI_PREFS.w) >= 256) $('pgW').value = PG_UI_PREFS.w;
+        if (Number(PG_UI_PREFS.h) >= 256) $('pgH').value = PG_UI_PREFS.h;
+      } else if ($('pgRatio').value.includes('x')) {
+        const [rw, rh] = $('pgRatio').value.split('x');
+        $('pgW').value = rw; $('pgH').value = rh;
+      }
+      if (PG_UI_PREFS.stepsDirty && PG_UI_PREFS.steps != null && !$('pgAccel')?.value) {
+        $('pgSteps').value = PG_UI_PREFS.steps;
+        pgStepsDirty = true;
+      }
+      if (PG_UI_PREFS.stepsDirty && PG_UI_PREFS.cfg != null && PG_UI_PREFS.cfg !== '' && !$('pgAccel')?.value) {
+        $('pgCfg').value = PG_UI_PREFS.cfg;
+      }
+      if (PG_UI_PREFS.sampler) $('pgSampler').value = PG_UI_PREFS.sampler;
+      if (PG_UI_PREFS.sched) $('pgSched').value = PG_UI_PREFS.sched;
+      if (PG_UI_PREFS.seedLock) {
+        if (Number(PG_UI_PREFS.seed) > 0) $('pgSeed').value = PG_UI_PREFS.seed;
+        PG_SEED_LOCK = true;
+      }
+      if (typeof PG_UI_PREFS.avoid === 'string' && PG_UI_PREFS.avoid && !$('pgAvoid').value) {
+        $('pgAvoid').value = PG_UI_PREFS.avoid;
+      }
+      if (PG_UI_PREFS.negManual && typeof PG_UI_PREFS.neg === 'string') {
+        $('pgNeg').value = PG_UI_PREFS.neg;
+        $('pgNeg').dataset.autoNeg = '0';
+      }
+    }
     if ($('pgRatio').value === 'auto') applyAutoRatio();
     pgUpdateHints();
     PG_INITED=true;
@@ -9706,12 +11147,25 @@ async function loadPgInfo(force) {
 
 }
 
-$('pgTheme').onchange = () => {
-  const v = $('pgTheme').value;
+function pgApplyThemeValue(v) {
   $('pgDesk').classList.remove('pixel', 'dark');
   if (v === 'pixel') $('pgDesk').classList.add('pixel');
   else if (v === 'dark') $('pgDesk').classList.add('dark');
+}
+$('pgTheme').onchange = () => {
+  pgApplyThemeValue($('pgTheme').value);
+  pgSaveUiPrefs(true);
 };
+(() => {
+  if (PG_UI_PREFS.theme && [...$('pgTheme').options].some(o => o.value === PG_UI_PREFS.theme)) {
+    $('pgTheme').value = PG_UI_PREFS.theme;
+    pgApplyThemeValue(PG_UI_PREFS.theme);
+  }
+  if ($('pgAiWithImg') && typeof PG_UI_PREFS.aiWithImg === 'boolean') {
+    $('pgAiWithImg').checked = PG_UI_PREFS.aiWithImg;
+  }
+  if ($('pgAiWithImg')) $('pgAiWithImg').addEventListener('change', () => pgSaveUiPrefs(true));
+})();
 
 $('pgRatio').onchange = () => {
   const v = $('pgRatio').value;
@@ -9726,11 +11180,12 @@ $('pgRatio').onchange = () => {
     $('pgW').value = w; $('pgH').value = h;
   }
   pgUpdateHints();
+  pgSaveUiPrefs(true);
 };
 document.querySelectorAll('#pgBaseSeg button, .base-sync-seg button').forEach(btn => {
   btn.onclick = () => {
     const b = btn.dataset.base;
-    if (b && b !== PG_BASE) switchPgBase(b, false);
+    if (b && b !== PG_BASE) { switchPgBase(b, false); pgSaveUiPrefs(true); }
   };
 });
 (() => {
@@ -9741,10 +11196,31 @@ document.querySelectorAll('#pgBaseSeg button, .base-sync-seg button').forEach(bt
 $('pgPreset').onchange = () => {
   PG_LAST_PRESET[PG_BASE] = $('pgPreset').value;
   pgUpdatePresetPromptHint();
+  pgSaveUiPrefs(true);
+};
+if ($('pgAccel')) $('pgAccel').onchange = () => {
+  const loader = $('pgAccel').value || '';
+  const w = Number($('pgAccelW')?.value) || 1;
+  PG_LAST_ACCEL[PG_BASE] = { loader, weight: w };
+  pgApplyAccelParams(loader, true);
+  pgSaveAccelPref();
+  pgSaveUiPrefs(true);
+};
+if ($('pgAccelW')) $('pgAccelW').onchange = () => {
+  const loader = $('pgAccel')?.value || '';
+  const rawW = Number($('pgAccelW').value);
+  const w = (Number.isFinite(rawW) && rawW >= 0.1 && rawW <= 2) ? rawW : 1;
+  $('pgAccelW').value = String(w);
+  PG_LAST_ACCEL[PG_BASE] = { loader, weight: w };
+  pgSaveAccelPref();
+  pgSaveUiPrefs(true);
 };
 $('pgWf').onchange = async () => {
   PG_LAST_WF[PG_BASE] = $('pgWf').value || '';
+  pgStepsDirty = false;
   await syncWorkflowParams($('pgWf').value, false);
+  if ($('pgAccel')?.value) pgApplyAccelParams($('pgAccel').value, false);
+  pgSaveUiPrefs(true);
 };
 if ($('pgWfImportBtn') && $('pgWfImportFile')) {
   $('pgWfImportBtn').onclick = () => {
@@ -9790,7 +11266,8 @@ if ($('pgWfImportBtn') && $('pgWfImportFile')) {
     }
   };
 }
-$('pgSteps').addEventListener('input', () => { pgStepsDirty = true; });
+$('pgSteps').addEventListener('input', () => { pgStepsDirty = true; if (PG_INITED) pgSaveUiPrefs(false); });
+$('pgCfg').addEventListener('input', () => { pgStepsDirty = true; if (PG_INITED) pgSaveUiPrefs(false); });
 let pgHintFrame=0;
 let pgReplacingAll = false;
 $('pgPos').addEventListener('beforeinput', ({ target }) => {
@@ -9806,11 +11283,12 @@ $('pgPos').addEventListener('input', () => {
   });
 });
 ['pgW','pgH','pgSeed','pgSampler','pgSched'].forEach(id => {
-  $(id).addEventListener('input', pgUpdateHints);
+  $(id).addEventListener('input', () => { pgUpdateHints(); if (PG_INITED) pgSaveUiPrefs(false); });
 });
 const _rollSeed = () => {
   $('pgSeed').value = Math.floor(Math.random() * 1e9) + 1;
   pgUpdateHints();
+  if (PG_INITED) pgSaveUiPrefs(true);
 };
 $('pgRandSeed').onclick = _rollSeed;
 if ($('pgLockBtn2')) $('pgLockBtn2').onclick = () => setSeedLock(!PG_SEED_LOCK);
@@ -9879,15 +11357,108 @@ window.fixOomAndRetry = async () => {
 };
 $('pgClearPos').onclick = () => { $('pgPos').value = ''; resetPgScene(); pgUpdateHints(); };
 $('pgCopyPos').onclick = () => copyText($('pgAvoidDrawer').hidden ? $('pgPos').value : pgPositiveText());
-$('pgAvoid').addEventListener('input', pgUpdateHints);
+$('pgAvoid').addEventListener('input', () => { pgUpdateHints(); if (PG_INITED) pgSaveUiPrefs(false); });
 $('pgFillNeg').onclick = () => {
   const extra = (PG_CHAR_META && PG_CHAR_META.extraNeg) || [];
   $('pgNeg').value = buildAdaptiveNeg($('pgPos').value, extra);
   $('pgNeg').dataset.autoNeg = '1';
+  if (PG_INITED) pgSaveUiPrefs(true);
   toast('已按当前正片词动态生成自适应负向');
 };
-if ($('pgNeg')) $('pgNeg').addEventListener('input', () => { $('pgNeg').dataset.autoNeg = '0'; });
-$('pgClearNeg').onclick = () => { $('pgNeg').value = ''; };
+if ($('pgNeg')) $('pgNeg').addEventListener('input', () => { $('pgNeg').dataset.autoNeg = '0'; if (PG_INITED) pgSaveUiPrefs(false); });
+$('pgClearNeg').onclick = () => { $('pgNeg').value = ''; $('pgNeg').dataset.autoNeg = '0'; if (PG_INITED) pgSaveUiPrefs(true); };
+
+// 万能选项记忆：构图工坊 / 封面分镜 / 脑洞工坊 / 测图 所有下拉框与勾选框自动持久化并延迟回填
+;(function initPcAutoControls(){
+  const KEY = 'promptCraft:autoControls:v1';
+  const SKIP = new Set([
+    'pcAiModelSel','pgCloud','pgTheme','pgModel','pgPreset','pgAccel','pgRatio','pgWf','pgAiWithImg','brAutoTrZh'
+  ]);
+  const touched = new Set();
+  const pendingSelects = new Map();
+  let state = {};
+  let applying = false;
+  let saveT = 0;
+
+  function loadMap() {
+    try {
+      const j = JSON.parse(localStorage.getItem(KEY) || '{}');
+      return (j && typeof j === 'object' && !Array.isArray(j)) ? j : {};
+    } catch { return {}; }
+  }
+  function saveMap() {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
+    }, 120);
+  }
+  function eligible(el) {
+    if (!el || !el.id || SKIP.has(el.id)) return false;
+    if (el.closest('dialog, .modal')) return false;
+    if (el.tagName === 'SELECT') return true;
+    if (el.tagName === 'INPUT' && el.type === 'checkbox') return true;
+    return false;
+  }
+  function applyOne(el, val) {
+    if (!el || touched.has(el.id)) return true;
+    if (el.tagName === 'INPUT' && el.type === 'checkbox') {
+      const b = !!val;
+      if (el.checked !== b) {
+        applying = true;
+        try { el.checked = b; el.dispatchEvent(new Event('change', { bubbles: true })); } finally { applying = false; }
+      }
+      return true;
+    }
+    if (el.tagName === 'SELECT') {
+      const s = String(val);
+      const hasOpt = [...el.options].some(o => o.value === s);
+      if (!hasOpt) return false;
+      if (el.value !== s) {
+        applying = true;
+        try { el.value = s; el.dispatchEvent(new Event('change', { bubbles: true })); } finally { applying = false; }
+      }
+      return true;
+    }
+    return true;
+  }
+  let mo = null, moStopT = 0;
+  function startObserver() {
+    if (mo || typeof MutationObserver === 'undefined') return;
+    mo = new MutationObserver(() => {
+      for (const [id, val] of [...pendingSelects.entries()]) {
+        if (touched.has(id)) { pendingSelects.delete(id); continue; }
+        const el = document.getElementById(id);
+        if (el && applyOne(el, val)) pendingSelects.delete(id);
+      }
+      if (!pendingSelects.size && mo) { mo.disconnect(); mo = null; clearTimeout(moStopT); }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    clearTimeout(moStopT);
+    moStopT = setTimeout(() => { if (mo) { mo.disconnect(); mo = null; } pendingSelects.clear(); }, 15000);
+  }
+  function applyAll() {
+    state = Object.assign({}, loadMap(), state);
+    for (const [id, val] of Object.entries(state)) {
+      if (touched.has(id) || SKIP.has(id)) continue;
+      const el = document.getElementById(id);
+      if (!el || !eligible(el)) continue;
+      if (!applyOne(el, val)) pendingSelects.set(id, val);
+    }
+    if (pendingSelects.size) startObserver();
+  }
+  document.addEventListener('change', (e) => {
+    if (applying) return;
+    const el = e.target;
+    if (!eligible(el)) return;
+    touched.add(el.id);
+    pendingSelects.delete(el.id);
+    state = Object.assign({}, loadMap(), state);
+    state[el.id] = (el.tagName === 'INPUT' && el.type === 'checkbox') ? !!el.checked : el.value;
+    saveMap();
+  }, true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(applyAll, 60), { once: true });
+  else setTimeout(applyAll, 60);
+})();
 $('pgStartBtn').onclick = () => switchTab('cover');
 
 $('pgPos').addEventListener('keydown', e => {
@@ -9913,10 +11484,12 @@ async function pgRestoreMix(g,current){
  if(p.base){model.value=target;model.onchange()}
  const preset=$('pgPreset');
  preset.querySelector('option[value="mx"]')?.remove();
- pgSavedChain=g.loras;
+ const snapAccel=g.loras.find(l=>l&&PG_ACCEL_NAME_RE.test(String(l.loader||'')));
+ pgSavedChain=g.loras.filter(l=>!(l&&PG_ACCEL_NAME_RE.test(String(l.loader||''))));
+ pgRenderAccelSelect(snapAccel?snapAccel.loader:'', snapAccel?(snapAccel.weight??1):1);
  pgSavedPrompt=String(g.presetPrompt || '');
  pgSavedBase=PG_BASE;
- preset.add(new Option('法典快照 · '+g.loras.length+' 条 LoRA','mx'));preset.value='mx';
+ preset.add(new Option('法典快照 · '+pgSavedChain.length+' 条 LoRA','mx'));preset.value='mx';
  preset.onchange();
  const missing=[];
  for(const [id,value] of Object.entries({pgRatio:g.follow?'workflow':'custom',pgSteps:p.steps,pgCfg:p.cfg,pgSeed:p.seed,pgSampler:p.sampler,pgSched:p.scheduler,pgNeg:g.neg,pgAvoid:g.avoid})){
@@ -9928,49 +11501,129 @@ async function pgRestoreMix(g,current){
  $('pgNeg').dataset.autoNeg='0';pgStepsDirty=!!g.forceSteps;
  setSeedLock(true);pgUpdateHints();toast(missing.length?'以下选项不可用，请核对参数 '+missing.join('、'):'已还原参数和种子，请核对工作流与 LoRA 后再开画',!!missing.length)
 }
-function pgCompareMix(rows,current){
- if(!Array.isArray(rows)||!rows.length||rows.length>20||rows.some(x=>!x.id||!x.prompt?.trim()))throw Error('对比候选无效');
+let pgBatchFeederStop = null;
+function pgCompareMix(rows,current,opts={}){
+ if(!Array.isArray(rows)||!rows.length||rows.length>50||rows.some(x=>!x.id||!x.prompt?.trim()))throw Error('批量候选无效（最多支持 50 组）');
  if(pgComparison?.open)pgComparison.close();
+ const mode=opts.mode==='batch'?'batch':'compare';
+ const isCompare=mode==='compare';
+ const night=document.body.classList.contains('amane-night');
  const dlg=pgComparison=document.createElement('dialog');document.body.appendChild(dlg);
- dlg.style.cssText='margin:auto;border:1px solid #bdd3ff;color:#233a63;border-radius:16px;width:min(560px,92vw);padding:20px;background:#f7faff;box-shadow:0 12px 60px #1235';
- const add=(t,text)=>{const e=document.createElement(t);e.textContent=text;dlg.appendChild(e);return e};
+ dlg.style.cssText=night
+  ?'margin:auto;border:1px solid #2e4575;color:#dbe7ff;border-radius:16px;width:min(560px,92vw);padding:20px;background:#131b2e;box-shadow:0 12px 60px #0009'
+  :'margin:auto;border:1px solid #bdd3ff;color:#233a63;border-radius:16px;width:min(560px,92vw);padding:20px;background:#f7faff;box-shadow:0 12px 60px #1235';
+ const add=(t,text)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;dlg.appendChild(e);return e};
  const seed=PG_SEED_LOCK&&+$('pgSeed').value>0?+$('pgSeed').value:Math.floor(Math.random()*1e9)+1;
- add('h3','确认对比出图 · '+rows.length+' 张');
+ add('h3',(isCompare?'确认对比出图 · ':'确认批量出图 · ')+rows.length+' 张');
  const label=id=>$(id).selectedOptions[0]?.textContent||'无';
- const hasPerRowAspect = $('pgRatio').value === 'auto' && new Set(rows.map(x => x.aspect ? `${x.aspect.w}x${x.aspect.h}` : '')).size > 1;
- add('p',[label('pgModel'),label('pgWf'),label('pgPreset'),hasPerRowAspect?'各组推荐画幅':pgSizeLabel(),'固定种子 '+seed].join(' · '));
- add('p',hasPerRowAspect?'每组按各自推荐画幅与当前参数提交。确认后将提交到现有队列并使用算力。':'所有候选共用当前参数和首张画幅。确认后将提交到现有队列并使用算力。');
- const msg=add('p','');const cancel=add('button','取消'),go=add('button','确认加入队列');
- for(const b of [cancel,go])b.style.cssText='padding:9px 15px;border-radius:9px;margin-right:10px;border:1px solid #bdd3ff;color:#245cdc;cursor:pointer;background:white';
- go.style.background='#3269ee';go.style.color='white';
+ const aspectKeys=new Set(rows.map(x=>x.aspect&&Number(x.aspect.w)>=256&&Number(x.aspect.h)>=256?`${x.aspect.w}x${x.aspect.h}`:''));
+ const hasPerRowAspect=$('pgRatio').value==='auto'&&rows.some(x=>x.aspect&&Number(x.aspect.w)>=256&&Number(x.aspect.h)>=256);
+ const aspectDesc=hasPerRowAspect?(aspectKeys.size>1?'各组推荐画幅':pgSizeLabel()):pgSizeLabel();
+ const metaP=add('p','');
+ metaP.style.cssText='font-size:13px;line-height:1.5;opacity:.9;margin:8px 0';
+ const seedRow=document.createElement('label');
+ seedRow.style.cssText='display:flex;align-items:center;gap:8px;margin:10px 0 8px;font-size:13px;cursor:pointer;user-select:none';
+ const seedChk=document.createElement('input');
+ seedChk.type='checkbox';seedChk.checked=isCompare;seedChk.style.cssText='width:16px;height:16px;accent-color:#3269ee';
+ const seedTxt=document.createElement('span');
+ seedTxt.textContent='固定同一种子（'+seed+'，取消勾选则每张独立随机种子）';
+ seedRow.append(seedChk,seedTxt);dlg.appendChild(seedRow);
+ const paintMeta=()=>{
+  const accVal=$('pgAccel')?.value;
+  const accMeta=pgFindAccelMeta(accVal);
+  const accDesc=accMeta?('⚡ '+accMeta.tag+' ×'+($('pgAccelW')?.value||'1')):'无加速LoRA';
+  metaP.textContent=[label('pgModel'),label('pgWf'),label('pgPreset'),accDesc,aspectDesc,seedChk.checked?'固定种子 '+seed:'每张独立随机种子'].join(' · ');
+ };
+ seedChk.onchange=paintMeta;paintMeta();
+ const activeNow=PG_TASKS.filter(isActivePgTask).length;
+ const needPacing=activeNow+rows.length>20;
+ const desc=add('p',(hasPerRowAspect?'每组按各自推荐画幅与当前参数提交。':'所有候选共用当前参数和画幅。')+(needPacing?'单页队列上限 20 个，超出的部分将在空出名额后自动后台续投。':'确认后将依次加入现有任务队列并使用算力。'));
+ desc.style.cssText='font-size:12px;line-height:1.5;opacity:.78;margin:6px 0 10px';
+ const msg=add('p','');msg.style.cssText='font-size:12px;font-weight:600;min-height:18px;margin:6px 0 12px';
+ const cancel=add('button','取消'),go=add('button',isCompare?'确认加入队列':'确认开始批量出图');
+ for(const b of [cancel,go])b.style.cssText=night
+  ?'padding:9px 15px;border-radius:9px;margin-right:10px;border:1px solid #355086;color:#dbe7ff;cursor:pointer;background:#1c2947'
+  :'padding:9px 15px;border-radius:9px;margin-right:10px;border:1px solid #bdd3ff;color:#245cdc;cursor:pointer;background:white';
+ go.style.background='#3269ee';go.style.color='white';go.style.borderColor='#3269ee';
  let running=false,stop=false;
  cancel.onclick=()=>{stop=true;if(!running)dlg.close()};
  dlg.oncancel=e=>{stop=true;if(running)e.preventDefault()};
  dlg.onclose=()=>{dlg.remove();if(pgComparison===dlg)pgComparison=null};
  go.onclick=async()=>{
   if(!current())return dlg.close();
-  if(PG_TASKS.filter(isActivePgTask).length+rows.length>20){msg.textContent='剩余队列位置不足，请等待现有任务完成。';return}
   if(pgSyncing||pgModelError||$('pgRunBtn').disabled){msg.textContent=pgModelError||'参数尚未就绪';return}
-  running=true;go.disabled=true;cancel.textContent='停止后续提交';
+  if(typeof pgBatchFeederStop==='function'){try{pgBatchFeederStop()}catch{}}
+  const useFixedSeed=seedChk.checked;
   const ratio=$('pgRatio').value,locked=PG_SEED_LOCK,oldSeed=$('pgSeed').value,oldW=$('pgW').value,oldH=$('pgH').value,scene=pgSceneRev;
+  const negEl=$('pgNeg'),oldNeg=negEl?negEl.value:'',autoNeg=negEl&&negEl.dataset.autoNeg==='1';
+  const paced=PG_TASKS.filter(isActivePgTask).length+rows.length>20;
+  let banner=null,bannerTxt=null;
+  const setStatus=t=>{if(bannerTxt)bannerTxt.textContent=t;else msg.textContent=t};
+  const stopThis=()=>{stop=true};
+  pgBatchFeederStop=stopThis;
+  if(paced){
+   dlg.close();
+   banner=document.createElement('div');
+   banner.id='pgBatchFeederBanner';
+   banner.style.cssText=night
+    ?'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin:0 0 8px;border-radius:10px;border:1px solid #355086;background:#162442;color:#dbe7ff;font-size:12px'
+    :'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin:0 0 8px;border-radius:10px;border:1px solid #bdd3ff;background:#edf4ff;color:#1e3a6d;font-size:12px';
+   bannerTxt=document.createElement('span');bannerTxt.textContent='正在启动批量出图 0 / '+rows.length+'…';
+   const stopBtn=document.createElement('button');stopBtn.type='button';stopBtn.textContent='停止续投';
+   stopBtn.style.cssText='padding:4px 10px;border-radius:7px;border:1px solid #e15b64;background:transparent;color:#e15b64;cursor:pointer;font-size:12px;flex:none';
+   stopBtn.onclick=()=>{stop=true;stopBtn.disabled=true;stopBtn.textContent='已停止'};
+   banner.append(bannerTxt,stopBtn);
+   const host=$('pgDrawerOut');
+   if(host&&host.parentNode){host.open=true;host.parentNode.insertBefore(banner,host)}
+   else document.body.appendChild(banner);
+  }else{
+   running=true;go.disabled=true;seedChk.disabled=true;cancel.textContent='停止后续提交';
+  }
   let done=0,rev=externalGenRev;
   try{
-   if(ratio==='auto')$('pgRatio').value='custom';
-   $('pgSeed').value=seed;setSeedLock(true);
    for(const item of rows){
-    if(stop||!dlg.open||scene!==pgSceneRev||rev!==externalGenRev)break;
-    msg.textContent='已提交 '+done+' / '+rows.length;
-    $('pgPos').value=item.prompt;pgMixId=item.id;
-    if(ratio==='auto'&&item.aspect&&Number(item.aspect.w)>=256&&Number(item.aspect.h)>=256){
-     const snap16=v=>Math.max(256,Math.min(2048,Math.round(Number(v)/16)*16));
-     $('pgW').value=snap16(item.aspect.w);$('pgH').value=snap16(item.aspect.h);
+    while(!stop&&scene===pgSceneRev&&(PG_TASKS.filter(isActivePgTask).length>=20||pgSubmitting||pgSyncing)){
+     setStatus(`批量续投中：已提交 ${done} / ${rows.length} 张 · 队列满或忙碌，等待空位自动继续…`);
+     await new Promise(r=>setTimeout(r,1200));
     }
-    if(!await submitPgTask())break;
-    rev++;done++
+    if(stop||(!paced&&!dlg.open)||scene!==pgSceneRev||(!paced&&rev!==externalGenRev))break;
+    setStatus(`正在提交 ${done+1} / ${rows.length}…`);
+    let ok=false;
+    try{
+     if(ratio==='auto'){
+      $('pgRatio').value='custom';
+      if(item.aspect&&Number(item.aspect.w)>=256&&Number(item.aspect.h)>=256){
+       const snap16=v=>Math.max(256,Math.min(2048,Math.round(Number(v)/16)*16));
+       $('pgW').value=snap16(item.aspect.w);$('pgH').value=snap16(item.aspect.h);
+      }else{
+       $('pgW').value=oldW;$('pgH').value=oldH;
+      }
+     }
+     if(useFixedSeed){$('pgSeed').value=seed;setSeedLock(true)}
+     else{$('pgSeed').value=Math.floor(Math.random()*1e9)+1;setSeedLock(false)}
+     if(autoNeg&&negEl&&PG_BASE!=='krea2'&&typeof buildAdaptiveNeg==='function'){
+      negEl.value=buildAdaptiveNeg(item.prompt,[]);
+      negEl.dataset.autoNeg='1';
+     }
+     $('pgPos').value=item.prompt;pgMixId=item.id;
+     ok=await submitPgTask();
+    }finally{
+     if(scene===pgSceneRev){
+      $('pgRatio').value=ratio;$('pgW').value=oldW;$('pgH').value=oldH;
+      $('pgSeed').value=oldSeed;setSeedLock(locked);
+      if(autoNeg&&negEl){negEl.value=oldNeg;negEl.dataset.autoNeg='1'}
+      pgUpdateHints();
+     }
+    }
+    if(!ok)break;
+    rev=externalGenRev;done++;
+    setStatus(`已提交 ${done} / ${rows.length} 张`);
    }
   }finally{
-   if(scene===pgSceneRev){$('pgRatio').value=ratio;$('pgW').value=oldW;$('pgH').value=oldH;$('pgSeed').value=oldSeed;setSeedLock(locked);pgUpdateHints()}
-   dlg.close();toast('对比任务已提交 '+done+' / '+rows.length,done<rows.length)
+   if(pgBatchFeederStop===stopThis)pgBatchFeederStop=null;
+   if(banner&&banner.isConnected)banner.remove();
+   if(!paced&&dlg.open)dlg.close();
+   toast((isCompare?'对比出图':'批量出图')+'已提交 '+done+' / '+rows.length+' 张',done<rows.length);
   }
  };
  dlg.showModal();cancel.focus()
@@ -9979,6 +11632,7 @@ function pgCompareMix(rows,current){
 let pgSceneRev = 0;
 function resetPgScene() {
   pgMixId='';
+  if(typeof pgBatchFeederStop==='function'){try{pgBatchFeederStop()}catch{}}
   if(pgComparison?.open)pgComparison.close();
   pgSceneRev++;
   $('pgAvoid').value = '';
@@ -10054,9 +11708,9 @@ function pgExtractResult(j, source) {
 
 function pgExtractSettings() {
   return JSON.stringify([PG_BASE, PG_SEED_LOCK, PG_CLOUD_CURRENT, ...[
-    'pgCloud','pgModel','pgPreset','pgWf','pgSteps','pgCfg','pgRatio','pgW','pgH',
+    'pgCloud','pgModel','pgPreset','pgAccel','pgAccelW','pgWf','pgSteps','pgCfg','pgRatio','pgW','pgH',
     'pgSeed','pgSampler','pgSched','pcAiModelSel'
-  ].map(id => $(id).value)]);
+  ].map(id => $(id)?.value ?? '')]);
 }
 
 let pgExtracting = false;
@@ -10323,7 +11977,7 @@ async function cancelPgTask(task) {
     const result=await api('POST','/api/prompt-craft/comfy-cancel',{pid:task.pid});
     if (!result?.ok || !result.removed) throw Error(result?.error || '未确认取消');
     forgetPgTask(task);
-    toast('已发送取消请求 #'+task.seq);
+    toast(result.detached?'已停止跟踪共享任务 #'+task.seq+'，其他提交仍在运行':'已取消任务 #'+task.seq);
   } catch(e) {
     task.cancelRequested=false;
     task.msg='取消未确认，继续跟踪：'+e.message;
@@ -10371,7 +12025,7 @@ async function submitPgTask() {
   const pIdx = $('pgPreset').value;
   const presetMeta = pgSelectedPresetMeta();
   const styleChain = pIdx === 'mx' ? pgSavedChain : pIdx === 'none' ? [] : pIdx === '' ? PG_INFO.chain : PG_INFO.presets?.find(p => p.id === presetMeta.id)?.chain;
-  const loras = (styleChain || []).map(c => ({ loader: c.loader, weight: c.weight }));
+  let loras = (styleChain || []).map(c => ({ loader: c.loader, weight: c.weight }));
   if (PG_CHAR_META && Array.isArray(PG_CHAR_META.loras) && PG_CHAR_META.loras.length) {
     const have = new Set(loras.map(l => String(l.loader || '').toLowerCase()));
     for (const cl of PG_CHAR_META.loras) {
@@ -10381,6 +12035,8 @@ async function submitPgTask() {
       }
     }
   }
+  loras = pgAttachAccelLora(loras);
+  const hasAccelSelected = !!($('pgAccel')?.value && $('pgAccel').value !== '__empty__');
   const mp = ($('pgModel').value || '').split('|');
   const gkind = mp.shift() || '';
   const gbase = mp.join('|');
@@ -10392,7 +12048,7 @@ async function submitPgTask() {
   // A running panel server from before the update still defaults portraits to 1024×1536.
   const legacySize = follow && !pgImageResolution && !PG_INFO.workflows?.supportsWorkflowResolution;
   if (legacySize && !pgWorkflowSize) return toast('动态画幅需要重载绘画终端插件后再试', true);
-  const forceSteps = gwf && pgStepsDirty;
+  const forceSteps = gwf && (pgStepsDirty || hasAccelSelected);
   let usedSeed = Number($('pgSeed').value) || 0;
   if (!PG_SEED_LOCK || usedSeed <= 0) {
     usedSeed = Math.floor(Math.random() * 1e9) + 1;

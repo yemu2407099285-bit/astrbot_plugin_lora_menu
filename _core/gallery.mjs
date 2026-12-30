@@ -486,8 +486,7 @@ function parseA1111(raw) {
   return out;
 }
 
-function readMeta(file) {
-  const head = readHead(file);
+function parseListMeta(head) {
   if (!head.length) return {};
   const chunks = pngChunks(head);
   const dims = dimsFromPng(chunks) || dimsFromBuf(head);
@@ -544,30 +543,93 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
   const favFile = path.join(dataDir, 'gallery-fav.json');
   try { fs.mkdirSync(thumbDir, { recursive: true }); } catch (e) {}
 
-  function metaOf(rel, abs, st) {
+  // List rows never need full prompt text or workflows. Keep only their display fields.
+  const listWorkers = 12;
+  const maxRows = 32768;
+  const pendingHeads = new Map();
+  async function readListMeta(rel, abs, st) {
     const hit = cache.get(rel);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.meta;
-    let meta = {};
-    try { meta = readMeta(abs); } catch (e) { meta = {}; }
-    if (cache.size>=2048) cache.delete(cache.keys().next().value);
-    cache.set(rel, { mtimeMs: st.mtimeMs, size: st.size, meta });
-    return meta;
+    const pending = pendingHeads.get(rel);
+    if (pending && pending.mtimeMs === st.mtimeMs && pending.size === st.size) return pending.work;
+    const work = (async () => {
+      let handle;
+      try {
+        handle = await fs.promises.open(abs, 'r');
+        const buf = Buffer.allocUnsafe(Math.min(HEAD_BYTES, st.size));
+        const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+        const { w,h,model,steps,cfg,seed,sampler,scheduler,hasPrompt } = parseListMeta(buf.subarray(0,bytesRead));
+        const meta = { w,h,model,steps,cfg,seed,sampler,scheduler,hasPrompt };
+        if (bytesRead === buf.length && pendingHeads.get(rel)?.work === work &&
+            [model,steps,cfg,seed,sampler,scheduler].every(v=>v==null || typeof v==='number' || (typeof v==='string' && v.length<=1024))) {
+          if (cache.size >= maxRows && !cache.has(rel)) cache.delete(cache.keys().next().value);
+          cache.set(rel, {mtimeMs:st.mtimeMs, size:st.size, meta});
+        }
+        return meta;
+      } catch { return {}; }
+      finally { if (handle) await handle.close().catch(()=>{}); }
+    })();
+    pendingHeads.set(rel, {mtimeMs:st.mtimeMs, size:st.size, work});
+    try { return await work; }
+    finally { if (pendingHeads.get(rel)?.work === work) pendingHeads.delete(rel); }
   }
 
-  function favSet() {
-    try { return new Set(JSON.parse(fs.readFileSync(favFile, 'utf8')).list || []); } catch (e) { return new Set(); }
-  }
-  function favSave(set) {
-    try { atomic(favFile, JSON.stringify({ list: [...set] }, null, 2)); } catch (e) {}
+  async function scanRows(rels, dir, kw, favs, workers, covers) {
+    const rows = new Array(rels.length);
+    let cursor = 0;
+    async function worker() {
+      while (cursor < rels.length) {
+        const i = cursor++, rel = rels[i], abs = path.join(root,rel);
+        let st;
+        try { st = await fs.promises.stat(abs); } catch { continue; }
+        const day = dayOf(rel, st.mtimeMs);
+        const row = rows[i] = {rel,st,day};
+        if (covers || (dir && dir!==day) || (kw && !rel.toLowerCase().includes(kw)) || (favs && !favs.has(rel))) continue;
+        row.meta = await readListMeta(rel,abs,st);
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(workers,rels.length)}, worker));
+    return rows;
   }
 
-  // 标记 / NSFW / 分类：一条图一份，存在 gallery-meta.json
+  // Missing files may be initialized. An unreadable or malformed file must never
+  // be silently replaced by an empty collection during an edit.
+  function readMap(file, strict) {
+    try {
+      const obj=JSON.parse(fs.readFileSync(file,'utf8'));
+      if(obj && typeof obj==='object' && !Array.isArray(obj))return obj;
+      throw Error('格式错误');
+    } catch(e) {
+      if(strict && e.code!=='ENOENT')throw Error(path.basename(file)+' 读取失败，已保留原文件');
+      return {};
+    }
+  }
+  function favSet(strict=false) {
+    const data=readMap(favFile,strict);
+    if(strict && fs.existsSync(favFile) && (!Array.isArray(data.list) || data.list.some(x=>typeof x!=='string')))
+      throw Error('收藏文件格式错误，已停止保存');
+    return new Set(Array.isArray(data.list)?data.list:[]);
+  }
   const tagFile = path.join(dataDir, 'gallery-meta.json');
-  function tagAll() {
-    try { const o = JSON.parse(fs.readFileSync(tagFile, 'utf8')); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
-  }
-  function tagSave(obj) {
-    try { atomic(tagFile, JSON.stringify(obj, null, 2)); } catch (e) {}
+  const tagAll=(strict=false)=>readMap(tagFile,strict);
+  // Serialized, synchronous commits: restore already-written metadata if a
+  // subsequent write fails. Each file is atomically replaced.
+  function commitMeta(changes) {
+    const written=[];
+    try {
+      for(const [file,value] of changes){
+        const before=fs.existsSync(file)?fs.readFileSync(file):null;
+        atomic(file,JSON.stringify(value,null,2));
+        written.push([file,before]);
+      }
+    } catch(e) {
+      let rollback=true;
+      for(const [file,prior] of written.reverse()){
+        try { if(prior===null)fs.unlinkSync(file);else atomic(file,prior); }
+        catch { rollback=false; }
+      }
+      throw Error(rollback?'图库信息写入失败，请检查磁盘空间和写入权限':'图库信息回滚不完整，请检查图库数据');
+    }
   }
 
   // ===== 本地 NSFW 检测引擎（ONNX MobileNetV2，全本地推理） =====
@@ -599,11 +661,13 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
   const nsfwModelPath = findNsfwModel();
   const nsfwPyPath = findNsfwPython();
 
+  let classificationReadFailed=false;
   function loadNsfwState() {
     const def = { mode: 'blur', threshold: 0.6, modelTier: 'mobilenetv2', initialized: false, scores: {}, overrides: {} };
     try {
       const o = JSON.parse(fs.readFileSync(nsfwFile, 'utf8'));
-      if (o && typeof o === 'object') {
+      if (o && typeof o === 'object' && !Array.isArray(o) &&
+          ['scores','overrides'].every(k=>!(k in o)||(o[k] && typeof o[k]==='object' && !Array.isArray(o[k])))) {
         const mode = ['hide', 'blur', 'show'].includes(o.mode) ? o.mode : 'blur';
         const thr = Number(o.threshold);
         return {
@@ -615,12 +679,19 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
           overrides: (o.overrides && typeof o.overrides === 'object' && !Array.isArray(o.overrides)) ? o.overrides : {},
         };
       }
-    } catch (e) {}
+      classificationReadFailed=true;
+    } catch (e) {classificationReadFailed=e.code!=='ENOENT';}
     return def;
   }
   const nsfwState = loadNsfwState();
+  function persistClassification(next, changes=[]) {
+    if(classificationReadFailed)throw Error('图库分类文件读取失败，请修复后重新加载');
+    commitMeta([...changes,[nsfwFile,next]]);
+    Object.assign(nsfwState,next);
+  }
   function saveNsfwState() {
-    try { atomic(nsfwFile, JSON.stringify(nsfwState, null, 2)); } catch (e) {}
+    try { persistClassification(nsfwState); }
+    catch(e){ nsfwJob.error=e.message; }
   }
 
   const nsfwJob = { running: false, done: 0, total: 0, error: '', startedAt: 0, finishedAt: 0 };
@@ -805,33 +876,37 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
     return nsfwStatus(allRels);
   }
 
-  function list(q) {
+  async function list(q) {
     const dir = q.get('dir') || '';
     const kw = (q.get('q') || '').trim().toLowerCase();
     const sort = q.get('sort') || 'new';
     const fav = q.get('fav') === '1';
     const model = q.get('model') || '';
     const sampler = q.get('sampler') || '';
+    const allRels = walk(root);
+    const workers = [4,8,12,16].includes(Number(q.get('parallel'))) ? Number(q.get('parallel')) : listWorkers;
+    const covers = [8,120].includes(Number(q.get('covers'))) ? Number(q.get('covers')) : 0;
+    const rows = await scanRows(allRels,dir,kw,fav ? favSet() : null,workers,covers);
+    if (covers) {
+      const items=rows.filter(Boolean).sort((a,b)=>b.st.mtimeMs-a.st.mtimeMs).slice(0,covers)
+        .map(({rel})=>({rel,name:path.basename(rel)}));
+      return {items};
+    }
     const favs = favSet();
     const tags = tagAll();
     const dirs = new Map();
     const items = [];
     let totalAll = 0;
-    const allRels = walk(root);
     let hasUnscored = false;
-    for (const rel of allRels) {
-      const abs = path.join(root, rel);
-      let st;
-      try { st = fs.statSync(abs); } catch (e) { continue; }
-      const day = dayOf(rel, st.mtimeMs);
+    // Consume in walk order to preserve stable sorting for equal timestamps.
+    for (const row of rows) {
+      if (!row) continue;
+      const {rel,st,day,meta} = row;
       totalAll++;
       dirs.set(day, (dirs.get(day) || 0) + 1);
       const oldSc = nsfwState.scores[rel];
       if (!oldSc || oldSc.mtime !== st.mtimeMs || oldSc.size !== st.size) hasUnscored = true;
-      if (dir && day !== dir) continue;
-      if (kw && !rel.toLowerCase().includes(kw)) continue;
-      if (fav && !favs.has(rel)) continue;
-      const meta = metaOf(rel, abs, st);
+      if (!meta || (fav && !favs.has(rel))) continue;
       if (model && meta.model !== model) continue;
       if (sampler && meta.sampler !== sampler) continue;
       const ev = nsfwEval(rel, tags[rel]);
@@ -943,7 +1018,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
   }
 
   function thumb(abs, rel, st, width, cb) {
-    const key = crypto.createHash('sha1').update(rel + ':' + st.mtimeMs + ':' + width).digest('hex') + '.jpg';
+    const key = crypto.createHash('sha1').update(rel + ':' + st.mtimeMs + ':' + st.size + ':' + width).digest('hex') + '.jpg';
     const out = path.join(thumbDir, key);
     if (fs.existsSync(out)) return cb(null, out);
     if (!ffmpegCmd) return cb(new Error('no ffmpeg'));
@@ -955,7 +1030,16 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
     pumpThumb();
   }
 
-  return async function handle(req, res, p, u) {
+  return async function handle(req,res,p,u) {
+    try {return await dispatch(req,res,p,u);}
+    catch(e){
+      if(req.method!=='POST'||res.headersSent)throw e;
+      const code=e instanceof SyntaxError ? 400 : 500;
+      send(res,code,JSON.stringify({ok:false,error:code===400?'请求格式错误':String(e.message||'图库操作失败')}));
+      return true;
+    }
+  };
+  async function dispatch(req, res, p, u) {
     if (!p.startsWith('/api/gallery/')) return false;
     const q = u.searchParams;
 
@@ -973,8 +1057,14 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
     }
 
     if (p === '/api/gallery/list') {
-      const d = list(q);
-      return send(res, 200, JSON.stringify(d)), true;
+      const d = await list(q);
+      const json = JSON.stringify(d);
+      if (q.get('versioned') !== '1') return send(res, 200, json), true;
+      const version = crypto.createHash('sha256').update(json).digest('hex');
+      const payload = q.get('since') === version
+        ? JSON.stringify({ unchanged:true, version })
+        : '{"version":"' + version + '",' + json.slice(1);
+      return send(res, 200, payload), true;
     }
 
     if (p === '/api/gallery/view-state') {
@@ -1100,9 +1190,7 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
 
     const trashRoot = path.join(root, '_回收站');
     const trashIdxFile = path.join(trashRoot, '_index.json');
-    const readTrashIdx = (strict = false) => {
-      try { const o = JSON.parse(fs.readFileSync(trashIdxFile, 'utf8')); return o && typeof o === 'object' ? o : {}; } catch (e) { if (strict && fs.existsSync(trashIdxFile)) throw e; return {}; }
-    };
+    const readTrashIdx = (strict=false) => readMap(trashIdxFile,strict);
     const saveTrashIdx = (o) => {
       try { fs.mkdirSync(trashRoot, { recursive: true }); atomic(trashIdxFile, JSON.stringify(o, null, 2)); return true; } catch (e) { return false; }
     };
@@ -1113,6 +1201,17 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       const rel = j && j.rel ? String(j.rel) : '';
       const abs = safeJoin(root, rel);
       if (rel.startsWith('_回收站/') || !abs || !fs.existsSync(abs)) return send(res, 404, JSON.stringify({ ok: false, error: 'not found' })), true;
+      // Optional optimistic version check so replaced same-name files are never deleted accidentally.
+      if (j.expectedMtime != null || j.expectedSize != null) {
+        let curSt;
+        try { curSt = fs.statSync(abs); } catch { return send(res, 404, JSON.stringify({ ok: false, error: 'not found' })), true; }
+        const expMtime = j.expectedMtime != null ? Number(j.expectedMtime) : null;
+        const expSize = j.expectedSize != null ? Number(j.expectedSize) : null;
+        if ((expMtime !== null && (!Number.isFinite(expMtime) || Math.abs(curSt.mtimeMs - expMtime) > 2))
+            || (expSize !== null && (!Number.isFinite(expSize) || curSt.size !== expSize))) {
+          return send(res, 409, JSON.stringify({ ok: false, code: 'VERSION_MISMATCH', error: '同名图片已更新，已取消删除' })), true;
+        }
+      }
       const day = fmtLocalDay(Date.now());
       const trash = path.join(trashRoot, day);
       try {
@@ -1122,17 +1221,27 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
         let dest = path.join(trash, path.basename(abs));
         let i = 1;
         while (fs.existsSync(dest)) dest = path.join(trash, `${i++}_${path.basename(abs)}`);
-        fs.renameSync(abs, dest);
-        cache.delete(rel);
-        const favs = favSet(); if(favs.delete(rel)) favSave(favs);
-        const tags = tagAll(); delete tags[rel]; tagSave(tags);
-        delete nsfwState.scores[rel]; delete nsfwState.overrides[rel]; saveNsfwState();
-        const toRel = path.relative(root, dest).split(path.sep).join('/');
-        idx[toRel] = { orig: rel, day, at: Date.now() };
-        if (!saveTrashIdx(idx)) {
-          try { fs.renameSync(dest, abs); } catch (e2) {}
-          return send(res, 500, JSON.stringify({ ok: false, error: '回收站索引写入失败，已回滚' })), true;
+        const favs=favSet(true), tags=tagAll(true);
+        const toRel=path.relative(root,dest).split(path.sep).join('/');
+        idx[toRel]={orig:rel,day,at:Date.now()};
+        const changes=[[trashIdxFile,idx]];
+        if(favs.delete(rel))changes.push([favFile,{list:[...favs]}]);
+        if(Object.hasOwn(tags,rel)){delete tags[rel];changes.push([tagFile,tags]);}
+        const classified=Object.hasOwn(nsfwState.scores,rel)||Object.hasOwn(nsfwState.overrides,rel);
+        fs.renameSync(abs,dest);
+        try {
+          if(classified){
+            const scores={...nsfwState.scores}, overrides={...nsfwState.overrides};
+            delete scores[rel];delete overrides[rel];
+            persistClassification({...nsfwState,scores,overrides},changes);
+          }else commitMeta(changes);
+        }catch(e){
+          try {fs.renameSync(dest,abs);}
+          catch { throw Error('回滚未完成，图片仍在回收站，请手动核对'); }
+          throw e;
         }
+        cache.delete(rel);
+        pendingHeads.delete(rel);
         return send(res, 200, JSON.stringify({ ok: true, to: toRel })), true;
       } catch (e) {
         return send(res, 500, JSON.stringify({ ok: false, error: String(e.message || e) })), true;
@@ -1237,13 +1346,15 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       j = requestObject(await body(req));
       const rel = j && j.rel ? String(j.rel) : '';
       if (!rel) return send(res, 400, JSON.stringify({ ok: false, error: '缺少 rel' })), true;
-      const set = favSet();
+      const abs=safeJoin(root,rel);
+      if(!abs || !fs.existsSync(abs))return send(res,404,JSON.stringify({ok:false,error:'图片不存在'})),true;
+      const set = favSet(true);
       if (typeof j.on === 'boolean') {
         if (j.on) set.add(rel); else set.delete(rel);
       } else {
         if (set.has(rel)) set.delete(rel); else set.add(rel);
       }
-      favSave(set);
+      commitMeta([[favFile,{list:[...set]}]]);
       return send(res, 200, JSON.stringify({ ok: true, fav: set.has(rel) })), true;
     }
 
@@ -1275,13 +1386,14 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
     if (p === '/api/gallery/nsfw/config') {
       let j = {};
       j = requestObject(await body(req));
-      if (['hide', 'blur', 'show'].includes(j.mode)) nsfwState.mode = j.mode;
+      const next={...nsfwState};
+      if (['hide', 'blur', 'show'].includes(j.mode)) next.mode = j.mode;
       if (j.threshold !== undefined) {
         const thr = Number(j.threshold);
-        if (Number.isFinite(thr)) nsfwState.threshold = Math.max(0.05, Math.min(0.95, Math.round(thr * 100) / 100));
+        if (Number.isFinite(thr)) next.threshold = Math.max(0.05, Math.min(0.95, Math.round(thr * 100) / 100));
       }
-      if (typeof j.modelTier === 'string' && j.modelTier) nsfwState.modelTier = j.modelTier;
-      saveNsfwState();
+      if (typeof j.modelTier === 'string' && j.modelTier) next.modelTier = j.modelTier;
+      persistClassification(next);
       return send(res, 200, JSON.stringify(nsfwStatus())), true;
     }
 
@@ -1296,16 +1408,15 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       let j = {};
       j = requestObject(await body(req));
       if (j.clearAll) {
-        nsfwState.overrides = {};
-        saveNsfwState();
+        persistClassification({...nsfwState,overrides:{}});
         return send(res, 200, JSON.stringify(nsfwStatus())), true;
       }
       const rel = String(j.rel || '').trim();
       const abs = safeJoin(root, rel);
       if (!abs || !fs.existsSync(abs)) return send(res, 404, JSON.stringify({ ok: false, error: 'not found' })), true;
-      if (j.nsfw === null) delete nsfwState.overrides[rel];
-      else nsfwState.overrides[rel] = !!j.nsfw;
-      saveNsfwState();
+      const overrides={...nsfwState.overrides};
+      if(j.nsfw===null)delete overrides[rel];else overrides[rel]=!!j.nsfw;
+      persistClassification({...nsfwState,overrides});
       const ev = nsfwEval(rel, tagAll()[rel]);
       return send(res, 200, JSON.stringify({ ok: true, rel, ...ev, status: nsfwStatus() })), true;
     }
@@ -1316,13 +1427,13 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
       const rel = j && j.rel ? String(j.rel) : '';
       const abs = safeJoin(root, rel);
       if (!abs || !fs.existsSync(abs)) return send(res, 404, JSON.stringify({ ok: false, error: 'not found' })), true;
-      const all = tagAll();
+      const all = tagAll(true);
       const cur = all[rel] || {};
+      if(typeof cur!=='object'||Array.isArray(cur))throw Error('图片标记格式错误');
       if (typeof j.mark === 'string') { if (j.mark) cur.mark = j.mark; else delete cur.mark; }
       if (typeof j.nsfw === 'boolean') {
         if (j.nsfw) cur.nsfw = true; else delete cur.nsfw;
-        nsfwState.overrides[rel] = j.nsfw;
-        saveNsfwState();
+
       }
       if (typeof j.cat === 'string' && j.cat) {
         const cats = new Set(cur.cats || []);
@@ -1340,7 +1451,10 @@ export function createGallery({ root, dataDir, send, body, ffmpegCmd }) {
         cur.tags = [...tset];
       }
       if (cur.mark || cur.nsfw || (cur.cats && cur.cats.length) || (cur.tags && cur.tags.length)) all[rel] = cur; else delete all[rel];
-      tagSave(all);
+      const edits=[[tagFile,all]];
+      if(typeof j.nsfw==='boolean')
+        persistClassification({...nsfwState,overrides:{...nsfwState.overrides,[rel]:j.nsfw}},edits);
+      else commitMeta(edits);
       const ev = nsfwEval(rel, cur);
       return send(res, 200, JSON.stringify({ ok: true, rel, mark: cur.mark || '', nsfw: ev.nsfw, nsfwScore: ev.nsfwScore, nsfwManual: ev.nsfwManual, cats: cur.cats || [], tags: cur.tags || [] })), true;
     }

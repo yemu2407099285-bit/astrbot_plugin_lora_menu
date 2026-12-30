@@ -52,6 +52,12 @@ try:
 except Exception:
     import prompt_craft_hub as _pc_hub
     _pc_hub = importlib.reload(_pc_hub)
+try:
+    from . import anima_wardrobe_bridge as _aw_bridge
+    _aw_bridge = importlib.reload(_aw_bridge)
+except Exception:
+    import anima_wardrobe_bridge as _aw_bridge
+    _aw_bridge = importlib.reload(_aw_bridge)
 _PC_HUB_MTIME = 0.0
 try:
     _PC_HUB_MTIME = Path(_pc_hub.__file__).stat().st_mtime
@@ -71,6 +77,9 @@ def _get_pc_hub(base, comfy_root):
         hub = _reload_hub()
         hub.configure_runtime(base, comfy_root)
         return hub
+
+def _get_aw_bridge(comfy_root, data_dir):
+    return _aw_bridge.get_bridge(comfy_root=comfy_root, data_dir=data_dir)
 
 def _reload_hub():
     global _pc_hub, _PC_HUB_MTIME
@@ -606,9 +615,9 @@ def _allowed_target(target, media=False):
         return False
     if not raw.startswith("/") or "\\" in raw or any(x in ("", ".", "..") for x in raw.split("/")[1:]):
         return False
-    if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+|prompt-craft/(?:mat|qtc)-img|roulette/img/.+)", raw):
+    if re.fullmatch(r"/(?:api/)?(?:thumb|preset-thumb)/.+|/api/(?:out|gallery/(?:file|thumb)(?:/.*)?|tags/card-img/.+|prompt-craft/(?:mat|qtc)-img|roulette/img/.+|anima-wardrobe/img/.+)", raw):
         return True
-    return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|roulette|secret-chat|models|comfy)(?:/.*)?",raw))
+    return not media and bool(re.fullmatch(r"/api/(?:items|manga|auto-zh|prompts?|prompt-selected|selected|presets|removed?|scan|dedup|cats|item-cat|tags|costumes|poses|studio|loras-meta|forge|skill|comfy-target|workflows?|gen|gallery|prompt-craft|roulette|anima-wardrobe|secret-chat|models|comfy|ui-prefs)(?:/.*)?",raw))
 
 def _weight(value):
     w = float(1 if value is None else value)
@@ -695,6 +704,81 @@ def _shrink(src: Path, limit: int = 900 * 1024) -> Path:
     except Exception as e:
         logger.warning(f"[{PLUGIN_NAME}] 压缩失败，按原图发: {e}")
         return src
+
+
+import http.client
+import queue
+import threading
+
+_LOCAL_CONN_POOLS: dict[tuple[str, int], queue.LifoQueue] = {}
+_LOCAL_CONN_LOCK = threading.Lock()
+
+
+def _get_conn_pool(host: str, port: int) -> queue.LifoQueue:
+    key = (host, port)
+    with _LOCAL_CONN_LOCK:
+        pool = _LOCAL_CONN_POOLS.get(key)
+        if pool is None:
+            pool = queue.LifoQueue(maxsize=16)
+            _LOCAL_CONN_POOLS[key] = pool
+        return pool
+
+
+def _raw_keepalive(base_url: str, target: str, timeout: float = 30.0) -> tuple[int, str, bytes]:
+    """Reuse persistent HTTP/1.1 keep-alive connections for loopback media reads."""
+    parsed = urllib.parse.urlsplit(base_url)
+    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        return _raw("GET", base_url + target, None, "", timeout)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 80
+    path_q = urllib.parse.quote(target, safe="%:/?&=+,@!$'()*;~")
+    pool = _get_conn_pool(host, port)
+    now = time.monotonic()
+
+    def _pop_fresh() -> tuple[http.client.HTTPConnection, bool]:
+        # Discard connections idle longer than 3.5s (below Node.js default 5s keepAliveTimeout).
+        while True:
+            try:
+                ts, old_conn = pool.get_nowait()
+            except queue.Empty:
+                return http.client.HTTPConnection(host, port, timeout=timeout), False
+            if now - ts < 3.5 and old_conn.sock is not None:
+                return old_conn, True
+            try:
+                old_conn.close()
+            except Exception:
+                pass
+
+    for attempt in range(2):
+        if attempt == 0:
+            conn, reused = _pop_fresh()
+        else:
+            conn, reused = http.client.HTTPConnection(host, port, timeout=timeout), False
+        try:
+            conn.timeout = timeout
+            conn.request("GET", path_q, headers={"Accept": "*/*", "Connection": "keep-alive"})
+            resp = conn.getresponse()
+            raw = _limited(resp)
+            ct = resp.getheader("Content-Type") or "application/octet-stream"
+            status = resp.status
+            close_hdr = (resp.getheader("Connection") or "").lower()
+            if resp.will_close or "close" in close_hdr:
+                conn.close()
+            else:
+                try:
+                    pool.put_nowait((time.monotonic(), conn))
+                except queue.Full:
+                    conn.close()
+            return status, ct, raw
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            if reused and attempt == 0:
+                continue
+            raise
+    return _raw("GET", base_url + target, None, "", timeout)
 
 
 def _raw(method: str, url: str, data: bytes | None = None, ctype: str = "", timeout: float = 60, *, token: str = ""):
@@ -785,6 +869,7 @@ class LoraMenuPlugin(Star):
             (f"{PLUGIN_NAME}/proxy", self._proxy, ["GET", "POST"], "面板 → 5178 转发"),
             (f"{PLUGIN_NAME}/img/<path:sub>", self._img, ["GET"], "面板图片转发"),
             (f"{PLUGIN_NAME}/media", self._media, ["GET"], "面板图片（base64，给页面桥）"),
+            (f"{PLUGIN_NAME}/media-batch", self._media_batch, ["POST"], "面板批量图片（base64，给页面桥）"),
         ):
             try:
                 self.context.register_web_api(route, handler, methods, desc)
@@ -797,12 +882,34 @@ class LoraMenuPlugin(Star):
 
     # ---------- 面板（views/lora-menu/index.html 和 5178 之间的一层皮） ----------
 
+    def _read_ui_prefs_script(self) -> str:
+        prefs: dict[str, str] = {}
+        try:
+            pf = self.data_dir / "ui-prefs.json"
+            if pf.is_file():
+                raw = json.loads(pf.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    prefs = {str(k): str(v) for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)}
+        except Exception:
+            prefs = {}
+        safe_json = (
+            json.dumps(prefs, ensure_ascii=False)
+            .replace("<", "\\u003c")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+        )
+        return f'<script id="seraph-ui-prefs-init">window.__SERAPH_UI_PREFS__={safe_json};</script>'
+
     async def _page(self):
         page = Path(__file__).parent / "views" / "lora-menu" / "index.html"
         if not page.exists():
             return Response("<h1>面板文件缺了：views/lora-menu/index.html</h1>", status=404)
+        html = await asyncio.to_thread(page.read_text, encoding="utf-8")
+        prefs_script = await asyncio.to_thread(self._read_ui_prefs_script)
+        if "<head>" in html and 'id="seraph-ui-prefs-init"' not in html:
+            html = html.replace("<head>", "<head>" + prefs_script, 1)
         return Response(
-            await asyncio.to_thread(page.read_text, encoding="utf-8"),
+            html,
             mimetype="text/html",
             headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
         )
@@ -904,12 +1011,12 @@ class LoraMenuPlugin(Star):
         route, _, query = target[len("/api/secret-chat/"):].partition("?")
         allowed = {
             "GET": {"html", "channels", "messages", "media", "export", "llm-config", "memos", "dependencies"},
-            "POST": {"create-channel", "append", "chat", "delete", "clear", "delete-channel",
+            "POST": {"create-channel", "append", "chat", "upload-image", "delete", "clear", "delete-channel",
                      "llm-config", "memos/save", "memos/toggle-pin", "memos/delete", "memos/recall"},
         }
         if route not in allowed.get(method, set()) or "#" in target or any(ord(c) < 32 for c in target):
             return Response('{"error":"Unsupported Secret Chat route"}', status=404, mimetype="application/json")
-        if data and len(data) > 2 * 1024**2:
+        if data and len(data) > 24 * 1024**2:
             return Response('{"error":"Request too large"}', status=413, mimetype="application/json")
         await self._ensure_secret_chat_server()
         cfg = {}
@@ -1064,6 +1171,7 @@ class LoraMenuPlugin(Star):
       var icb = imgPend.get(d.id); imgPend.delete(d.id); icb(d);
     } else if (d.type === 'amane-theme') {
       if (document.body) document.body.classList.toggle('amane-night', !!d.night);
+      document.documentElement.classList.toggle('roul-dark', !!d.night);
     }
   });
   var origFetch = window.fetch ? window.fetch.bind(window) : null;
@@ -1202,9 +1310,10 @@ class LoraMenuPlugin(Star):
 })();
 </script>"""
         return (
-            "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\" />"
+            "<!DOCTYPE html><html lang=\"zh-CN\" data-roul-embed=\"astrbot\"><head><meta charset=\"utf-8\" />"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />"
             "<title>LoRA Roulette</title>"
+            "<script>window.__ROULETTE_EMBED__=true;</script>"
             f"<style>{css_safe}</style>"
             f"{bridge}"
             f"<script type=\"importmap\">{imp}</script>"
@@ -1271,6 +1380,22 @@ class LoraMenuPlugin(Star):
                 return Response(
                     json.dumps({"ok": False, "error": f"悄悄话服务错误：{e}"}, ensure_ascii=False),
                     status=502, mimetype="application/json",
+                )
+        if target.startswith("/api/anima-wardrobe/"):
+            try:
+                bridge = _get_aw_bridge(self.cfg.get("comfy_root"), self.data_dir)
+                code, ct, raw = await asyncio.to_thread(
+                    bridge.handle_request, req_method, target, data
+                )
+                # AstrBotPluginView 对 4xx/5xx 会抛通用异常吞掉错误正文；
+                # 桥接侧对 4xx 已写入 {"ok": false, "status": code, "error": "..."}，
+                # 透传 200 给 mkResp 还原 resp.ok=false/resp.status=code 与精准中文报错。
+                out_status = 200 if (400 <= code < 500 and "application/json" in (ct or "")) else code
+                return Response(raw, status=out_status, content_type=ct)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"Anima 词库接口错误：{e}"}, ensure_ascii=False),
+                    status=500, mimetype="application/json",
                 )
         if target.startswith("/api/roulette/"):
             try:
@@ -1347,11 +1472,20 @@ class LoraMenuPlugin(Star):
                     json.dumps({"ok": False, "error": f"素材图读取失败：{e}"}, ensure_ascii=False),
                     status=500, mimetype="application/json",
                 )
+        elif target.startswith("/api/anima-wardrobe/img/"):
+            try:
+                bridge = _get_aw_bridge(self.cfg.get("comfy_root"), self.data_dir)
+                code, ct, raw = await asyncio.to_thread(bridge.handle_request, "GET", target, None)
+            except Exception as e:
+                return Response(
+                    json.dumps({"ok": False, "error": f"Anima 词库图片读取失败：{e}"}, ensure_ascii=False),
+                    status=500, mimetype="application/json",
+                )
         elif target.startswith("/api/roulette/img/"):
             try:
                 await self._ensure_roulette_server()
                 fwd = "/" + target[len("/api/roulette/img/"):]
-                code, ct, raw = await asyncio.to_thread(_raw, "GET", self._roul_base + fwd, None, "", 120)
+                code, ct, raw = await asyncio.to_thread(_raw_keepalive, self._roul_base, fwd, 60.0)
             except Exception as e:
                 return Response(
                     json.dumps({"ok": False, "error": f"轮盘图片读取失败：{e}"}, ensure_ascii=False),
@@ -1359,7 +1493,7 @@ class LoraMenuPlugin(Star):
                 )
         else:
             try:
-                code, ct, raw = await asyncio.to_thread(_raw, "GET", self.base + target, None, "", 120)
+                code, ct, raw = await asyncio.to_thread(_raw_keepalive, self.base, target, 60.0)
             except Exception as e:
                 return Response(
                     json.dumps({"ok": False, "error": f"面板服务没回话：{e}"}, ensure_ascii=False),
@@ -1377,6 +1511,79 @@ class LoraMenuPlugin(Star):
                 "len": len(raw),
                 "b64": _b64.b64encode(raw).decode("ascii") if code == 200 else "",
             }, ensure_ascii=False),
+            status=200, mimetype="application/json",
+        )
+
+    async def _media_batch(self):
+        """批量取图接口：POST { paths: ["/api/gallery/thumb/...", ...] } -> 一次返回多张缩略图 base64。"""
+        import base64 as _b64
+        raw_body = await quart_request.get_data()
+        try:
+            payload = json.loads((raw_body or b"{}").decode("utf-8", "replace"))
+        except Exception:
+            return Response(json.dumps({"ok": False, "error": "无效 JSON"}, ensure_ascii=False), status=400, mimetype="application/json")
+        raw_paths = payload.get("paths") if isinstance(payload, dict) else None
+        if not isinstance(raw_paths, list) or not raw_paths:
+            return Response(json.dumps({"ok": True, "items": {}}, ensure_ascii=False), status=200, mimetype="application/json")
+
+        seen: list[str] = []
+        seen_set: set[str] = set()
+        for item in raw_paths[:16]:
+            t = str(item or "").strip()
+            if not t or t in seen_set or not _allowed_target(t, True):
+                continue
+            seen_set.add(t)
+            seen.append(t)
+
+        if not seen:
+            return Response(json.dumps({"ok": True, "items": {}}, ensure_ascii=False), status=200, mimetype="application/json")
+
+        need_hub = any(t.startswith(("/api/prompt-craft/mat-img", "/api/prompt-craft/qtc-img")) for t in seen)
+        need_roul = any(t.startswith("/api/roulette/img/") for t in seen)
+        need_aw = any(t.startswith("/api/anima-wardrobe/img/") for t in seen)
+        hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root")) if need_hub else None
+        aw_b = _get_aw_bridge(self.cfg.get("comfy_root"), self.data_dir) if need_aw else None
+        if need_roul:
+            await self._ensure_roulette_server()
+
+        sem = asyncio.Semaphore(8)
+
+        async def fetch_one(t: str) -> tuple[str, dict[str, Any], int]:
+            async with sem:
+                try:
+                    if t.startswith(("/api/prompt-craft/mat-img", "/api/prompt-craft/qtc-img")):
+                        code, ct, raw = await hub.handle_proxy_request("GET", t, None, context=self.context)
+                    elif t.startswith("/api/anima-wardrobe/img/"):
+                        code, ct, raw = await asyncio.to_thread(aw_b.handle_request, "GET", t, None)
+                    elif t.startswith("/api/roulette/img/"):
+                        fwd = "/" + t[len("/api/roulette/img/"):]
+                        code, ct, raw = await asyncio.to_thread(_raw_keepalive, self._roul_base, fwd, 30.0)
+                    else:
+                        code, ct, raw = await asyncio.to_thread(_raw_keepalive, self.base, t, 30.0)
+                    mime = (ct or "").split(";")[0].strip() or "application/octet-stream"
+                    if code == 200 and len(raw) <= 4 * 1024 * 1024:
+                        return t, {
+                            "ok": True,
+                            "status": 200,
+                            "mime": mime,
+                            "len": len(raw),
+                            "b64": _b64.b64encode(raw).decode("ascii"),
+                        }, len(raw)
+                    return t, {"ok": False, "status": code, "mime": mime, "len": 0, "b64": ""}, 0
+                except Exception:
+                    return t, {"ok": False, "status": 502, "mime": "application/octet-stream", "len": 0, "b64": ""}, 0
+
+        results = await asyncio.gather(*(fetch_one(t) for t in seen))
+        items: dict[str, Any] = {}
+        total_bytes = 0
+        for t, entry, sz in results:
+            if total_bytes + sz > 12 * 1024 * 1024 and items:
+                break
+            total_bytes += sz
+            items[t] = entry
+
+        return Response(
+            json.dumps({"ok": True, "items": items}, ensure_ascii=False),
             status=200, mimetype="application/json",
         )
 
@@ -1398,6 +1605,13 @@ class LoraMenuPlugin(Star):
                 return Response(raw, status=code, content_type=ct, headers={"Cache-Control": "private, max-age=86400"})
             except Exception as e:
                 return Response(f"素材图读取失败：{e}", status=500, mimetype="text/plain")
+        if target.startswith("/api/anima-wardrobe/img/"):
+            try:
+                bridge = _get_aw_bridge(self.cfg.get("comfy_root"), self.data_dir)
+                code, ct, raw = await asyncio.to_thread(bridge.handle_request, "GET", target, None)
+                return Response(raw, status=code, content_type=ct, headers={"Cache-Control": "private, max-age=86400"})
+            except Exception as e:
+                return Response(f"Anima 词库图片读取失败：{e}", status=500, mimetype="text/plain")
         if target.startswith("/api/roulette/img/"):
             try:
                 await self._ensure_roulette_server()
@@ -1581,18 +1795,6 @@ class LoraMenuPlugin(Star):
             env["LORA_MENU_GALLERY_DIR"] = gallery_dir
         if preset_gal:
             env["LORA_MENU_GALLERY"] = preset_gal
-        if not ffmpeg_path:
-            bundled_ff = PLUGIN_DIR / "_core" / "bin" / "ffmpeg.exe"
-            if os.name == "nt" and bundled_ff.is_file():
-                ffmpeg_path = str(bundled_ff)
-            else:
-                try:
-                    import imageio_ffmpeg  # type: ignore
-                    auto_ff = imageio_ffmpeg.get_ffmpeg_exe()
-                    if auto_ff and Path(auto_ff).is_file():
-                        ffmpeg_path = str(auto_ff)
-                except Exception:
-                    pass
         if ffmpeg_path:
             env["LORA_MENU_FFMPEG"] = ffmpeg_path
         if self._closing:

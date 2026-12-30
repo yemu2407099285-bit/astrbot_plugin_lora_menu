@@ -136,7 +136,10 @@ export function useLivePage(options) {
   // ---- 4. 指纹轮询兜底
   useEffect(() => {
     let last = '';
+    // An iframe can remain document-visible even when its parent tab is hidden.
+    let active = true, tickMs = POLL_MS;
     const check = async () => {
+      if (!active) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const data = await api(`/api/revision?project=${encodeURIComponent(optionsRef.current.projectId)}`).catch(() => null);
       if (!data?.stamp) return;
@@ -150,7 +153,22 @@ export function useLivePage(options) {
       pending.current.versions = true;
       flushPending();
     };
-    const timer = setInterval(check, POLL_MS);
+    let timer = setInterval(check, tickMs);
+    const onHost = ev => {
+      if (ev.source !== window.parent || ev.data?.type !== 'seraph-performance') return;
+      const next = !!ev.data.active;
+      const delay = ev.data.mode === 'eco' ? POLL_MS * 2 : POLL_MS;
+      if (active === next && tickMs === delay) return;
+      clearInterval(timer);
+      if (next && !active) {
+        active = true;
+        check();
+      }
+      active = next;
+      tickMs = delay;
+      if (active) timer = setInterval(check, tickMs);
+    };
+    window.addEventListener('message', onHost);
     const onVisible = () => {
       if (document.visibilityState === 'visible') check();
     };
@@ -158,6 +176,7 @@ export function useLivePage(options) {
     check();
     return () => {
       clearInterval(timer);
+      window.removeEventListener('message', onHost);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [flushPending]);

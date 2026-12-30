@@ -1037,17 +1037,244 @@ def _qtc_load_meta() -> dict[str, Any]:
         return _qtc_read_meta()
 
 
+_ANIMA_BOOK_ID = "anima_wardrobe_chars"
+_ANIMA_BOOK_TITLE = "Anima角色图鉴"
+_ANIMA_COUNT_TAG_RE = re.compile(r"^(?:\d+(?:girl|boy|other)s?|solo|multiple\s+(?:girls|boys)|couple|duo|group)$", re.I)
+_ANIMA_NOISE_TAG_RE = re.compile(r"^(?:forehead|collarbone|navel|upper\s+teeth\s+only|eyebrows\s+visible\s+through\s+hair|hair\s+between\s+eyes|simple\s+background|white\s+background|grey\s+background|transparent\s+background|looking\s+at\s+viewer|smile|open\s+mouth|blush)$", re.I)
+_ANIMA_HAIR_COLOR_RE = re.compile(r"^(?:black|brown|blonde|blond|yellow|white|silver|grey|gray|pink|red|blue|aqua|cyan|green|purple|violet|orange|lavender|teal|light\s+\w+|dark\s+\w+|pale\s+\w+|platinum\s+blonde|auburn|ginger|chestnut|indigo|crimson|scarlet|mint|turquoise)\s+hair$", re.I)
+_ANIMA_EYE_COLOR_RE = re.compile(r"^(?:black|brown|blonde|yellow|amber|gold|golden|white|silver|grey|gray|pink|red|blue|aqua|cyan|green|purple|violet|orange|lavender|teal|emerald|crimson|scarlet|turquoise|light\s+\w+|dark\s+\w+)\s+eyes$", re.I)
+_ANIMA_HAIR_LEN_RE = re.compile(r"^(?:absurdly\s+long|very\s+long|long|medium|short|very\s+short)\s+hair$", re.I)
+_NAI_HASH_PREFIX_RE = re.compile(r"\b(?:source|target|mutual)#", re.I)
+_NAI_AMP_SPLIT_RE = re.compile(r"(?<=[a-zA-Z0-9\u4e00-\u9fff])\s*&\s*(?=[a-zA-Z0-9\u4e00-\u9fff])")
+_NAI_TEXT_CMD_RE = re.compile(r"(?:^|,\s*)text\s*:[^,\n]+", re.I)
+
+
+def _clean_nai_local_syntax(text: str) -> str:
+    """清除 NAI 4.5/5 专属的 source#/target#/mutual#、# 标记与 & 拼接，避免本地模型画面崩坏。"""
+    s = str(text or "")
+    if not s or ("#" not in s and "&" not in s and "text:" not in s.lower()):
+        return s
+    s = _NAI_HASH_PREFIX_RE.sub("", s)
+    s = re.sub(r"(?<!\w)#+([a-zA-Z0-9_\u4e00-\u9fff]+)?", lambda m: (m.group(1) or ""), s)
+    s = _NAI_TEXT_CMD_RE.sub("", s)
+    # 保护括号里的专有缩写（如 p&d、m&m），仅把正文里的 NAI & 拼接拆成逗号
+    out_parts = []
+    for seg in s.split(","):
+        t = seg.strip()
+        if not t:
+            continue
+        if "&" in t and not re.search(r"\([^)]*&[^)]*\)", t):
+            t = _NAI_AMP_SPLIT_RE.sub(", ", t)
+        out_parts.append(t)
+    return ", ".join(p.strip() for p in out_parts if p.strip())
+
+
+def _anima_purify_tags(raw_tags: list[str], main_hair: str = "", main_eyes: str = "") -> list[str]:
+    """角色特征净化：发色/瞳色/发长各只保留 1 个主特征，防止 MOSS 等本地模型多色冲突脸崩。"""
+    mh = str(main_hair or "").strip().lower()
+    me = str(main_eyes or "").strip().lower()
+    hair_color_kept = ""
+    eye_color_kept = ""
+    hair_len_kept = ""
+    # 先确定首选发色与瞳色（优先命中 ch.hair / ch.eyes）
+    for t in raw_tags:
+        lo = t.lower()
+        if not hair_color_kept and _ANIMA_HAIR_COLOR_RE.match(lo):
+            if mh and lo.startswith(mh + " "):
+                hair_color_kept = lo
+        if not eye_color_kept and _ANIMA_EYE_COLOR_RE.match(lo):
+            if me and lo.startswith(me + " "):
+                eye_color_kept = lo
+    out = []
+    seen: set[str] = set()
+    used_hc = used_ec = False
+    for raw in raw_tags:
+        t = str(raw or "").strip()
+        lo = t.lower()
+        if not t or lo in seen or _ANIMA_COUNT_TAG_RE.match(lo) or _ANIMA_NOISE_TAG_RE.match(lo):
+            continue
+        if _ANIMA_HAIR_COLOR_RE.match(lo):
+            if hair_color_kept and lo != hair_color_kept:
+                continue
+            if used_hc:
+                continue
+            used_hc = True
+        elif _ANIMA_EYE_COLOR_RE.match(lo):
+            if eye_color_kept and lo != eye_color_kept:
+                continue
+            if used_ec:
+                continue
+            used_ec = True
+        elif _ANIMA_HAIR_LEN_RE.match(lo):
+            if hair_len_kept:
+                continue
+            hair_len_kept = lo
+        seen.add(lo)
+        out.append(t)
+    return out
+
+
+def _qtc_anima_bridge():
+    try:
+        if __package__:
+            from . import anima_wardrobe_bridge as _aw
+        else:
+            import anima_wardrobe_bridge as _aw
+        return _aw.get_bridge(comfy_root=_runtime_root or "")
+    except Exception:
+        return None
+
+
+def _qtc_anima_meta_entry() -> dict[str, Any] | None:
+    b = _qtc_anima_bridge()
+    if b is None:
+        return None
+    try:
+        b._ensure_loaded()
+        data = b._nodes.characters_payload()
+        chars = data.get("characters") or []
+        if not chars:
+            return None
+        imaged = sum(1 for c in chars if c.get("thumb"))
+        return {
+            "id": _ANIMA_BOOK_ID,
+            "aliases": [],
+            "type": "codex",
+            "title": _ANIMA_BOOK_TITLE,
+            "author": "Anima-Wardrobe-V6",
+            "version": getattr(b, "_version", "6.x"),
+            "entryCount": len(chars),
+            "imagedCount": imaged,
+            "nsfw": False,
+            "hasOriginal": False,
+            "local_ok": True,
+        }
+    except Exception:
+        return None
+
+
+def _qtc_anima_fav_uids() -> set[str]:
+    b = _qtc_anima_bridge()
+    if b is None:
+        return set()
+    try:
+        b._ensure_loaded()
+        favs = b._store.list_favorites() or []
+        return {f"{_ANIMA_BOOK_ID}/{t}" for t in favs if t}
+    except Exception:
+        return set()
+
+
+def _qtc_load_anima_book(book: dict) -> dict[str, Any]:
+    b = _qtc_anima_bridge()
+    if b is None:
+        raise FileNotFoundError(_ANIMA_BOOK_ID)
+    b._ensure_loaded()
+    pdir = b._ext_dir / "presets"
+    mt_parts = []
+    for fn in ("anima_v4_characters.json", "user_characters.json", "character_outfits.json", "char_feat.json"):
+        fp = pdir / fn
+        try:
+            st = fp.stat()
+            mt_parts.append((fn, st.st_mtime_ns, st.st_size))
+        except OSError:
+            mt_parts.append((fn, 0, 0))
+    mt = tuple(mt_parts)
+    cached = _QTC_CACHE.get(_ANIMA_BOOK_ID)
+    if cached and cached.get("mtime") == mt:
+        return cached
+
+    data = b._nodes.characters_payload()
+    works = {w["id"]: w for w in (data.get("works") or []) if isinstance(w, dict) and w.get("id")}
+    chars = data.get("characters") or []
+    outfits_map = b._store.list_outfits() or {}
+
+    indexed = []
+    for ch in chars:
+        if not isinstance(ch, dict):
+            continue
+        uid = str(ch.get("tag") or "").strip()
+        if not uid:
+            continue
+        zh = str(ch.get("zh") or "").strip()
+        name = str(ch.get("name") or "").strip()
+        title = zh or name or uid
+        w_id = str(ch.get("work_id") or "").strip()
+        w_obj = works.get(w_id) or {}
+        work_label = str(w_obj.get("zh") or w_obj.get("en") or ch.get("work") or "其他作品").strip()
+        # 归入原法典已有的「作品角色」细分，不新增上百个细分标签
+        topic = "作品角色"
+        clean_tag = uid.replace("_", " ")
+        raw_tags = _anima_purify_tags(
+            [str(t).strip() for t in (ch.get("tags") or []) if str(t).strip()],
+            main_hair=str(ch.get("hair") or ""),
+            main_eyes=str(ch.get("eyes") or ""),
+        )
+        of_rec = outfits_map.get(uid.lower()) or outfits_map.get(uid) or {}
+        of_list = of_rec.get("list") if isinstance(of_rec, dict) else []
+        of_en = str(of_rec.get("enabled") or "") if isinstance(of_rec, dict) else ""
+        chosen_of = next((o for o in (of_list or []) if o.get("id") == of_en), (of_list[0] if of_list else None))
+        of_tags = [str(t).strip() for t in ((chosen_of or {}).get("tags") or []) if str(t).strip()]
+        seen_t: set[str] = set()
+        merged_tags = [clean_tag]
+        seen_t.add(clean_tag.lower())
+        for t in raw_tags + of_tags:
+            lo = t.lower()
+            if lo not in seen_t:
+                seen_t.add(lo)
+                merged_tags.append(t)
+        tags_str = ", ".join(merged_tags)
+        pop = _qtc_number(ch.get("pop"))
+        of_cnt = len(of_list or [])
+        note_parts = [f"作品：{work_label}"]
+        if pop:
+            note_parts.append(f"热度 {pop // 1000}k" if pop >= 1000 else f"热度 {pop}")
+        if of_cnt:
+            note_parts.append(f"官方服装 {of_cnt} 套")
+        slug = str(ch.get("thumb") or "").strip()
+        img_name = f"{slug}.webp" if slug else ""
+        path = [work_label, uid]
+        hay = " ".join([
+            title, name, uid, clean_tag, work_label, topic,
+            str(w_obj.get("en") or ""), str(ch.get("hair") or ""), str(ch.get("eyes") or ""),
+            tags_str, _QTC_LABELS["char"], book["title"],
+        ])
+        indexed.append(_QtcRow(
+            uid, "char", topic, "safe", hay.lower().encode(), title, path,
+            tags_str, [], "", " · ".join(note_parts), img_name, 160, 160,
+        ))
+
+    rec = {
+        "mtime": mt,
+        "id": _ANIMA_BOOK_ID,
+        "title": book["title"],
+        "type": "codex",
+        "author": "Anima-Wardrobe-V6",
+        "version": getattr(b, "_version", "6.x"),
+        "tree": [],
+        "entries": indexed,
+    }
+    _QTC_CACHE[_ANIMA_BOOK_ID] = rec
+    return rec
+
+
 def _qtc_read_meta() -> dict[str, Any]:
     codex_file = _safe_file(_QTC_DATA_DIR, "codexes.json")
     if not codex_file.is_file():
-        return {"books": [], "base_url": "https://assets.quicktagcloud.com", "img_prefix": "images"}
+        aw = _qtc_anima_meta_entry()
+        return {"books": [aw] if aw else [], "base_url": "https://assets.quicktagcloud.com", "img_prefix": "images"}
     mf = _safe_file(_QTC_DATA_DIR, "media.json")
     mt = (codex_file.stat().st_mtime_ns, mf.stat().st_mtime_ns if mf.is_file() else None)
     if _QTC_META_CACHE["mtime"] == mt and _QTC_META_CACHE["books"]:
-        return {**_QTC_META_CACHE, "books": [
-            {**b, "local_ok": (_QTC_DATA_DIR / (b["id"] + ".json")).is_file()}
+        out_books = [
+            {**b, "local_ok": True if b["id"] == _ANIMA_BOOK_ID else (_QTC_DATA_DIR / (b["id"] + ".json")).is_file()}
             for b in _QTC_META_CACHE["books"]
-        ]}
+        ]
+        if not any(b["id"] == _ANIMA_BOOK_ID for b in out_books):
+            aw = _qtc_anima_meta_entry()
+            if aw:
+                out_books.append(aw)
+        return {**_QTC_META_CACHE, "books": out_books}
     raw = json.loads(codex_file.read_text(encoding="utf-8"))
     items = raw.get("codexes") or raw.get("items") if isinstance(raw, dict) else raw
     if not isinstance(items, list):
@@ -1089,6 +1316,9 @@ def _qtc_read_meta() -> dict[str, Any]:
             "hasOriginal": bool(it.get("hasOriginal")),
             "local_ok": fp.is_file(),
         })
+    aw = _qtc_anima_meta_entry()
+    if aw and _ANIMA_BOOK_ID not in seen:
+        books.append(aw)
     result = {"mtime": mt, "books": books, "base_url": base_url, "img_prefix": img_prefix}
     _QTC_META_CACHE.update(result)
     return result
@@ -1316,6 +1546,8 @@ _QtcRow = namedtuple("_QtcRow", "id kind topic rating search title path tags cha
 
 def _qtc_load_book(book: dict) -> dict[str, Any]:
     book_id = book["id"]
+    if book_id == _ANIMA_BOOK_ID:
+        return _qtc_load_anima_book(book)
     if not re.fullmatch(r"[A-Za-z0-9_-]+", book_id):
         raise ValueError("非法法典 ID")
     fp = _safe_file(_QTC_DATA_DIR, f"{book_id}.json")
@@ -1387,6 +1619,11 @@ def _qtc_resolve_img_dir(book_id: str, img_name: str, aliases: list[str]) -> str
 def _qtc_image_info(meta: dict, book: dict, row: _QtcRow) -> dict:
     """Use the same local image and fallback for browser cards and combination slots."""
     img = row.image
+    if book["id"] == _ANIMA_BOOK_ID:
+        slug = re.sub(r"\.(webp|png|jpg|jpeg)$", "", img, flags=re.I)
+        if not slug or not re.fullmatch(r"[a-z0-9_]{1,120}", slug):
+            return {"image_url": "", "fallback_url": "", "img_local": False}
+        return {"image_url": f"/api/anima-wardrobe/img/thumb/{slug}", "fallback_url": "", "img_local": False}
     if not re.fullmatch(r"[A-Za-z0-9._-]+\.(webp|png|jpg|jpeg)", img, re.I):
         return {"image_url": "", "fallback_url": "", "img_local": False}
     img_dir = _qtc_resolve_img_dir(book["id"], img, book["aliases"])
@@ -1427,7 +1664,7 @@ def _qtc_list_payload(book_id: str, cat_path: str, q_str: str, rating: str, offs
         raise ValueError("尺度筛选项无效")
     want_band = _GRADE_BANDS.index(grade_key) if grade_key else -1
     # Put curated, single-subject references before full prompt collections.
-    priority = ["raven_composition", "composition_style", "kisegaeningyou", "qianteng"]
+    priority = ["raven_composition", "composition_style", "kisegaeningyou", "qianteng", _ANIMA_BOOK_ID]
     books.sort(key=lambda b: priority.index(b["id"]) if b["id"] in priority else len(priority))
     records, unavailable = _qtc_records(books)
     if not records and (books or not browse):
@@ -1455,7 +1692,14 @@ def _qtc_list_payload(book_id: str, cat_path: str, q_str: str, rating: str, offs
         avoid_mask |= _MIX_AVOID_BITS.get(_av, 0)
     want_path = [x for x in cat_path.split("/") if x] if cat_path else []
     tokens = [t.encode() for t in re.split(r"[\s,，]+", q_str.lower()) if t]
-    fav_uids = {uid for uid, n in _mx_notes().items() if n.get("fav")} if fav else None
+    if fav:
+        notes_map = _mx_notes()
+        fav_uids = {uid for uid, n in notes_map.items() if n.get("fav")}
+        for aw_uid in _qtc_anima_fav_uids():
+            if aw_uid not in notes_map or notes_map[aw_uid].get("fav", True):
+                fav_uids.add(aw_uid)
+    else:
+        fav_uids = None
     categories, topics, sources, ratings = Counter(), Counter(), Counter(), Counter()
     grade_counts = [0, 0, 0, 0]
     need_grade_facet = browse and (rating == "nsfw" or want_band >= 0)
@@ -2221,8 +2465,7 @@ def _load_wf_meta(name: str) -> dict[str, Any]:
                 else ("diffusion_models", "unet")
             )
             if (
-                root is not None
-                and not remote
+                not remote
                 and not name.startswith("/")
                 and ":" not in name
                 and ".." not in name.split("/")
@@ -4036,6 +4279,7 @@ _MIX_ADULT_EXCLUDE = re.compile(r"(?!)")
 
 def _mix_eligible(row, rating):
     text = ", ".join(filter(None, (row.tags, "\n\n".join(row.chars))))
+    text = _clean_nai_local_syntax(text)
     content = " ".join([*row.path, row.title, text])
     if rating != "nsfw" and _NSFW_PROMPT_NOISE_RE.search(content):
         return ""
@@ -4061,7 +4305,7 @@ _MIX_AXES = {
         "愤怒|生气|恼怒|angry|furious|scowl|scowling", "无表情|面无表情|expressionless|blank expression|neutral expression",
         "惊讶|震惊|surprised|shocked", "害怕|恐惧|scared|frightened",
     ],
-    "眼睛状态":["闭眼|闭着眼|双眼紧闭|closed eyes|eyes closed|eyes shut", "睁眼|睁大眼|open eyes|eyes open|wide eyes","眨眼|单眼闭|wink|winking|one eye closed"],
+    "眼睛状态":["闭眼|闭着眼|双眼紧闭|closed eyes|eyes closed|eyes shut", "睁眼|睁大眼|open eyes|eyes open|wide eyes","眨眼|单眼闭|wink|winking|one eye closed","半睁眼|半闭眼|迷离眼|half closed eyes|heavy lidded eyes|bedroom eyes"],
     "视线":["看向镜头|直视镜头|looking at viewer|looking at camera|eye contact", "移开视线|看向别处|looking away|averted gaze"],
     "手部动作":[
         "挥手|招手|waving|waving hand", "比心|heart hands|heart hands duo|making a heart",
@@ -4073,12 +4317,13 @@ _MIX_AXES = {
     "持物":["雨伞|撑伞|holding umbrella|holding an umbrella|holding parasol", "持剑|握剑|holding sword|holding a sword",
            "捧书|拿书|holding book|holding a book", "捧杯|拿杯|holding cup|holding a cup", "双手持|双手握|双手捧|holding with both hands|two handed grip"],
     "人数":["单人|独自|一个人|solo|alone|one person|single subject", "多人|双人|两人|情侣|合照|couple|group of people|multiple girls|multiple boys|two people|hugging another|duo"],
-    "景别":["面部特写|脸部特写|大特写|特写镜头|close up|closeup|extreme close up|face focus|headshot",
+    "景别":["面部特写|脸部特写|大特写|特写镜头|extreme close up|face focus|headshot",
           "全身|全身像|full body|fullbody|head to toe", "半身|上半身|upper body|waist up|bust shot","远景|远镜头|wide shot|long shot"],
     "俯仰角":["俯视|俯拍|鸟瞰|from above|high angle|bird's eye view|overhead view","仰视|仰拍|低角度|from below|low angle|worm's eye view","平视|eye level"],
     "朝向":["正面视角|正面照|front view|from front|facing viewer","背面视角|背对镜头|from behind|back view|facing away","侧面视角|侧面照|side view|profile view"],
-    "环境":["室内|屋内|卧室|客厅|教室|indoors|indoor|bedroom|living room|classroom|inside a room",
-          "室外|户外|露天|outdoors|outdoor|in a forest|on the beach|in the park"],
+    "环境":["室内|屋内|卧室|客厅|教室|indoors|indoor|bedroom|bed room|dark room|living room|classroom|inside a room",
+          "室外|户外|露天|outdoors|outdoor|in a forest|on the beach|in the park",
+          "无背景|纯白背景|空白背景|white background|no background visible|simple background|transparent background"],
     "时间":["夜晚|夜间|夜景|深夜|午夜|星空|night|nighttime|midnight|night sky|moonlight|starry sky",
           "白天|日间|正午|中午|午后|清晨|上午|day|daytime|daylight|noon|midday|afternoon|morning",
           "黄昏|日落|傍晚|夕阳|sunset|dusk", "日出|黎明|sunrise|dawn"],
@@ -4101,7 +4346,12 @@ _MIX_AXES["衣装"] += ["紧身衣|紧身服|连体衣|leotard|bodysuit|body sui
                     "裙装|百褶裙|半身裙|miniskirt|skirt","短裤|shorts","外套|夹克|jacket|overcoat"]
 _MIX_AXES["手部动作"] += ["爪形手势|爪子手势|claw pose|paw pose|pawing", "敬礼|saluting|salute"]
 _MIX_AXES["视线"] += ["回头|回眸|looking back|looking over shoulder", "低头看|looking down", "抬头看|looking up"]
-_MIX_AXES["景别"] += ["下半身|腿部特写|足部特写|lower body only|feet focus|foot focus|leg focus"]
+_MIX_AXES["景别"] += [
+    "下半身|腿部特写|私处特写|臀部特写|lower body|lower body only|pussy focus|crotch focus|ass focus|ass close up|hip focus|thigh focus|thigh close up|legs focus|leg focus|genital focus|panties focus|navel focus|stomach focus|groin focus",
+    "足部特写|足底特写|foot focus|feet focus|soles focus|pov feet|close up of feet|close up of soles|macro shot of feet|macro shot of soles|pov lower body",
+    "胸部特写|乳头特写|哺乳特写|nipple focus|breast focus|breasts focus|focus breasts|cleavage focus|upbreast|breastfeeding pov",
+    "腋下特写|armpit focus",
+]
 _MIX_COLORS = ("black 黑", "white 白", "red 红", "blue 蓝", "green 绿", "blonde blond 金",
                "pink 粉", "silver 银", "purple violet 紫", "brown 棕 褐", "gray grey 灰", "orange 橙")
 for _name, _en, _zh in (("发色","hair",("发","色头发","色长发","色短发","色发")), ("瞳色","eyes",("瞳","眸","色眼睛","色瞳孔"))):
@@ -4166,7 +4416,7 @@ def _mix_headcount(norm):
 
 
 def _mix_extract(text, topic="", title=""):
-    norm = text.lower().replace("_"," ").replace("-"," ")
+    norm = re.sub(r"[\u00a0\u200b\u3000]+", " ", str(text or "")).lower().replace("_"," ").replace("-"," ")
     facts = {}
     def add(axis,value):
         facts.setdefault(axis,set()).add(value)
@@ -4176,6 +4426,8 @@ def _mix_extract(text, topic="", title=""):
     for i, word in enumerate(words):
         if word not in _MIX_STARTS or (i and words[i-1] in ("not","no","without")):
             continue
+        if word == "closed" and i and words[i-1] == "half":
+            continue
         for n in (4,3,2,1):
             if i+n > len(words):
                 continue
@@ -4183,8 +4435,32 @@ def _mix_extract(text, topic="", title=""):
             if match:
                 add(*match)
                 break
-    label = title.lower().replace("_"," ").replace("-"," ")
+    label = re.sub(r"[\u00a0\u200b\u3000]+", " ", str(title or "")).lower().replace("_"," ").replace("-"," ")
     cues = norm + "\n" + label
+    if "半睁眼" in facts.get("眼睛状态",()):
+        facts["眼睛状态"].discard("闭眼")
+    if re.search(r"\b(?:close up|closeup)\b", norm) and not (facts.get("景别",set()) & {"下半身","足部特写","胸部特写","腋下特写","全身"}) and not re.search(r"\b(?:breast|boob|chest|nipple|pussy|crotch|ass|hip|thigh|leg|foot|feet|sole|hand|finger|mouth|navel|stomach|back|neck|armpit)\s*focus\b|\b(?:lower body|upper body|full body|cowboy shot|upbreast|breastfeeding pov|ass close up|pov lower body)\b", norm):
+        add("景别","面部特写")
+    if re.search(r"\b(?:standing sex|standing missionary|standing doggystyle)\b|站立(?:后入|性交|交合|插入)", cues):
+        add("身体姿势","站立")
+    if re.search(r"\b(?:bra pull|open bra|shirt lift|cleavage|paizuri|titjob|boobjob|nipple tweak|nipple pull|nipple torture|nipple penetration|breast grab|breast press|breasts squeezed together|groping breasts|breastfeeding pov|lactation)\b|乳交|揉胸|摸胸|掀衣露胸|哺乳", cues):
+        add("前胸动作","前胸")
+    if re.search(r"\b(?:bukkake|facial|cum on face|cum in mouth|cum on tongue|cum in nose|fellatio|deepthroat|blowjob|cunnilingus|fellatio gesture|drinking cum|drinking semen|drink seminal|pouring semen onto tongue|tongue out|shaded face|ahegao|cum bucket|excessive cum on hair|excessive cum on head|after fellatio)\b|颜射|口交|深喉|吐舌|阿黑颜|精液桶", norm):
+        add("面部动作","面部")
+    if re.search(r"\b(?:anal|anal beads|anal tug of war|vaginal|pussy|doggystyle|reverse doggystyle|doggy style|cowgirl|reverse cowgirl|missionary|mating press|dildo|horse dildo|insertion|penetration|spread legs|footjob|high heels|glass heels|transparent heels|shoe play|rubbing against pants|cum on foot|cum on feet|cum on shoes|barefoot|soles|foot focus|feet focus)\b|肛交|后入|骑乘|传教士|插入|假几把|假阳具|高跟鞋|足底|脚部", norm):
+        add("下身动作","下身")
+    if re.search(r"\b(?:cowgirl|reverse cowgirl|missionary|doggystyle|reverse doggystyle|doggy style|mating press|paizuri|titjob|boobjob|fellatio|blowjob|deepthroat|irrumatio|cunnilingus|vaginal|anal|penetration|imminent penetration|cum pool|cum bath|nipple penetration|buttjob|69|bukkake)\b", norm):
+        add("非足部体位","非足部")
+    if re.search(r"\bfemale pov\b", norm):
+        add("主观性别","女方主观")
+    if re.search(r"\b(?:on back|lying on back)\b|仰躺|仰卧", norm):
+        add("躺姿朝向","仰躺")
+    if re.search(r"\b(?:on swivel chair|on chair|sitting on chair)\b", norm):
+        add("坐具约束","椅上")
+    if re.search(r"\b(?:close up|closeup)\b", norm) and re.search(r"\bfull body\b", norm):
+        add("景别冲突","特写与全身")
+    if re.search(r"\blower body\b|\bpov lower body\b", norm) and re.search(r"\bupper body\b", norm):
+        add("景别冲突","上下身冲突")
     count = _mix_headcount(norm) or _mix_headcount(label)
     if count>1:
         add("出镜人数",count)
@@ -4246,7 +4522,7 @@ def _mix_catalog_facts(text, topic, title=""):
 def _mix_compare(a, b, check_clothes=True):
     hard, soft = set(), set()
     for axis in a.keys() & b.keys():
-        if axis in ("占手","动作范围","环境线索","环境需求","遮挡","衣装需求","服饰细节") or (axis=="衣装" and not check_clothes):
+        if axis in ("占手","动作范围","环境线索","环境需求","遮挡","衣装需求","服饰细节","前胸动作","面部动作","下身动作","非足部体位","主观性别","景别冲突","躺姿朝向","坐具约束") or (axis=="衣装" and not check_clothes):
             continue
         if a[axis] != b[axis]:
             if axis=="持物" and "双手持" not in a[axis] | b[axis]:
@@ -4266,6 +4542,8 @@ def _mix_compare(a, b, check_clothes=True):
         movement=y.get("身体姿势",set()) & _MIX_MOVING
         if crop & {"面部特写","半身"} and "腿部" in y.get("动作范围",()):
             hard.add("镜头未覆盖腿部动作")
+        if "下半身" in crop and (y.get("身体姿势",set()) & {"站立"}):
+            hard.add("下半身特写与站姿冲突")
         if "面部特写" in crop and movement:
             soft.add("景别与动作")
         if "主体活动" in x and "主体活动" not in y:
@@ -4381,13 +4659,15 @@ def _mix_catalog(records,rating,keys):
         if rating not in cache:
             groups={}
             for row in rec["entries"]:
-                if row.rating!=rating or row.kind not in _MIX_KINDS:
+                if row.kind not in _MIX_KINDS:
+                    continue
+                if row.rating != rating and not (book["id"] == _ANIMA_BOOK_ID and row.kind == "char" and rating == "nsfw"):
                     continue
                 text=_mix_eligible(row,rating)
                 if not text.strip():
                     continue
                 fp=_mix_signature(text)
-                band=_grade_band(_grade_evidence(text)) if rating=="nsfw" else -1
+                band=_grade_band(_grade_raw(text,row.title,row.topic)) if rating=="nsfw" else -1
                 groups.setdefault(row.kind,{}).setdefault(fp,_MixCandidate(
                     book,row,text,book["id"]+"/"+row.id,fp,_mix_family(row.title),0,band))
             cache[rating]=groups
@@ -4658,7 +4938,10 @@ def _mix_filter_groups(text, select, level=0):
             weight=re.search(r":-?\d+(?:\.\d+)?$",content) if opening=="(" else None
             tail=weight.group() if weight else ""
             value=_mix_filter_groups(content[:len(content)-len(tail)],select,level+1)
-            parts.extend([text[end:start],"\ue000"+str(len(groups))+"\ue001"])
+            if len(opening)>2:
+                parts.extend([text[end:start],",\ue000"+str(len(groups))+"\ue001,"])
+            else:
+                parts.extend([text[end:start],"\ue000"+str(len(groups))+"\ue001"])
             groups.append(opening+value+tail+op if value else "")
             end=m.end()
     parts.append(text[end:])
@@ -4676,9 +4959,13 @@ def _mix_filter_groups(text, select, level=0):
 
 
 def _mix_fields(s):
-    norm=" ".join(s.lower().replace("_"," ").replace("-"," ").split())
+    norm=" ".join(re.sub(r"[\u00a0\u200b\u3000]+"," ",str(s or "")).lower().replace("_"," ").replace("-"," ").split())
+    if re.search(r"\b(?:cum|semen|orgasm|ejaculation|squirting|pussy juice|creampie|bukkake|buttjob|paizuri|titjob|boobjob|fellatio|blowjob|deepthroat|irrumatio|cunnilingus|handjob|footjob|thighjob|masturbation|fingering|doggystyle|reverse doggystyle|cowgirl|missionary|mating press|vaginal|anal|penetration|intercourse|x ray|cross section|internal cumshot|bondage|shibari|bdsm|restrained|tied up|tied to|bound|bound wrists|bound ankles|handcuffed|water jet pussy|artificial vagina|onahole|drink seminal|drinking semen|drinking cum|pouring semen|cum bucket|bucket of semen|cum from condom|holding used condom|holding condom|horse dildo|fellatio gesture|handjob gesture|cunnilingus gesture|nipple torture|nipple tweak|nipple pull|touching nipples|breasts? press|breasts squeezed together|licking|licking pet bowl|penis|male masturbation|double fellatio|double handjob|cooperative paizuri|cooperative footjob|cooperative handjob|69|69 method|grabbing another's ass|asphyxiation|cumdrip|cum trail|cum bath|cum pool|cum bubble|cum overflow|ass to ass|male standing aside|penis on object|eating toast|footjob with|hand on penis|after vaginal|after rape|after sex|completely covered in)\b|精液|射精|高潮|潮吹|口交|乳交|足交|手交|后入|骑乘|传教士|束缚|捆绑|拘束|透视断面|飞机杯",norm):
+        return {"pose"}
+    if re.search(r"\b(?:shaded face|blushing face|flushed face|sweaty face|bury one's face|face down|face up)\b",norm):
+        return {"pose"}
     fields={k for k,pat in _MIX_RULES.items() if pat.search(norm)}
-    if re.search(r"\b(?:closed eyes|eyes closed|open eyes|wide eyes|one eye closed|face focus|face close up|facing viewer|hair (?:ornaments?|clips?|ribbons?|bows?|bands?))\b|闭眼|睁眼|脸部特写",norm):
+    if re.search(r"\b(?:closed eyes|eyes closed|open eyes|wide eyes|one eye closed|half closed eyes|face focus|face close up|facing viewer|hair (?:ornaments?|clips?|ribbons?|bows?|bands?))\b|闭眼|睁眼|脸部特写",norm):
         if not re.search(r"\b(?:girl|boy|hair color|horns|tail|ears)\b|角色|龙角|尾巴",norm):
             fields.discard("char")
     if "costume" in fields and "char" in fields and re.search(r"\b(?:scale|dragon|fox|cat|wolf) (?:armor|armour|outfit|costume|dress|clothes)\b",norm):
@@ -4698,17 +4985,28 @@ def _mix_fields(s):
 # independent target fingerprint, but retains the source UID and rating.
 _MIX_SOURCES={"native":0.0,"mixed":0.3,"even":0.5,"cross":0.8,"all":None}
 _CROSS_MIN=85
-_CROSS_VERSION="5"
+_CROSS_VERSION="8"
 _CROSS_SEP=re.compile(r"[,，;；、。\n|]+")
 _CROSS_LINK=re.compile(r"\s+(?=(?:wearing|dressed in|standing|sitting|walking|running|looking|holding|under|against|beside|at|in|on|with|while|and)\s)|(?=身穿|穿着|站在|坐在|看向|手持|背景为)")
-_CROSS_DISCARD=re.compile(r"[<>{}\[\]()]|::|(?:artist|character|copyright|source|negative|quality)\s*:|\b(?:without|no|not|bad anatomy|worst|low quality)\b|不要|避免|负面",re.I)
+_CROSS_DISCARD=re.compile(r"[<>{}\[\]()【】]|::|(?:artist|character|copyright|source|negative|quality)\s*:|\b(?:without|no|not|bad anatomy|worst|low quality)\b|不要|避免|负面",re.I)
 _CROSS_MERE=re.compile(
     r"(?:(?:\d+\s*)?(?:girls?|boys?|men|women|man|woman|character|people|solo|alone)|"
     r"body|face|skin|eyes?|hair|legs?|hands?|arms?|fingers?|pose|expression|gesture|"
     r"focus|view|shot|angle|layout|color|camera|background|scenery|light|lighting|shadow|"
     r"clothes|clothing|outfit|costume|uniform|frills?|lace|trim|plaid|sleeves?|"
+    r"on a girl|girl to|in the eyes\.?|on face\.?|hair color|skin tight|"
     r"人物|角色|衣服|衣装|构图|手势|动作|姿势|场景|背景|光线|镜头|视角|表情|头发|眼睛)")
-_CROSS_PERSON=re.compile(r"\b(?:hair|ponytails?|braids?|twintails?|horns?|wings?|tails?|ears?|bangs|elf|mermaid|fairy|knight|android|princess|angel|demon|cyborg|(?:fox|cat|dragon|wolf|rabbit) girl)\b|发型|长发|短发|马尾|龙角|尾巴|翅膀|兽耳|狐耳|猫耳|公主|精灵|骑士|龙娘|狐娘")
+_CROSS_PERSON=re.compile(r"\b(?:(?:long|short|medium|very long|blonde|black|white|silver|grey|gray|brown|red|pink|blue|green|purple|orange|yellow|multicolored|two tone|messy|wavy|curly|straight) hair|ponytails?|braids?|twintails?|bun|ahoge|horns?|wings?|tails?|(?:animal|cat|fox|dog|wolf|rabbit|bunny|elf|pointy|demon|horse|cow|mouse|bear|sheep|tiger|lion|kemono) ears?|bangs|elf|mermaid|fairy|knight|android|princess|angel|demon|cyborg|(?:fox|cat|dragon|wolf|rabbit) girl|(?:blue|red|green|brown|yellow|purple|pink|golden|amber|aqua|grey|gray|black|heterochromia) eyes)\b|发型|长发|短发|马尾|龙角|尾巴|翅膀|兽耳|狐耳|猫耳|精灵耳|公主|精灵|骑士|龙娘|狐娘")
+_CROSS_CHAR_BAN_RE=re.compile(
+    r"\b(?:stuffed|plush|toy|hug|between|grabbing|covering|touching|scale|focus|licking|hand|over shoulder|mouth|pull|pulling|mask|headwear|ornaments?|print|image|figurine|doll|plushie|costume|"
+    r"cum|semen|orgasm|ejaculation|sweat|blush|tears|saliva|drool|shaded|ahegao|rape|"
+    r"dildo|vibrator|tentacles?|ear sex|implied extra ears|extra ears|skin tight|ear piercing|pubic hair|"
+    r"penis|cock|testicles|erection|penis over face|male focus|"
+    r"strong man|black hair male|muscular|male|boy|boys|man|men|sex with|scars? on face|bruises? on face|"
+    r"same girl in different|inspired|style face|hair color|on a girl|girl to|in the eyes|on face|"
+    r"uneven eyes|constricted pupils|rolling eyes|empty eyes|shiny skin)\b"
+    r"|玩偶|抱枕|玩具|遮住|捂住|触摸|精液|高潮|汗水|流泪|触手|假阳具|假几把|强暴|伤疤|淤青|肌肉男",re.I)
+_CROSS_RAW_SKIP_RE=re.compile(r"\|\||(?:2koma|3koma|4koma|comic|split composition|two scenes side by side|same girl in different situations|double[- ]page spread|multiple views|character sheet|reference sheet)",re.I)
 _CROSS_COLORS=re.compile(r"^(?:light|dark|deep|bright) (?:blue|red|green|brown|blonde?|pink|purple|gray|grey|golden|black|white) ")
 _CROSS_GARMENT_DETAIL=re.compile(r"\b(?:trim|collar|buttons?|sleeves?|strap[s]?|frills?|ruffles?|pattern|print|lace)\b|衣领|袖口|纽扣")
 _CROSS_TAG_PREFIX=re.compile(r"^(?:(?:and|while|wearing|dressed in|with)\s+|身穿|穿着|背景为)",re.I)
@@ -4747,11 +5045,10 @@ def _cross_unit(tag):
     if not fields or len(norm)>96 or len(norm.split())>12:
         return ()
     key=next(iter(fields))
-    if key=="char" and re.search(
-            r"\b(?:stuffed|plush|toy|hug|between|grabbing|covering|touching|scale|focus|licking|hand|over shoulder|mouth|pull|pulling|mask|headwear|ornaments?|print|image|figurine|doll|plushie|costume)\b|玩偶|抱枕|玩具|遮住|捂住|触摸",norm):
+    if key=="char" and _CROSS_CHAR_BAN_RE.search(norm):
         return ()
     if key=="scene" and re.search(
-            r"\b(?:print|pattern|motif|embroidered|ornament|body|mouth|hands?|lips?|head|face|eye|holding|posing|wearer|character|on clothes|neck|feet|fingers?|badge|tattoo|hairclip|buttons?|necklace|boots?|dress|arms?)\b|图案|印花|纹身|花纹|嘴里|手中|嘴角|身体|角色|头戴",norm):
+            r"\b(?:print|pattern|motif|embroidered|ornament|body|mouth|hands?|lips?|head|face|eye|holding|posing|wearer|character|on clothes|neck|feet|fingers?|badge|tattoo|hairclip|buttons?|necklace|boots?|dress|arms?|pussy|penis|cock|vagina|bondage|restrained|orgasm|ejaculation|trembling)\b|图案|印花|纹身|花纹|嘴里|手中|嘴角|身体|角色|头戴|束缚|高潮",norm):
         return ()
     if key=="comp" and re.search(
             r"\b(?:docking|hem|sleeve|trim|mismatched|bang|legwear|clothing|outfit|eyes?|pupils?|hands? on|haircut|buttons?|facial|holding|top of head)\b|裙摆|衣领|染发|发型",norm):
@@ -4776,9 +5073,10 @@ def _cross_unit(tag):
 def _cross_fragments(row,raw):
     # Split at prompt boundaries before classifying. Preserve balanced NAI/SD
     # weights, but never convert negative weights into positive suggestions.
-    if len(raw)>32000:
+    if len(raw)>32000 or _CROSS_RAW_SKIP_RE.search(raw):
         return {}
-    clean=re.sub(r"(?<![\w.])(?:-\d+(?:\.\d+)?|0(?:\.0+)?)::(?:(?!::)[\s\S])*?::|\([^()]*:-\d+(?:\.\d+)?\)","",raw)
+    clean=re.sub(r"[\u00a0\u200b\u3000]+"," ",raw)
+    clean=re.sub(r"(?<![\w.])(?:-\d+(?:\.\d+)?|0(?:\.0+)?)::(?:(?!::)[\s\S])*?::|\([^()]*:-\d+(?:\.\d+)?\)","",clean)
     clean=clean.replace("|",", ")
     for _ in range(5):
         nxt=re.sub(r"\{([^{}]*)\}",r"\1",re.sub(r"\[([^\[\]]*)\]",r"\1",clean))
@@ -4806,7 +5104,7 @@ def _cross_fragments(row,raw):
     for key,values in candidates.items():
         # Never infer a new identity from one isolated attribute or mix two
         # distinct character prompts into the same identity.
-        if key=="char" and (len(values)<2 or len(row.chars)>1):
+        if key=="char" and (len(values)<3 or len(row.chars)>1):
             continue
         selected=dict(list(values.items())[:16])
         if wrapped:
@@ -4986,30 +5284,45 @@ def _mix_pools(records,rating,keys,mode,opts=None):
 
 _MIX_NEG_NAI_RE=re.compile(r"(?<![\w.])(?:-\d+(?:\.\d+)?|0(?:\.0+)?)::(?:(?!::)[\s\S])*?::")
 _MIX_STYLE_POLLUTE_RE=re.compile(
-    r"^(?:artist:|by\s+[a-z0-9_.\- ]+$)|"
-    r"\b(?:monochrome|greyscale|grayscale|sketch|rough sketch|lineart|comic|4koma|manga|"
-    r"pixel art|3d|cgi|photorealistic|photorealism|realistic|watercolor|oil painting|impasto|"
+    r"^(?:artist:|by\s+[a-z0-9_.\- ]+$|@[a-z0-9_.\-]+$)|"
+    r"\b(?:monochrome|greyscale|grayscale|sketch|rough sketch|lineart|comic|\d+koma|manga|\d+panel|"
+    r"(?:two|three|four|multiple|\d+)\s+(?:equal\s+)?panels?|panel\s*\d+|panel\s+borders?|comparison[- ]poster|non[- ]explicit|sheet\s+layout|turnaround|"
+    r"pixel art|3d|cgi|photorealistic|photorealism|realistic|watercolor|oil painting|impasto|palette knife|limited color palette|low contrast rendering|"
+    r"prominent character|clear character presence|character as primary subject|character[- ]environment integration|character situated within the environment|"
     r"chibi|retro artstyle|1980s|1990s|flat color|cel shading|"
     r"censored|mosaic censoring|mosaic|bar censor|pointless censoring|novelty censor|"
-    r"speech bubble|thought bubble|english text|japanese text|chinese text|korean text|"
+    r"speech bubble|thought bubble|expression bubble|english text|japanese text|chinese text|korean text|"
     r"watermark|signature|artist name|username|twitter username|patreon username|web address|sample|"
     r"video frame|film grain|motion blur|multiple views|split screen|reference sheet|character sheet|"
     r"white border|black border|letterboxed|pillarboxed|"
+    r"anatomical|emblem illustration|infographic|diagram|create a wide|unworn clothes|unworn shoes|pink nipple house wear|house wear|"
+    r"camel.?taur|quadrupedal|centaur|same girl in different situations|two scenes side by side|split composition|double[- ]page spread|"
+    r"two views|zoom layer|full body on one side|itasha|vehicle focus|oval vignette|elliptical dark vignette|vignette border|"
+    r"implied extra ears|out[- ]of[- ]frame censoring|focus on sex|heart effect:?|style face|inspired big eyes|guro|"
     r"masterpiece|best quality|very aesthetic|absurdres|newest|highres|amazing quality|year 202\d)\b"
-    r"|马赛克|打码|漫画格|对话框|气泡文字|水印|签名|多视图|设定图|视频截图|运动模糊", re.I)
+    r"|[\uac00-\ud7af]|\"\"|马赛克|打码|漫画格|对话框|气泡文字|水印|签名|多视图|设定图|视频截图|运动模糊", re.I)
 _MIX_SEX_ACT_RE=re.compile(
     r"\b(?:sex|vaginal|anal|intercourse|penetration|double penetration|triple penetration|"
     r"gangbang|threesome|foursome|group sex|tentacle sex|clothed sex|standing sex|spooning sex|"
-    r"cowgirl|reverse cowgirl|doggystyle|doggy style|missionary|from behind|sex from behind|"
+    r"cowgirl|reverse cowgirl|doggystyle|doggy style|missionary|sex from (?:behind|side|front|above|below)|vaginal from behind|anal from behind|"
     r"spitroast|mating press|suspended congress|amazon position|piledriver|prone bone|lotus position|"
     r"fellatio|blowjob|deepthroat|irrumatio|cunnilingus|anilingus|rimjob|paizuri|titjob|boobjob|"
-    r"handjob|footjob|thighjob|hairjob|tailjob|armpit sex|breast smother|masturbation|fingering|"
-    r"fisting|holding dildo|pov sex|pov crotch|imminent sex|imminent penetration|after sex|rape)\b"
+    r"handjob|footjob|thighjob|hairjob|tailjob|armpit sex|breast smother|masturbation|fingering|finger insertion|"
+    r"fisting|holding dildo|dildo under|horse dildo|pov sex|pov crotch|imminent sex|imminent penetration|after sex|rape|"
+    r"rubbing against pants|shoe play|foot on crotch|bulge in trousers|erect penis|large insertion|insertion from|"
+    r"breastfeeding pov|tentacles? in ears?|ear sex|chair dildo|tied to chair|cumdrip through|sex toy under|clothes grab)\b"
     r"|性交|性爱|做爱|插入|抽插|内射|中出|口交|深喉|乳交|足交|手交|股交|骑乘|后入|传教士|自慰|假阳具", re.I)
+_MIX_ZH_BRACKET_RE=re.compile(r"【([^【】]+)】(?:\s*[（(][^（）()]{1,18}[）)])?")
+_MIX_ZH_TAG_TAIL_RE=re.compile(r"[】\]][（(][^（）()]{1,18}[）)]")
+_MIX_TRIVIAL_POSE_RE=re.compile(r"^(?:cum|semen|blush|sweat|hands?|tears|orgasm|saliva|drool|nsfw|uncensored)(?:\s*,\s*(?:cum|semen|blush|sweat|hands?|tears|orgasm|saliva|drool|nsfw|uncensored))*$",re.I)
+_MIX_BROKEN_FRAG_RE=re.compile(r"^(?:\d+(?:\.\d+)?|girl to|on a girl|in the eyes\.?|on face\.?|hair[- ]color|heart effect:?|clothing|focus on sex)$|\bgirl to\b|legs around another|girl tremble",re.I)
 
 
 def _mix_project(key, item, opts, *, catalog=False):
-    raw=item["text"]
+    raw=re.sub(r"[\u00a0\u200b\u3000]+"," ",str(item["text"] or ""))
+    raw=re.sub(r"\.nsfw\b","",raw,flags=re.I)
+    raw=_MIX_ZH_BRACKET_RE.sub(r"\1",raw)
+    raw=_MIX_ZH_TAG_TAIL_RE.sub("",raw)
     title=item.get("title","")
     topic=item.get("topic","")
     cuts,hints=[],[]
@@ -5066,8 +5379,11 @@ def _mix_project(key, item, opts, *, catalog=False):
     def select(s,split=True):
         nonlocal own,unknown
         norm_s=s.replace("_"," ").replace("-"," ").strip()
-        if _MIX_STYLE_POLLUTE_RE.search(norm_s):
+        if _MIX_STYLE_POLLUTE_RE.search(norm_s) or _MIX_BROKEN_FRAG_RE.search(norm_s):
             cuts.append(["画风/画面污染净词",s])
+            return ""
+        if key!="char" and re.search(r"[\u4e00-\u9fff]",s) and re.search(r"[a-zA-Z]",s):
+            cuts.append(["中英混合脏备注",s])
             return ""
         fields=_mix_fields(s)
         if len(fields)>1 and split and not re.search(r"::|[(){}\[\]]",s):
@@ -5078,8 +5394,14 @@ def _mix_project(key, item, opts, *, catalog=False):
                     return s
                 return ", ".join(re.sub(r"^(?:and|with|while|wearing)\s+","",t,flags=re.I) for t in kept)
         others=fields-{key}
-        if has_pose and key in ("char","costume","comp") and _MIX_SEX_ACT_RE.search(norm_s):
+        if has_pose and key in ("char","costume","comp","scene") and _MIX_SEX_ACT_RE.search(norm_s):
             cuts.append(["跨槽体位冲突（由姿势槽接管）",s])
+            return ""
+        if key=="scene" and (re.search(r"\([^()]{2,36}\)",s) or re.search(r"\b(?:bocchi the rock!?|wuthering waves|genshin impact|blue archive|azur lane|arknights|honkai|fate/grand order|female rover|sigrika)\b",norm_s,re.I)):
+            cuts.append(["场景槽排除角色/作品名",s])
+            return ""
+        if key=="comp" and "char" in opts["active"] and re.fullmatch(r"faceless|faceless female|faceless girl",norm_s,re.I):
+            cuts.append(["有角色卡时排除无脸标签",s])
             return ""
         if key=="char":
             # The role anchors identity. Strip conflicting scene/comp/pose when active.
@@ -5132,6 +5454,9 @@ def _mix_project(key, item, opts, *, catalog=False):
         ratio=len(cuts)/max(1,own+len(cuts))
         score-=min(35,round(26*ratio)+min(9,len(cuts)//4))
         hints.append("已提取"+_MIX_ORIGIN[key])
+    if key=="pose" and _MIX_TRIVIAL_POSE_RE.fullmatch(output.strip()) and len(cuts)>=1:
+        hints.append("投影后仅剩泛词，缺少有效动作")
+        return _MIX_PART("" if catalog else raw,{} if catalog else _mix_extract(raw,topic,title),0,cuts,hints)
     if key=="pose" and _MIX_EFFECT.search((raw+" "+title).lower()) and (len(cuts)>own or "服装状态" in _mix_extract(raw,"",title)):
         score=min(score,58)
         hints.append("主要内容为特效或衣装变化")
@@ -5165,8 +5490,24 @@ def _mix_issues(k, part, j, other, opts):
         if ("夜晚" in a.get("时间",()) and "日光" in b.get("光源",())) or (
                 "白天" in a.get("时间",()) and "月光" in b.get("光源",())):
             hard.add("时间与光源")
-        if "下半身" in a.get("景别",()) and any(axis in b for axis in ("表情","视线","眼睛状态")):
-            hard.add("镜头未覆盖面部")
+        if "下半身" in a.get("景别",()) and any(axis in b for axis in ("表情","视线","眼睛状态","面部动作","手部动作","前胸动作")):
+            hard.add("镜头未覆盖面部或前胸")
+        if "足部特写" in a.get("景别",()) and ("非足部体位" in b or "前胸动作" in b or "面部动作" in b):
+            hard.add("足部特写与非足部体位冲突")
+        if "腋下特写" in a.get("景别",()) and ("面部动作" in b or "下身动作" in b or "非足部体位" in b):
+            hard.add("腋下特写与体位冲突")
+        if "女方主观" in a.get("主观性别",()) and ("面部动作" in b or "前胸动作" in b):
+            hard.add("女方主观视角与口胸动作冲突")
+        if "胸部特写" in a.get("景别",()) and (any(axis in b for axis in ("下身动作","面部动作")) or "腿部" in b.get("动作范围",())):
+            hard.add("胸部特写与下身或面部动作冲突")
+        if "面部特写" in a.get("景别",()) and "下身动作" in b:
+            hard.add("面部特写与下身动作冲突")
+        if "第一人称" in a.get("摄影视角",()) and "全身" in b.get("景别",()):
+            hard.add("第一人称与全身镜头冲突")
+        if "背面视角" in a.get("朝向",()) and ("前胸动作" in b or "面部动作" in b or "仰躺" in b.get("躺姿朝向",())):
+            hard.add("背面视角与正面/仰躺冲突")
+        if "站立" in a.get("身体姿势",()) and "椅上" in b.get("坐具约束",()):
+            hard.add("站立动作与椅上场景冲突")
         if "面部特写" in a.get("景别",()) and "手部动作" in b:
             soft.add("镜头与手势")
         if "室内" in a.get("环境",()) and "飞行" in b.get("身体姿势",()):
@@ -5174,8 +5515,8 @@ def _mix_issues(k, part, j, other, opts):
         if "水中" in a.get("环境需求",()) and "陆地" in b.get("地形",()):
             if "水域" not in b.get("环境线索",()):
                 hard.add("动作需要水域")
-        if "面部" in a.get("遮挡",()) and any(axis in b for axis in ("表情","视线","眼睛状态")):
-            hard.add("面部遮挡与表情")
+        if "面部" in a.get("遮挡",()) and any(axis in b for axis in ("表情","视线","眼睛状态","面部动作")):
+            hard.add("面部遮挡与表情或口部动作")
         if "手部" in a.get("遮挡",()) and ("手部动作" in b or "持物" in b):
             hard.add("手部遮挡与动作")
         if "裙摆" in a.get("衣装需求",()) and "衣装" in b and "裙摆" not in b.get("服饰细节",()):
@@ -5194,6 +5535,10 @@ def _mix_internal(part):
         return ["闭眼与视线"]
     if "多人" in facts.get("人数",()) and "单人" in facts.get("人数",()):
         return ["人数"]
+    if "景别冲突" in facts:
+        return ["景别自相矛盾"]
+    if "第一人称" in facts.get("摄影视角",()) and "全身" in facts.get("景别",()):
+        return ["第一人称与全身冲突"]
     axes=["时间","俯仰角","天气","环境","摄影视角"]
     if "多人" not in facts.get("人数",()):
         axes+=["身体姿势","眼睛状态","腿部姿势"]
@@ -5353,7 +5698,7 @@ def _mix_deal(key,pool,opts,locked,exclude):
             mass=Counter()
             factors={}
             for (name,band),cards in buckets.items():
-                factors[name,band]=math.sqrt(_grade_factor(mx,grade_mode,band)) if band>=0 else 1.
+                factors[name,band]=math.sqrt(_grade_factor(mx,grade_mode,band,key)) if band>=0 else 1.
                 sizes[name]+=len(cards)
                 mass[name]+=len(cards)*factors[name,band]
             for (name,band),cards in buckets.items():
@@ -5380,6 +5725,8 @@ def _mix_deal(key,pool,opts,locked,exclude):
                         continue
                     if p.quality < {70:60,80:70,90:75,95:88}[opts["threshold"]]:
                         continue
+                    if p.text and _mix_signature(p.text) in opts.get("projBlocked",()):
+                        continue
                 weight=1
                 if pref!="normal":
                     if pref!="cycle":
@@ -5394,7 +5741,15 @@ def _mix_deal(key,pool,opts,locked,exclude):
                     weight*=0.04
                 if mx:
                     weight*=_mx_default_weight(c,key,mx["notes"].get(c.uid,{}),opts)
-                    weight*=_grade_weight(mx,key,c,p)
+                    # Bucket already weighted by sqrt(grade_factor) on raw band; apply only sqrt here to avoid factor^1.5 collapse.
+                    gw=_grade_weight(mx,key,c,p)
+                    weight*=math.sqrt(gw) if (grade_mode!="any" and c.row.rating=="nsfw") else gw
+                    if key=="pose" and mx.get("castMode","any")=="any" and mx.get("privateSoloChar"):
+                        if _mx_cast_kind(c.text)=="multi":
+                            weight*=0.02
+                    if key=="costume" and c.text.count(",")<=1 and len(c.text)<24:
+                        # Dampen ultra-short generic tags like bare "naked shirt" so rich outfits show up evenly.
+                        weight*=0.35
                     if not c.purity and c.uid in mx["notes"] and mx["notes"][c.uid].get("topic"):
                         card["topic"]=mx["notes"][c.uid]["topic"]
                     if p and cfg.get("theme") in ("harmony","creative"):
@@ -5636,7 +5991,7 @@ def _mx_catalog(notes,records,rating,keys,mode,opts):
                     continue
                 fp=_mix_signature(seg)
                 entry=row._replace(chars=[]) if mine.get(k) and k==origin else row
-                band=_grade_band(_grade_evidence(seg)) if rating=="nsfw" else -1
+                band=_grade_band(_grade_raw(seg,row.title,row.topic) if not purity else _grade_evidence(seg)) if rating=="nsfw" else -1
                 pools[k][fp]=_MixCandidate(book,entry,seg,uid,fp,_mix_family(r.title),purity,band)
     return pools
 
@@ -5668,23 +6023,23 @@ _GRADE_EXPLICIT = re.compile(
     r"\b(?:sex|vaginal|anal|intercourse|penetration|double penetration|triple penetration|"
     r"gangbang|threesome|foursome|group sex|hetero|yuri sex|tentacle sex|"
     r"imminent sex|imminent penetration|after sex|clothed sex|standing sex|spooning sex|"
-    r"cowgirl|reverse cowgirl|doggystyle|doggy style|missionary|from behind|spitroast|"
+    r"cowgirl|reverse cowgirl|doggystyle|doggy style|missionary|sex from behind|vaginal from behind|anal from behind|penetration from behind|spitroast|"
     r"mating press|suspended congress|amazon position|piledriver|prone bone|lotus position|"
-    r"straddling sex|grinding|fellatio|blowjob|deepthroat|irrumatio|cunnilingus|anilingus|"
+    r"straddling sex|cooperative grinding|grinding pussy|grinding against|fellatio|blowjob|deepthroat|irrumatio|cunnilingus|anilingus|"
     r"rimjob|paizuri|titjob|boobjob|handjob|footjob|thighjob|hairjob|tailjob|armpit sex|"
-    r"breast smother|oral|creampie|internal cumshot|cumshot|facial|bukkake|ejaculation|"
+    r"breast smother|oral sex|creampie|internal cumshot|cumshot|facial cumshot|bukkake|ejaculation|"
     r"cum in pussy|cum in mouth|cum in ass|cum on breasts|cum on face|cum on body|"
-    r"cum overflow|cumdrip|cum pool|cum string|excessive cum|cum|masturbation|fingering|"
+    r"cum overflow|cumdrip|cum pool|cum string|excessive cum|cum|masturbation|fingering|finger insertion|vaginal insertion|anal insertion|"
     r"fisting|dildo|vibrator|sex toy|anal beads|butt plug|orgasm|ahegao|fucked silly|"
     r"squirting|female ejaculation|climax|rape|non consensual)\b"
     r"|性交|性爱|做爱|插入|抽插|内射|中出|口交|深喉|乳交|足交|手交|股交|骑乘|后入|传教士|"
-    r"颜射|射精|精液|自慰|手指插入|高潮|潮吹|阿黑颜|触手交|群交|轮奸|强奸|假阳具|震动棒|跳蛋|肛塞", re.I)
+    r"颜射|射精|精液|自慰|手指插入|指交|高潮|潮吹|阿黑颜|触手交|群交|轮奸|强奸|假阳具|震动棒|跳蛋|肛塞", re.I)
 _GRADE_HEAVY = re.compile(
     r"\b(?:pussy|vagina|vulva|clitoris|labia|anus|penis|cock|testicles|erection|genitals?|"
-    r"spread pussy|spread legs|presenting|pussy juice|wet pussy|precum|semen|lactation|"
-    r"breast milk|groping|breast grab|ass grab|fondling|molestation|nipple tweak|nipple pull|"
-    r"spanking|bondage|shibari|bdsm|leash|collar|ball gag|blindfold|tentacles|futanari|"
-    r"explicit|uncensored|x ray|cross section|internal|panties aside|clothes lift|skirt lift|"
+    r"spread pussy|spread legs|presenting (?:pussy|ass|breasts|anus)|pussy juice|wet pussy|precum|semen|lactation|"
+    r"breast milk|groping|breast grab|ass grab|fondling|molestation|nipple tweak|nipple pull|hand on crotch|"
+    r"spanking|bondage|shibari|bdsm|leash|(?:slave|dog|metal|leather|shock|electric|spiked) collar|ball gag|blindfold|tentacles|futanari|"
+    r"(?<!non )(?<!not )explicit|uncensored|x ray|cross section|internal cumshot|panties aside|clothes lift|skirt lift|"
     r"public nudity|exhibitionism)\b"
     r"|私处|阴户|小穴|阴蒂|阴茎|阳具|肉棒|生殖器|露阴|掰穴|爱液|淫水|母乳|揉胸|摸胸|爱抚|"
     r"前戏|束缚|调教|紧缚|捆绑|触手|露骨|透视断面|内窥|掀裙|拨开内裤", re.I)
@@ -5705,6 +6060,7 @@ _GRADE_NEG = re.compile(r"(?<![\w.])(?:-\d+(?:\.\d+)?|0(?:\.0+)?)::(?:(?!::)[\s\
 
 
 def _grade_normal(text):
+    text=re.sub(r"[\u00a0\u200b\u3000]+"," ",str(text or ""))
     if "-" in text or "::" in text:
         text=_GRADE_NEG.sub(" ",text)
     return text.lower().replace("_"," ").replace("-"," ")
@@ -5804,7 +6160,15 @@ def _grade_config(cfg):
     targets={}
     for k in _MIX_KINDS:
         rule=rules.get(k,{})
-        val=rule.get("intensity") or mode
+        explicit_rule=rule.get("intensity")
+        # Global intensity drives pose (full) and costume (gentle); orthogonal slots (char/comp/scene)
+        # stay "any" unless explicitly overridden per-slot so 98% of clean characters/cameras/backgrounds are never starved.
+        if explicit_rule:
+            val=explicit_rule
+        elif k in ("char","comp","scene"):
+            val="any"
+        else:
+            val=mode
         if val not in (*_GRADE_PRESETS,"custom"):
             raise ValueError("槽位尺度无效")
         targets[k]=val
@@ -5837,12 +6201,16 @@ def _grade_candidate(c,k):
     return True
 
 
-def _grade_factor(mx,mode,band):
+def _grade_factor(mx,mode,band,key=None):
     values=_GRADE_PRESETS.get(mode)
     if values is None:
         values=_grade_weights_norm(mx["settings"].get("intensityWeights")) or _GRADE_DEFAULT_WEIGHTS
     top=max(values) or 1
-    return max(.005,values[band]/top)
+    raw=values[band]/top
+    if key=="costume":
+        # Keep costume preference smooth so rich outfits aren't drowned out by 2-word explicit cards like naked shirt.
+        return max(.35,math.sqrt(max(.04,raw)))
+    return max(.02,raw)
 
 
 def _grade_weight(mx,k,c,part):
@@ -5852,7 +6220,7 @@ def _grade_weight(mx,k,c,part):
     text=part.text if part is not None else c.text
     if not text:
         return 1
-    return _grade_factor(mx,mode,_grade_band(_grade_evidence(text)))
+    return _grade_factor(mx,mode,_grade_band(_grade_evidence(text)),k)
 
 
 def _grade_counts(mx,hist,b):
@@ -5930,9 +6298,9 @@ def _mx_default_weight(c,key,note,opts):
             want_o=preset[3]
             if co:
                 if co==want_o:
-                    bias*=6.0 if (target_aspect=="wide" and h>0 and w/h>=1.5) else 4.5
+                    bias*=3.8 if (target_aspect=="wide" and h>0 and w/h>=1.5) else 3.2
                 else:
-                    bias*=0.22
+                    bias*=0.35
     return bias
 
 
@@ -6050,27 +6418,50 @@ _MIX_AVOID_BITS={"futa":1,"yaoi":2,"beast":4,"guro":8}
 _MIX_CAST_MODES=("any","solo","couple","multi")
 _MIX_CAST_MULTI_RE=re.compile(
     r"\b(?:threesome|foursome|gangbang|group sex|orgy|double penetration|triple penetration|spitroast|"
-    r"2girls|3girls|4girls|multiple girls|2boys|3boys|multiple boys|mmf|ffm|harem|bukkake|3p|4p)\b"
-    r"|群交|多人|双女|3p|4p|轮奸|夹击|三人|四人|后宫",re.I)
+    r"2\s*girls|2\s*grils|3\s*girls|4\s*girls|multiple girls|2\s*boys|3\s*boys|multiple boys|mmf|ffm|harem|bukkake|3p|4p|"
+    r"yuri|lesbian|scissoring|tribadism|cooperative grinding)\b"
+    r"|群交|多人|双女|百合|3p|4p|轮奸|夹击|三人|四人|后宫",re.I)
 _MIX_CAST_COUPLE_RE=re.compile(
-    r"\b(?:1boy|hetero|male focus|faceless male|penis|cock|testicles|erection|"
+    r"\b(?:1\s*boy|hetero|male focus|faceless male|male standing|penis|cock|testicles|erection|"
     r"vaginal|anal|intercourse|penetration|sex|standing sex|clothed sex|spooning sex|"
     r"cowgirl|reverse cowgirl|doggystyle|doggy style|missionary|mating press|amazon position|"
     r"piledriver|prone bone|lotus position|suspended congress|sex from behind|"
     r"fellatio|blowjob|irrumatio|cunnilingus|paizuri|titjob|boobjob|"
     r"handjob|footjob|thighjob|creampie|internal cumshot|pov sex|pov crotch|"
-    r"imminent sex|imminent penetration|girl on top|male pubic hair|size difference)\b"
-    r"|男女|一男一女|双人|情侣|插入|抽插|后入|骑乘|传教士|口交|乳交|足交|手交|内射|中出|性交|性爱|做爱|肉棒|阴茎",re.I)
-_MIX_CAST_PARTNER_HARD_RE=re.compile(r"\b(?:1boy|hetero|faceless male|penis|cock|testicles|male pubic hair)\b|男女|一男一女|男性",re.I)
-_MIX_CAST_TOY_SOLO_RE=re.compile(r"\b(?:dildo|vibrator|sex toy|masturbation|solo)\b|假阳具|假几把|震动棒|自慰|单人",re.I)
+    r"imminent sex|imminent penetration|girl on top|male pubic hair|size difference|"
+    r"couple|holding hands|hugging|embrace|kissing|french kiss|bridal carry|princess carry|lap pillow|kabedon|piggyback|arm in arm|hand in hand|headpat|forehead kiss|romantic)\b"
+    r"|男女|一男一女|双人|情侣|插入|抽插|后入|骑乘|传教士|口交|乳交|足交|手交|内射|中出|性交|性爱|做爱|肉棒|阴茎|拥抱|牵手|亲吻|壁咚|公主抱|膝枕|约会",re.I)
+_MIX_CAST_PARTNER_HARD_RE=re.compile(r"\b(?:1\s*boy|hetero|faceless male|male standing|penis|cock|testicles|male pubic hair|couple)\b|男女|一男一女|男性|情侣",re.I)
+_MIX_CAST_TOY_SOLO_RE=re.compile(r"\b(?:dildo|vibrator|sex toy|masturbation|strap on|fellatio gesture|handjob gesture|cunnilingus gesture)\b|假阳具|假几把|震动棒|自慰|手势",re.I)
+_MIX_SOLO_FORBID_RE=re.compile(
+    r"\b(?:penis|cock|testicles|erection|1\s*boy|2\s*boys|3\s*boys|multiple boys|male silhouette|penis silhouette|pov penis|faceless male|strong man|black hair male|male hand|sex with a boy|boy sandwich|hetero|"
+    r"2\s*girls|2\s*grils|3\s*girls|multiple girls|group sex|gangbang|threesome|foursome|yuri|lesbian|"
+    r"grabbing from behind|after fellatio|large insertion|insertion from|sex from (?:behind|side|front|above|below)|hands on another|another's|imminent rape|imminent gangbang)\b"
+    r"|肉棒|阴茎|阳具|男根|男女|一男一女|群交|双女|百合|肌肉男|强暴",re.I)
 _MIX_STILL_LIFE_RE=re.compile(
-    r"\b(?:no humans|still life|clothes hanger|hanging clothes|figure|figurine|transparent background|product photo|clothes only)\b"
+    r"\b(?:no humans|still life|clothes hanger|hanging clothes|unworn clothes|unworn|figure|figurine|transparent background|product photo|clothes only|anatomical|emblem illustration|create a wide)\b"
     r"|无人|静物|衣架|挂着的衣服|手办",re.I)
+_MIX_COUPLE_BAD_COMP_RE=re.compile(
+    r"\b(?:ass focus|ass close[- ]up|focus ass|pussy focus|crotch focus|navel focus|nipple focus|breastfeeding pov|head out of frame|out[- ]of[- ]frame censoring|feet focus|foot focus|soles focus|macro shot|close-up of feet|close up of feet|close-up of soles|cropped|camel.?taur|quadrupedal|centaur)\b"
+    r"|足底特写|足部特写|大特写|乳头特写|哺乳特写|头部出框",re.I)
+_MIX_BAD_COMP_CARD_RE=re.compile(
+    r"\b(?:multiple views|two views|zoom layer|full body on one side|itasha|vehicle focus|oval vignette|elliptical dark vignette|vignette border|pov from shoes|2koma|3koma|4koma|comic|expression bubble|guro)\b"
+    r"|差分|多视角|痛车|四格|鞋内视角|照片对比|对比图|斩首",re.I)
+_MIX_NONHUMAN_CHAR_RE=re.compile(
+    r"\b(?:1cat|1dog|animal focus|meme|furry|crystal body|crystal skin|gemstone|green gemstone|monster girl|jack-o' challenge|no humans|no human|"
+    r"futanari|futa with female|implied futanari|"
+    r"mechabare|humanoid robot|robot joints|mechanical breasts|mechanical neck|blood skeleton|dismemberment|dissected body|organs|decaying|no skin|horror|bloody)\b"
+    r"|变成猫|宝石躯体|血盆大口|扶她|扶他|空腔机娘|机娘",re.I)
+_MIX_BAD_SCENE_CARD_RE=re.compile(
+    r"\b(?:blood on water|blood in water|blood splatter|dismemberment|corpse|gore|cemetery|evil ritual|lactation pool)\b|割腕自杀|自杀|尸体|血腥",re.I)
+_MIX_HAIR_COLOR_SCAN_RE=re.compile(r"\b(black|brown|blonde|blond|white|silver|grey|gray|pink|red|blue|aqua|cyan|green|purple|violet|orange|yellow)\s+hair\b",re.I)
+_MIX_COUPLE_BAD_COSTUME_RE=re.compile(
+    r"\b(?:strap-on|strap on|yuri|lesbian|unworn clothes|unworn)\b|百合|绑带假阳具",re.I)
 
 
 @functools.lru_cache(maxsize=65536)
 def _mx_cast_kind(text):
-    t=text.replace("_"," ").replace("-"," ")
+    t=re.sub(r"[\u00a0\u200b\u3000]+"," ",str(text or "")).replace("_"," ").replace("-"," ")
     if _MIX_CAST_MULTI_RE.search(t):
         return "multi"
     if _MIX_CAST_COUPLE_RE.search(t):
@@ -6082,18 +6473,18 @@ def _mx_cast_kind(text):
 
 @functools.lru_cache(maxsize=65536)
 def _mx_is_still_life(text):
-    return bool(_MIX_STILL_LIFE_RE.search(text.replace("_"," ").replace("-"," ")))
+    return bool(_MIX_STILL_LIFE_RE.search(re.sub(r"[\u00a0\u200b\u3000]+"," ",str(text or "")).replace("_"," ").replace("-"," ")))
 _MIX_AVOID_RES={
     "futa":re.compile(r"\b(?:futanari|futa|shemale|hermaphrodite|dickgirl|futa on female|futa on male|futa with female)\b|扶她|扶他|双性人|人妖",re.I),
     "yaoi":re.compile(r"\b(?:yaoi|bara|2boys|3boys|multiple boys|boys love|gay|otoko no ko|crossdressing|femboy|trap|gay sex)\b|男同|耽美|伪娘|扶男|基佬|男男",re.I),
-    "beast":re.compile(r"\b(?:bestiality|zoophilia|horse|horse penis|stallion|dog|canine|pig|boar|orc|goblin|minotaur|monster|insect|bug|worm|slug|slime|tentacles|tentacle sex|interspecies)\b|兽交|人兽|马下|马屌|马茎|犬交|哥布林|兽人|触手|虫奸|异种|魔物奸",re.I),
-    "guro":re.compile(r"\b(?:guro|gore|blood|blood on face|blood splatter|bleeding|wound|amputee|decapitation|dismemberment|corpse|necrophilia|snuff|horror|scatology|scat|feces|vomit|ryona|torture)\b|血腥|猎奇|恐怖|断肢|尸体|呕吐|排泄|重口|虐杀|凌虐",re.I),
+    "beast":re.compile(r"\b(?:bestiality|zoophilia|horse|horse penis|stallion|dog|canine|pig|boar|orc|goblin|minotaur|camel.?taur|centaur|quadrupedal|monster|insect|bug|worm|slug|slime|tentacles|tentacle sex|interspecies)\b|兽交|人兽|马下|马屌|马茎|马根|犬交|哥布林|兽人|触手|虫奸|异种|魔物奸|半人马",re.I),
+    "guro":re.compile(r"\b(?:guro|gore|blood|blood on face|blood splatter|bleeding|wound|amputee|decapitation|dismemberment|corpse|necrophilia|snuff|horror|scatology|scat|feces|shitting|shit\b|defecat\w*|poop\w*|vomit|ryona|torture)\b|血腥|猎奇|恐怖|断肢|尸体|呕吐|排泄|重口|虐杀|凌虐",re.I),
 }
 
 
 @functools.lru_cache(maxsize=65536)
 def _mx_avoid_mask(text):
-    t=text.replace("_"," ").replace("-"," ")
+    t=re.sub(r"[\u00a0\u200b\u3000]+"," ",str(text or "")).replace("_"," ").replace("-"," ")
     mask=0
     for name,bit in _MIX_AVOID_BITS.items():
         if _MIX_AVOID_RES[name].search(t):
@@ -6129,7 +6520,11 @@ def _mx_setup(b):
     if rating not in _MIX_LOCKS or not isinstance(keys,list) or not set(keys).issubset(_MIX_KINDS):
         raise ValueError("抽取条件无效")
     mx={"settings":cfg,"reference":b.get("reference",{}),"variant":b.get("variant",""),
-        "held":set(),"pools":{},"notes":{},"learned":Counter(),"ratings":{}}
+        "held":set(),"heldProj":set(),"pools":{},"notes":{},"learned":Counter(),"ratings":{}}
+    fixed_char=(b.get("fixed") or {}).get("char")
+    if isinstance(fixed_char,dict) and fixed_char.get("source")=="private":
+        fc_txt=str(fixed_char.get("text") or "").lower()
+        mx["privateSoloChar"]=bool(re.search(r"\b(?:1girl|solo)\b",fc_txt) and not re.search(r"\b(?:2girls|3girls|multiple girls|1boy)\b",fc_txt))
     if not keys:
         return mx,{}
     if not isinstance(cfg.get("rules",{}),dict) or not isinstance(mx["reference"],dict):
@@ -6196,7 +6591,7 @@ def _mx_setup(b):
                 or rule.get("topics") or rule.get("groups") or rule.get("origin")
                 or rule.get("pool") in ("crossOnly","native")
             )
-            cast_filter=cast_mode!="any" and k in ("pose","costume","comp","scene")
+            cast_filter=(cast_mode!="any" and k in ("char","pose","costume","comp","scene")) or k in ("comp","char","scene")
             src_pool=pools[k]
             if not rule_filters and not has_note_filters and not learn and not avoid_mask and not cast_filter and k not in mx["pools"]:
                 mx["pools"][k]=src_pool
@@ -6211,12 +6606,42 @@ def _mx_setup(b):
                         mx["learned"][c.row.topic]+={"like":1,"less":-1}.get(notes.get(c.uid,{}).get("vote"),0)
                     if not _mx_allowed(c,k,rule,notes,terms,tick):
                         continue
+                    norm_c_text=re.sub(r"[\u00a0\u200b\u3000]+"," ",c.text).replace("_"," ").replace("-"," ")
+                    if k=="comp" and _MIX_BAD_COMP_CARD_RE.search(norm_c_text+" "+c.row.title):
+                        fb.setdefault(fp,c)
+                        continue
+                    if k=="scene" and not rule.get("include") and _MIX_BAD_SCENE_CARD_RE.search(norm_c_text+" "+c.row.title):
+                        fb.setdefault(fp,c)
+                        continue
+                    if k=="char" and not rule.get("include"):
+                        if _MIX_NONHUMAN_CHAR_RE.search(norm_c_text+" "+c.row.title):
+                            fb.setdefault(fp,c)
+                            continue
+                        if cast_mode!="multi" and len({m.lower().replace("blond","blonde").replace("gray","grey") for m in _MIX_HAIR_COLOR_SCAN_RE.findall(norm_c_text)})>=3:
+                            fb.setdefault(fp,c)
+                            continue
+                    if cast_mode=="solo" and k in ("char","comp","costume","scene") and _MIX_SOLO_FORBID_RE.search(norm_c_text):
+                        fb.setdefault(fp,c)
+                        continue
                     if cast_mode in ("couple","multi") and k in ("costume","comp","scene") and _mx_is_still_life(meta_txt):
                         fb.setdefault(fp,c)
                         continue
+                    if cast_mode in ("couple","multi") and k=="comp" and _MIX_COUPLE_BAD_COMP_RE.search(norm_c_text):
+                        fb.setdefault(fp,c)
+                        continue
+                    if cast_mode=="couple" and k=="costume" and _MIX_COUPLE_BAD_COSTUME_RE.search(meta_txt):
+                        fb.setdefault(fp,c)
+                        continue
                     if cast_mode!="any" and k=="pose":
-                        ck=_mx_cast_kind(meta_txt)
-                        ok=(ck=="solo") if cast_mode=="solo" else (ck=="couple") if cast_mode=="couple" else (ck=="multi")
+                        ck_text=_mx_cast_kind(c.text)
+                        ck_meta=_mx_cast_kind(meta_txt)
+                        if cast_mode=="solo":
+                            ok=(ck_meta=="solo" and not _MIX_SOLO_FORBID_RE.search(c.text.replace("_"," ").replace("-"," ")))
+                        elif cast_mode=="couple":
+                            # 必须正文是双人互动且标题/正文均非双女百合/多人
+                            ok=(ck_text=="couple" and ck_meta!="multi")
+                        else:
+                            ok=(ck_text=="multi")
                         if not ok:
                             fb.setdefault(fp,c)
                             continue
@@ -6358,6 +6783,11 @@ async def _mx_draw(b,context):
                 continue
             combos.add(key)
             mx["held"].update(v["id"] for v in slots.values())
+            det=(result.get("match") or {}).get("details") or {}
+            for _sk in ("scene","comp","costume"):
+                _pt=(det.get(_sk) or {}).get("text") or (slots.get(_sk) or {}).get("text") or ""
+                if _pt and len(_pt)>18:
+                    mx["heldProj"].add(_mix_signature(_pt))
             results.append(result)
         results.sort(key=lambda r:(len(r["slots"]),(r["match"] or {}).get("score",0)),reverse=True)
         token=uuid.uuid4().hex
@@ -6685,7 +7115,8 @@ def _mix_group(opts,locked,keys,exclude):
         records,_=_qtc_records(meta["books"])
         if not records:
             raise ValueError("法典暂不可用，已保留原组合")
-    opts={**opts,"active":frozenset(locked)|frozenset(keys),"blocked":{_mix_signature(i["text"]) for i in locked.values()}}
+    opts={**opts,"active":frozenset(locked)|frozenset(keys),"blocked":{_mix_signature(i["text"]) for i in locked.values()},
+          "projBlocked":set(mx.get("heldProj",())) if mx else set()}
     opts["recentSources"]=set().union(*(v.get("source_uids",set()) for v in opts["history"].values()))
     mode=opts.get("poolMode","native")
     if mx:
@@ -6727,10 +7158,11 @@ def _mix_group(opts,locked,keys,exclude):
             parts[key]=p
             selected[key]=(c,card)
             seen.update((c.fp,c.uid))
+    protect_pose=bool("pose" in keys)
     finalists=[]
     for parts,selected,_ in lanes:
         if free:
-            finalists.append((len(selected),100,selected))
+            finalists.append((int("pose" in selected) if protect_pose else 1,len(selected),100,selected))
             continue
         report=_mix_report(parts,opts,locked)
         # If a lane misses the threshold, keep its best compatible subset.
@@ -6746,13 +7178,16 @@ def _mix_group(opts,locked,keys,exclude):
                  not _mix_compatible(k,parts[k],{j:v for j,v in parts.items() if j!=k},opts)]
             if not bad and (report["score"]>=min(opts["threshold"],baseline["score"]) or baseline["veto"]):
                 break
-            worst=min(bad or selected,key=lambda k:report["details"][k]["score"])
+            cands=bad or list(selected)
+            if protect_pose and "pose" in cands and len(cands)>1 and parts["pose"].quality and not _mix_internal(parts["pose"]):
+                cands=[k for k in cands if k!="pose"]
+            worst=min(cands,key=lambda k:report["details"][k]["score"])
             del selected[worst],parts[worst]
             report=_mix_report(parts,opts,locked)
-        finalists.append((len(selected),report["score"],selected))
-    size=max(t[0] for t in finalists)
-    choices=[t for t in finalists if t[0]==size]
-    best=random.choices(choices,weights=[2**((t[1]-90)/5) for t in choices])[0][2]
+        finalists.append((int("pose" in selected) if protect_pose else 1,len(selected),report["score"],selected))
+    best_rank=max((t[0],t[1]) for t in finalists)
+    choices=[t for t in finalists if (t[0],t[1])==best_rank]
+    best=random.choices(choices,weights=[2**((t[2]-90)/5) for t in choices])[0][3]
     result={}
     for k,(c,card) in best.items():
         result[k]={**card,**_qtc_image_info(meta,c.book,c.row)}
@@ -7056,7 +7491,7 @@ def _save_ui_state(patch: dict[str, Any]) -> dict[str, Any]:
         pg = str(patch.get("page") or "").strip()
         lora_pages = ("lora", "cat", "models", "reverse", "preset")
         data_pages = ("char", "prompt", "tag", "cost", "pose", "scene", "comp", "gen")
-        if pg in lora_pages + data_pages + ("manga", "craft", "lib", "roul", "whisper", "qtc"):
+        if pg in lora_pages + data_pages + ("manga", "craft", "lib", "roul", "whisper", "qtc", "aw"):
             cur["page"] = pg
             if pg in lora_pages:
                 cur["lora_page"] = pg
@@ -7066,6 +7501,8 @@ def _save_ui_state(patch: dict[str, Any]) -> dict[str, Any]:
         ct = str(patch.get("craft_tab") or "").strip()
         if ct in ("cover", "brain", "chars", "probe", "gen"):
             cur["craft_tab"] = ct
+    if patch.get("perf_mode") in ("eco", "normal", "high", "max"):
+        cur["perf_mode"] = patch["perf_mode"]
     if "ai_provider" in patch:
         cur["ai_provider"] = str(patch.get("ai_provider") or "").strip()[:120]
     p = _ui_state_file()

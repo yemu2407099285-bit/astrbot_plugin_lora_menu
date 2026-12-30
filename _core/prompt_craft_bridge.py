@@ -16,6 +16,7 @@ if str(PLUGIN_DIR) not in sys.path:
     sys.path.insert(0, str(PLUGIN_DIR))
 
 import prompt_craft_hub as hub  # noqa: E402
+import anima_wardrobe_bridge as aw_bridge  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PROMPT_CRAFT_BRIDGE_PORT") or "5189")
@@ -58,7 +59,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if parsed.path == "/health":
             self._send(200, "application/json; charset=utf-8", b'{"ok":true,"name":"prompt-craft-bridge"}')
             return
-        if not parsed.path.startswith("/api/prompt-craft/"):
+        if not parsed.path.startswith(("/api/prompt-craft/", "/api/anima-wardrobe/")):
             self._send(404, "application/json; charset=utf-8", b'{"ok":false,"error":"not found"}')
             return
         raw_body = b""
@@ -78,7 +79,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if keep_alive and (method == "POST" or not self.headers.get("Content-Length")):
             self.close_connection = False
         try:
-            code, ct, resp = asyncio.run(hub.handle_proxy_request(method, self.path, raw_body, context=None))
+            if parsed.path.startswith("/api/anima-wardrobe/"):
+                bridge = aw_bridge.get_bridge()
+                code, ct, resp = bridge.handle_request(method, self.path, raw_body)
+            else:
+                code, ct, resp = asyncio.run(hub.handle_proxy_request(method, self.path, raw_body, context=None))
             self._send(code, ct, resp)
         except Exception as exc:
             err = json.dumps({"ok": False, "error": f"构图工坊桥异常：{exc}"}, ensure_ascii=False).encode("utf-8")

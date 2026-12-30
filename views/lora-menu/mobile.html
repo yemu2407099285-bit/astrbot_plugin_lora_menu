@@ -748,7 +748,7 @@
         if (typeof d.sched === 'string') $('schedSelect').value = d.sched;
       }
     } catch (e) {}
-    try { const js = JSON.parse(localStorage.getItem(LS.jobs) || '[]'); if (Array.isArray(js)) S.jobs = js.slice(0, 20); } catch (e) {}
+    try { const js = JSON.parse(localStorage.getItem(LS.jobs) || '[]'); if (Array.isArray(js)) S.jobs = jobHistory(js); } catch (e) {}
   }
   // A local draft can use a different preset than the desktop, even for identical loaders.
   function setStyle(presetId, presetPrompt = '') {
@@ -773,7 +773,12 @@
       }));
     } catch (e) {}
   }
-  function saveJobs() { try { localStorage.setItem(LS.jobs, JSON.stringify(S.jobs.slice(0, 20))); } catch (e) {} }
+  function jobHistory(jobs){
+    const active=j=>j && (j.state==='pending'||j.state==='running');
+    let left=20-jobs.filter(active).length;
+    return jobs.filter(j=>active(j)||(j&&left-->0));
+  }
+  function saveJobs() { try { localStorage.setItem(LS.jobs, JSON.stringify(jobHistory(S.jobs))); } catch (e) {} }
 
   function applyTheme(night) {
     document.body.classList.toggle('night', !!night);
@@ -980,7 +985,21 @@
     $('libContent').querySelectorAll('[data-add]').forEach(b => b.onclick = () => appendPrompt(b.dataset.add));
     toggleLibMore();
   }
+  let mobileListSeq=0, mobileListBusy=false;
   async function loadLibrary(reset) {
+    if(!reset && mobileListBusy)return;
+    const ticket=++mobileListSeq;
+    mobileListBusy=true;
+    if(!reset)S.libOffset=S.libItems.length;
+    $('libMore').disabled=true;
+    $('libMore').classList.add('hidden');
+    delete $('libMore').dataset.retry;
+    const readPage=async(url)=>{
+      const r=await api(url), data=await r.json();
+      if(!r.ok || !Array.isArray(data?.items))throw Error('列表读取失败');
+      if(ticket!==mobileListSeq)throw Error('superseded');
+      return data;
+    };
     const t = S.libTab;
     renderLibSrcRow();
     $('btnLibAction').classList.toggle('hidden', t !== 'char');
@@ -988,75 +1007,81 @@
     try {
       if (t === 'char') {
         $('libCatChips').classList.add('hidden'); $('libMore').classList.add('hidden');
-        const r = await api('/api/tags/danbooru-rand-char?count=30&min_posts=500');
-        const j = await r.json(); S.charList = Array.isArray(j.items) ? j.items : [];
+        const j=await readPage('/api/tags/danbooru-rand-char?count=30&min_posts=500'); S.charList = Array.isArray(j.items) ? j.items : [];
         S.libLoaded.char = true; renderLibChars();
       } else if (t === 'cost' && S.libSrc.cost === 'pack') {
         const q = new URLSearchParams({ kind: 'outfits', offset: S.libOffset, limit: 24 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim()); if (S.libImgOnly.cost) q.set('has_img', '1');
-        const j = await (await api('/api/prompt-craft/mat-list?' + q.toString())).json();
+        const j = await readPage('/api/prompt-craft/mat-list?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.cost = true; renderLibCats(); renderPackGrid('+ 插入衣装词');
       } else if (t === 'cost') {
         const q = new URLSearchParams({ offset: S.libOffset, limit: 24 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim());
-        const j = await (await api('/api/costumes?' + q.toString())).json();
+        const j = await readPage('/api/costumes?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.cost = true; renderLibCats(); renderLibCostumes();
       } else if (t === 'pose' && S.libSrc.pose === 'pack') {
         const q = new URLSearchParams({ kind: 'poses', offset: S.libOffset, limit: 24 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim());
-        const j = await (await api('/api/prompt-craft/mat-list?' + q.toString())).json();
+        const j = await readPage('/api/prompt-craft/mat-list?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.pose = true; renderLibCats(); renderPackGrid('+ 插入姿势词');
       } else if (t === 'pose') {
         const q = new URLSearchParams({ offset: S.libOffset, limit: 24 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim());
-        const j = await (await api('/api/poses?' + q.toString())).json();
+        const j = await readPage('/api/poses?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.pose = true; renderLibCats(); renderLibPoses();
       } else if (t === 'scene' && S.libSrc.scene === 'pack') {
         const q = new URLSearchParams({ kind: 'scenes', offset: S.libOffset, limit: 24 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim()); if (S.libImgOnly.scene) q.set('has_img', '1');
-        const j = await (await api('/api/prompt-craft/mat-list?' + q.toString())).json();
+        const j = await readPage('/api/prompt-craft/mat-list?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.scene = true; renderLibCats(); renderPackGrid('+ 插入场景词');
       } else if (t === 'scene') {
         const q = new URLSearchParams({ offset: S.libOffset, limit: 30 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim());
-        const j = await (await api('/api/prompt-craft/mat-scenes-legacy?' + q.toString())).json();
+        const j = await readPage('/api/prompt-craft/mat-scenes-legacy?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.scene = true; renderLibCats(); renderLibScenesLegacy();
       } else if (t === 'comp') {
         const q = new URLSearchParams({ kind: 'compositions', offset: S.libOffset, limit: 24 });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim());
-        const j = await (await api('/api/prompt-craft/mat-list?' + q.toString())).json();
+        const j = await readPage('/api/prompt-craft/mat-list?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.comp = true; renderLibCats(); renderPackGrid('+ 插入构图词');
       } else if (t === 'tag') {
         const q = new URLSearchParams({ offset: S.libOffset, limit: 40, sort: 'hot' });
         if (S.libCat) q.set('cat', S.libCat); if (S.libKw.trim()) q.set('q', S.libKw.trim());
-        const j = await (await api('/api/tags?' + q.toString())).json();
+        const j = await readPage('/api/tags?' + q.toString());
         S.libTotal = j.total || 0; S.libCats = Array.isArray(j.cats) ? j.cats : [];
         S.libItems = reset ? (j.items || []) : S.libItems.concat(j.items || []);
         S.libLoaded.tag = true; renderLibCats(); renderLibTags();
       } else if (t === 'prompt') {
         if (!S.promptsMeta) {
           $('libContent').innerHTML = '<div class="empty">正在索引提示词库（首次约 2 秒）…</div>';
-          S.promptsMeta = await (await api('/api/prompts')).json();
+          S.promptsMeta = await readPage('/api/prompts');
         }
         S.libCats = (S.promptsMeta.cats || []).slice(0, 30);
         S.libLoaded.prompt = true; renderLibCats(); renderLibPrompts(reset);
       }
-    } catch (e) {
-      if (e.message !== 'AUTH_REQUIRED') $('libContent').innerHTML = '<div class="empty">加载失败，请重试</div>';
+     }catch(e){
+      if(ticket!==mobileListSeq||e.message.startsWith('AUTH'))return;
+      if(reset)$('libContent').textContent='加载失败，请重试';
+      else toast('加载失败，点击重试',true);
+      const btn=$('libMore');
+      btn.classList.remove('hidden');btn.textContent='重试';
+      btn.dataset.retry=reset?'1':'0';
+    }finally{
+      if(ticket===mobileListSeq){mobileListBusy=false;$('libMore').disabled=false;}
     }
   }
   function renderLibScenesLegacy() {
@@ -1167,16 +1192,19 @@
     if (S.libTotal > S.libItems.length) { $('libMore').textContent = `加载更多（${S.libItems.length} / ${S.libTotal}）`; $('libMore').classList.remove('hidden'); }
     else $('libMore').classList.add('hidden');
   }
+  let mobileDetailSeq=0;
   async function openPromptDetail(name) {
+    const ticket=++mobileDetailSeq;S.promptDetailTitle=name;S.promptDetailVal='';
     $('psTitle').textContent = name; $('psVal').textContent = '读取中…'; $('psZh').classList.add('hidden');
     $('promptSheet').classList.add('on');
     try {
       const r = await api('/api/prompt?name=' + encodeURIComponent(name));
       const d = await r.json();
+      if(ticket!==mobileDetailSeq)return;if(!r.ok)throw Error();
       S.promptDetailTitle = name; S.promptDetailVal = d.value || d.prompt || '';
       if (d.zh) { $('psZh').textContent = d.zh; $('psZh').classList.remove('hidden'); }
       $('psVal').textContent = S.promptDetailVal || '（空）';
-    } catch (e) { $('psVal').textContent = '读取失败'; }
+    } catch (e) { if(ticket===mobileDetailSeq)$('psVal').textContent = '读取失败'; }
   }
 
   // ── Generate & Jobs ──
@@ -1238,12 +1266,12 @@
       const style = S.style;
       const r = await api('/api/gen', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pos, neg, workflow: wf, loras, ...activeStyle(), params, stepsForce: sr !== '' && Number(sr) > 0 }),
+        body: JSON.stringify({ pos, neg, workflow: wf, loras, ...activeStyle(),asyncQueue:true,params,stepsForce: sr !== '' && Number(sr) > 0 }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.ok) { toast(j.error || ('提交失败 (' + r.status + ')'), true); return; }
-      S.jobs.unshift({ pid: j.pid, state: 'running', pos, neg, workflow: j.workflow || wf, params, loras, style, images: [], error: null, started: Date.now() });
-      S.jobs = S.jobs.slice(0, 20); saveJobs(); toast(j.presetWarning || '已提交出图任务', !!j.presetWarning); switchTab('result'); schedulePoll(800);
+      if(!r.ok||!j.ok||!j.pid){toast(j.error||('提交失败 (' + r.status + ')'), true); return; }
+      S.jobs.unshift({ pid:j.pid,state:j.queued?'pending':'running',pos, neg, workflow: j.workflow || wf, params, loras, style, images: [], error: null, started: Date.now() });
+      S.jobs = jobHistory(S.jobs); saveJobs(); toast(j.presetWarning || '已提交出图任务', !!j.presetWarning); switchTab('result'); schedulePoll(800);
     } catch (e) { if (e.message !== 'AUTH_REQUIRED') toast('提交失败：' + e.message, true); }
     finally { S.submitting = false; $('btnGenerate').disabled = false; $('btnGenerate').textContent = '✦ 开始生图'; }
   }
@@ -1275,14 +1303,19 @@
   function schedulePoll(ms) { clearTimeout(S.pollTimer); if (!S.pollPaused) S.pollTimer = setTimeout(pollActiveJobs, ms || 2500); }
 
   // ── Gallery ──
+  let gallerySeq=0,lightboxSeq=0;
   async function loadGallery(force) {
     if (S.galLoaded && !force) return;
+    const seq=++gallerySeq;
     $('galGrid').innerHTML = '<div class="empty" style="grid-column:1/-1">正在加载图库…</div>';
     try {
-      const r = await api('/api/gallery/list?sort=new'); const j = await r.json();
+      const r=await api('/api/gallery/list?sort=new'), j=await r.json();
+      if(seq!==gallerySeq)return;
+      if(!r.ok || !Array.isArray(j?.items))throw Error('列表不完整');
+      
       S.galAll = Array.isArray(j.items) ? j.items : []; S.galDirs = Array.isArray(j.dirs) ? j.dirs : [];
       S.galLoaded = true; renderGalDirs(); renderGallery();
-    } catch (e) { if (e.message !== 'AUTH_REQUIRED') $('galGrid').innerHTML = '<div class="empty" style="grid-column:1/-1">图库加载失败</div>'; }
+    } catch(e){if(seq!==gallerySeq)return;S.galLoaded=false; if (e.message !== 'AUTH_REQUIRED') $('galGrid').innerHTML = '<div class="empty" style="grid-column:1/-1">图库加载失败</div>'; }
   }
   function renderGalDirs() {
     const chips = [{ name: '', label: `全部 ${S.galAll.length}` }].concat(S.galDirs.slice(0, 20).map(d => ({ name: d.name, label: `${d.name.slice(5)} (${d.count})` })));
@@ -1291,31 +1324,34 @@
   }
   function renderGallery() {
     const kw = S.galKw.trim().toLowerCase();
-    S.galFiltered = S.galAll.filter(it => (!S.galDir || it.dir === S.galDir) && (!S.galFav || it.fav) && (!kw || `${it.name || ''} ${it.model || ''} ${(it.tags || []).join(' ')} ${(it.cats || []).join(' ')}`.toLowerCase().includes(kw)));
+    S.galFiltered = S.galAll.filter(it => (!S.galDir || (it.day||it.dir)===S.galDir) && (!S.galFav || it.fav) && (!kw || `${it.name || ''} ${it.model || ''} ${(it.tags || []).join(' ')} ${(it.cats || []).join(' ')}`.toLowerCase().includes(kw)));
     const grid = $('galGrid'), more = $('galMore');
     if (!S.galFiltered.length) { grid.innerHTML = '<div class="empty" style="grid-column:1/-1">没有符合条件的图片</div>'; more.classList.add('hidden'); return; }
     const slice = S.galFiltered.slice(0, S.galLimit);
-    grid.innerHTML = slice.map((it, i) => `<div class="gal-item" data-i="${i}"><img loading="lazy" decoding="async" src="/api/gallery/thumb?p=${encodeURIComponent(it.rel)}&w=280&c=1" alt="">${it.fav ? '<span class="fav">⭐</span>' : ''}</div>`).join('');
+    grid.innerHTML = slice.map((it, i) => `<div class="gal-item" data-i="${i}"><img loading="lazy" decoding="async" src="/api/gallery/thumb?p=${encodeURIComponent(it.rel)}&w=280&c=1&v=${Number(it.mtime)||0}_${Number(it.size)||0}" alt="">${it.fav ? '<span class="fav">⭐</span>' : ''}</div>`).join('');
     grid.querySelectorAll('.gal-item').forEach(el => el.onclick = () => openGalleryLightbox(Number(el.dataset.i)));
     if (S.galFiltered.length > slice.length) { more.textContent = `加载更多（${slice.length} / ${S.galFiltered.length}）`; more.classList.remove('hidden'); } else more.classList.add('hidden');
   }
 
   function openLightbox(src, name, mode) {
+    ++lightboxSeq;
     S.lbSrc = src; S.lbName = name || ('seraph_' + Date.now() + '.png');
     $('lbImg').src = src; $('lbInfo').textContent = S.lbName; $('lbMeta').classList.toggle('hidden', mode !== 'gallery'); $('lightbox').classList.add('on');
   }
   async function openGalleryLightbox(i) {
     const it = S.galFiltered[i]; if (!it) return;
     S.lbIndex = i; S.lbMetaPos = ''; S.lbMetaNeg = ''; S.lbMetaIt = it;
-    openLightbox(`/api/gallery/file?p=${encodeURIComponent(it.rel)}`, it.name, 'gallery');
+    openLightbox(`/api/gallery/file?p=${encodeURIComponent(it.rel)}&v=${Number(it.mtime)||0}_${Number(it.size)||0}`, it.name, 'gallery');
     $('lbInfo').textContent = `${it.dir || ''} · ${it.w || '?'}×${it.h || '?'}`;
     $('lbMetaText').textContent = [it.model || '', it.steps ? it.steps + '步' : '', it.cfg != null ? 'CFG ' + it.cfg : '', it.seed != null ? 'Seed ' + it.seed : '', it.sampler || ''].filter(Boolean).join(' · ');
     $('lbPrompt').textContent = '正在读取提示词…';
-    try {
-      const r = await api('/api/gallery/meta?p=' + encodeURIComponent(it.rel)); const d = await r.json();
+    const req=lightboxSeq;
+    try{
+      const r=await api('/api/gallery/meta?p=' + encodeURIComponent(it.rel)); const d = await r.json();
+      if(req!==lightboxSeq)return;if(!r.ok||d?.ok===false)throw Error();
       S.lbMetaPos = d.positive || d.pos || ''; S.lbMetaNeg = d.negative || d.neg || '';
       $('lbPrompt').textContent = S.lbMetaPos || '（没有内嵌正向提示词）';
-    } catch (e) { $('lbPrompt').textContent = '读取元信息失败'; }
+    }catch{ if(req===lightboxSeq)$('lbPrompt').textContent = '读取元信息失败'; }
   }
   function closeLightbox() { $('lightbox').classList.remove('on'); }
   $('lbClose').onclick = closeLightbox;
@@ -1402,7 +1438,12 @@
     const t = S.libTab;
     if (t === 'cost' || t === 'scene') { S.libImgOnly[t] = !S.libImgOnly[t]; loadLibrary(true); }
   };
-  $('libMore').onclick = () => { if (S.libTab === 'prompt') renderLibPrompts(false); else { S.libOffset += (S.libTab === 'tag' ? 40 : S.libTab === 'scene' && S.libSrc.scene === 'legacy' ? 30 : 24); loadLibrary(false); } };
+  $('libMore').onclick=()=>{
+    if(mobileListBusy)return;
+    if($('libMore').dataset.retry==='1')return loadLibrary(true);
+    if(S.libTab==='prompt')return renderLibPrompts(false);
+    return loadLibrary(false);
+  };
 
   // Sheets
   $('btnOpenChain').onclick = () => $('chainSheet').classList.add('on');
