@@ -5013,7 +5013,8 @@ html body header #q,html body :is(header,header *,#subbar,#subbar *,.tabs,.seg,#
       <div class="qu-between"><strong id="quSummary">版本差异</strong><small id="quSize"></small></div>
       <div id="quList"></div>
       <div id="quOptions" hidden>
-        <label><input type="checkbox" id="quImages" checked> 同步新增和替换的图片 <span id="quImgCount"></span></label>
+        <label><input type="checkbox" id="quImages"> 同步新增和替换的图片 <span id="quImgCount"></span></label>
+        <small id="quFirstHint" hidden>首次安装建议只下载词条，可直接检索和抽卡。配图默认在线加载，如需离线使用，请在安装后点「扫描缺图」和「补齐图片」。</small>
         <small>自动沿用现有分类。保留本地独有词条，冲突时优先保留本地修改。更新前自动备份。</small>
       </div>
     </div>
@@ -14313,6 +14314,7 @@ const qtcUpdates = (() => {
   }
   function paint(s) {
     const p=s.plan, busy=!!s.busy;
+    if (p && p.token!==state?.plan?.token) $('quImages').checked=!p.freshInstall && !!s.hasBooks;
     const changed=state && (state.version!==s.version ||
       state.paths?.data_dir!==s.paths?.data_dir || state.paths?.images_dir!==s.paths?.images_dir);
     state=s;
@@ -14326,7 +14328,7 @@ const qtcUpdates = (() => {
     if (busy || changed || !s.rollback) $('quConfirm').hidden = true;
     const hasBooks = s.hasBooks !== false;
     text('quState',busy ? (s.progress?.text||'处理中…') : s.error ? '任务未完成' :
-      p ? (p.ready?'已完成比对':(p.freshInstall?'发现线上法典（首次安装）':'发现新版本')) :
+      p ? (p.ready?'已完成比对':(p.freshInstall?'发现线上法典（首次安装）':p.release===s.installed?'本地文件有变化':'发现新版本')) :
       !hasBooks ? '尚未安装法典' : s.checked ? '法典已是最新版本' : '尚未检查版本');
     text('quWhen',s.checked?'上次检查 '+new Date(s.checked*1000).toLocaleString('zh-CN'):'首次检查会核对本地文件');
     text('quLocal',hasBooks ? date(s.localDate) : '未安装');
@@ -14337,6 +14339,7 @@ const qtcUpdates = (() => {
       $('quProgress').value=s.progress.done;
     } else $('quProgress').removeAttribute('value');
     let notice = busy ? (s.progress?.total ? s.progress.done+' / '+s.progress.total+' · 可关闭此窗口，任务将在后台继续' : '可关闭此窗口，任务将在后台继续') : s.error || s.message;
+    if (busy && hasBooks && s.busy==='apply' && !p) notice='词条已安装，可关闭窗口开始检索和抽卡。配图任务在后台继续。';
     if (!busy && !p && !hasBooks && !notice) notice = '点击右上角「检查更新」即可从原站下载法典，也可先在下方自定义安装目录';
     if (!busy && !p && notice==='当前已是最新版本') notice='';
     $('quNotice').hidden=!notice;
@@ -14347,6 +14350,9 @@ const qtcUpdates = (() => {
     $('quPreview').hidden=!p||p.ready||busy;
     $('quCheck').title='仅检查版本和目录，不下载词条或图片';
     $('quApply').hidden=!p?.ready||busy;
+    $('quFirstHint').hidden=!p?.freshInstall;
+    text('quPreview',p?.freshInstall?'下载并校验词条':'查看差异');
+    text('quApply',p?.freshInstall?'确认安装词条':'确认更新');
     const planKey=p && p.token+String(p.ready)+String(s.volumes?.preview?.bytes);
     if (p && lastPlan!==planKey) {
       lastPlan=planKey;
@@ -15081,7 +15087,7 @@ function qtcRender(offset=0,prepend=0) {
     if (window.__QTC_LIB_TOTAL__ === 0) {
       g.innerHTML = '<div class="ph" style="padding:28px 16px;text-align:center;line-height:1.9">'
         + '<div style="font-size:15px;font-weight:600;margin-bottom:6px">本地尚未安装法典数据</div>'
-        + '<div style="font-size:12.5px;opacity:.8;margin-bottom:12px">打开「法典更新中心」可先自定义安装目录，再一键从原站下载法典词条与配图。</div>'
+        + '<div style="font-size:12.5px;opacity:.8;margin-bottom:12px">打开「法典更新中心」可先自定义安装目录，再从原站下载词条。配图可稍后补齐。</div>'
         + '<button type="button" class="primary" id="qtcEmptyUpdateBtn">打开法典更新中心</button>'
         + '</div>';
       const eb = $('qtcEmptyUpdateBtn');

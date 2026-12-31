@@ -101,8 +101,32 @@ async def check(root, node):
         draft = craft("cover-layout?id=" + layouts[0]["id"])["draft"]
         assert craft("cover-compile", {"draft": draft})["compiled"]
         assert craft("cover-preview", {"draft": draft})
-        craft("qtc-books")
-        assert hub._qtc_sync()
+        # Exercise the dashboard GET and POST bridge with a tiny offline release.
+        from qtc_install import demo_release
+        manager = hub._qtc_sync()
+        sync = sys.modules[type(manager).__module__]
+        files = demo_release(sync)
+
+        async def qtc(action=None, token=None):
+            args = {"method": "POST", "json": {"action": action, "token": token}} if action else {}
+            async with web.test_request_context("/proxy?p=/api/prompt-craft/qtc-sync", **args):
+                response = await plugin._proxy()
+                result = await response.get_json()
+                assert response.status_code == 200 and result["ok"], result
+                return result
+
+        with patch.object(plugin, "context", object()), patch.object(sync, "get",
+                lambda path, *args: files[path.split("/")[-1]]):
+            status = await qtc()
+            assert not status["hasBooks"]
+            for action in ("check", "preview", "apply"):
+                await qtc(action, (status.get("plan") or {}).get("token"))
+                await asyncio.to_thread(manager.worker.join, 10)
+                status = await qtc()
+                assert not status["busy"] and not status.get("error"), status
+            assert status["hasBooks"] and status["pending"] == 1
+            assert craft("qtc-list?view=topics&q=blue")["total"] == 1
+        print("PASS QTC dashboard install and search")
         marker = hub._skill_dir() / "references" / "user.txt"
         marker.write_text("custom", encoding="utf8")
         assert (hub._skill_dir() / "references" / marker.name).read_text() == "custom"

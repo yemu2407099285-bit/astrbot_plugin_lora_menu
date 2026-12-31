@@ -551,20 +551,29 @@ class Sync:
         rel = ptr['release']
         require(RELEASE.fullmatch(rel) and ptr['manifest']=='releases/'+rel+'/manifest.json')
         current = self._installed_state()
-        has_local_codex = (self.data / 'codexes.json').is_file()
-        if (has_local_codex and rel == current.get('release') and current.get('hashes') and
-                all((self.data/name).is_file() for name in current['hashes']) and
-                all((self.home/'objects'/key).is_file() for key in current['hashes'].values())):
+        # 同一版本也可能被手动编辑或截断。自定义合并结果与上游的哈希可以不同。
+        fingerprints = current.get('hashes', {})
+        saved = current.get('localHashes', {})
+        def intact(name, digest):
+            if not re.fullmatch(r'[A-Za-z0-9_-]+[.]json', name) or not re.fullmatch('[a-f0-9]{64}', digest):
+                return False
+            fp = self.data/name
+            return (fp.is_file() and sha(fp.read_bytes()) == saved.get(name, digest)
+                    and (self.home/'objects'/digest).is_file())
+
+        if (rel == current.get('release') and 'codexes.json' in fingerprints and
+                all(intact(name, digest) for name, digest in fingerprints.items())):
             self.save(checked=time.time(),plan=None,message='当前已是最新版本')
             return
         manifest = json.loads(get('/data/'+ptr['manifest'],5*MB))
         require(manifest['release']==rel and manifest['contentHash']==ptr['contentHash'])
         files = manifest['files']
         remote = books(json.loads(self.cached(rel,files,'codexes.json')))
-        raw_local = read(self.data/'codexes.json')
-        local = books(raw_local) if raw_local is not None else {}
+        try:
+            local = books(read(self.data/'codexes.json')) if (self.data/'codexes.json').exists() else {}
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ValueError('本地 codexes.json 损坏，请备份后移出词条目录再检查更新') from exc
         names = [k+'.json' for k in remote]+['codexes.json','updates.json']
-        fingerprints = current.get('hashes',{})
         changes = []
         for i,name in enumerate(names):
             self.report('核对典籍清单',i,len(names))
@@ -572,20 +581,26 @@ class Sync:
             info = files[name]
             require(0 < info['size'] <= 160*MB and re.fullmatch('[a-f0-9]{64}',info['sha256']))
             fp = self.data/name
-            if (fp.is_file() and fingerprints.get(name)==info['sha256']
-                    and (self.home/'objects'/info['sha256']).is_file()):
+            if fingerprints.get(name)==info['sha256'] and intact(name, info['sha256']):
                 continue
-            if fp.is_file() and sha(fp.read_bytes())==info['sha256']:
+            raw = fp.read_bytes() if fp.is_file() else None
+            if raw is not None and sha(raw)==info['sha256']:
                 self.cached(rel,files,name)
                 continue
             k=name[:-5]
+            if raw is not None and k in remote:
+                try:
+                    entries(json.loads(raw), k)
+                except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                    raise ValueError(f'本地 {name} 损坏，请备份后移出词条目录再检查更新') from exc
             changes.append(dict(name=name,title=remote[k]['title'] if k in remote else
                                 ('典籍目录' if k=='codexes' else '更新记录'),size=info['size'],
                                 new=k in remote and k not in local))
         hashes = {n:files[n]['sha256'] for n in names}
         summary = dict(release=rel,date=ptr['publishedAt'],hashes=hashes)
         if not changes:
-            atomic(self.installed,encode({**current,**summary}))
+            local_hashes = {n:sha((self.data/n).read_bytes()) for n in names}
+            atomic(self.installed,encode({**current,**summary,'localHashes':local_hashes}))
             self.save(checked=time.time(),plan=None,message='当前已是最新版本')
             return
         previous=self.status.get('plan') or {}
@@ -603,7 +618,12 @@ class Sync:
                     size=sum(x['size'] for x in changes),newBooks=sum(x['new'] for x in changes),
                     freshInstall=not bool(local))
         atomic(self.home/'release.json',encode(dict(**summary,token=token,files={n:files[n] for n in names})))
-        msg = '首次安装：发现线上法典（共 '+str(len(remote))+' 本），点击「查看差异」准备下载' if not local else '发现新版本，可查看变更明细'
+        if not local:
+            msg = f'首次安装：发现线上法典（共 {len(remote)} 本），点击「下载并校验词条」继续'
+        elif rel == current.get('release'):
+            msg = '本地文件与上次安装时不同，可查看差异并补回缺失词条'
+        else:
+            msg = '发现新版本，可查看变更明细'
         self.save(checked=time.time(),plan=plan,message=msg)
 
     def preview(self):
@@ -722,14 +742,15 @@ class Sync:
                         todo.setdefault(rel,str(row.get('assetRev') or 'missing'))
         self.save_scan(todo, '已扫描 '+str(total)+' 张主图，待补 '+str(len(todo))+' 张')
 
-    def save_scan(self,todo,msg):
-        token=uuid.uuid4().hex
+    def save_scan(self,todo,msg,*,token=None):
+        token=token or uuid.uuid4().hex
         atomic(self.home/'scan.json',encode({'token':token,'todo':todo}))
         self.save(scanToken=token,missing=len(todo),message=msg)
 
     def pictures(self,queue):
         ok,failed={},{}
-        token = self.status['scanToken'] if self.busy=='repair' else self.status['plan']['token']
+        token = (self.status['plan']['token'] if self.busy=='apply' and self.status.get('plan')
+                 else self.status['scanToken'])
         volume, budgets = self._picture_sizes(self.busy,queue,token)
         self._begin(volume['bytes'],volume['estimated'])
         if queue:
@@ -772,12 +793,15 @@ class Sync:
         require(plan.get('ready') and plan['token']==release['token'],'请先查看差异')
         stage=self.home/'stage'/plan['token']
         diff=read(stage/'plan.json')
-        done,failed=self.pictures(diff['images']) if with_images else ({},diff['images'])
+        # 首装先提交已校验的词条。可选配图即使暂停、断网或磁盘不足，词条仍可使用。
+        first = not (self.data/'codexes.json').is_file()
+        done,failed=self.pictures(diff['images']) if with_images and not first else ({},diff['images'])
         old=self._installed_state()
         pending={**old.get('pending',{}),**failed}
         for rel in done:
             pending.pop(rel,None)
         new=dict(release=release['release'],date=release['date'],hashes=release['hashes'],
+                 localHashes={**old.get('localHashes',{}),**diff['staged']},
                  recent=diff['recent'],recentCount=plan['added'],pending=pending)
         for name,digest in diff['sources'].items():
             fp=self.data/name
@@ -787,6 +811,9 @@ class Sync:
         if pending:
             msg+=f'，{len(pending)} 张待补'
         self.publish({n:stage/n for n in diff['sources']},done,new,msg)
+        if first and with_images and pending:
+            self.save_scan(pending, '词条已安装，可开始检索和抽卡，正在补齐可选配图', token=plan['token'])
+            self.repair()
 
     def repair(self):
         scan=read(self.home/'scan.json')

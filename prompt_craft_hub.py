@@ -858,7 +858,6 @@ _PLUGIN_DATA_DIR = Path(os.getenv("LORA_MENU_DATA") or
                         PLUGIN_DIR.parents[1] / "plugin_data" / "astrbot_plugin_lora_menu")
 _QTC_PATHS_FILE = _PLUGIN_DATA_DIR / "qtc_paths.json"
 _QTC_DEFAULT_DATA_DIR = _PLUGIN_DATA_DIR / "quicktagcloud"
-_QTC_LEGACY_IMG_ROOT = _QTC_DEFAULT_DATA_DIR / "images"
 
 
 def _qtc_default_img_dir(data_dir: Path | None = None) -> Path:
@@ -880,6 +879,11 @@ def _qtc_read_path_cfg() -> dict[str, str]:
 def _qtc_resolve_paths(cfg=None) -> tuple[Path, Path, dict[str, str]]:
     if cfg is None:
         cfg = _qtc_read_path_cfg()
+        # 旧版默认配图目录只保存在同步状态里。显式保存或重置过的路径始终优先。
+        if (not _QTC_PATHS_FILE.exists() and not os.getenv("LORA_MENU_QTC_IMG_DIR", "").strip()
+                and not os.getenv("LORA_MENU_QTC_DATA_DIR", "").strip()
+                and _QTC_LEGACY_IMG_ROOT != _qtc_default_img_dir()):
+            cfg["images_dir"] = str(_QTC_LEGACY_IMG_ROOT)
     data = cfg.get("data_dir") or os.getenv("LORA_MENU_QTC_DATA_DIR", "").strip()
     images = cfg.get("images_dir") or os.getenv("LORA_MENU_QTC_IMG_DIR", "").strip()
     data_dir = Path(data) if data else _QTC_DEFAULT_DATA_DIR
@@ -902,7 +906,7 @@ def _qtc_disk_free(path: Path) -> int | None:
     return None
 
 
-def _qtc_validate_dir(raw: str, label: str) -> Path:
+def _qtc_validate_dir(raw: str, label: str, *, existing_only=False) -> Path:
     s = str(raw or "").strip().strip('"').strip("'")
     if not s:
         raise ValueError(f"{label}不能为空")
@@ -942,6 +946,10 @@ def _qtc_validate_dir(raw: str, label: str) -> Path:
             raise ValueError(f"{label}不能设在系统目录或插件代码目录内：{blk}")
     if resolved.exists() and not resolved.is_dir():
         raise ValueError(f"{label}已存在同名文件，请选择文件夹路径")
+    if existing_only:
+        if not resolved.is_dir():
+            raise ValueError("原配图目录不存在")
+        return resolved
     try:
         resolved.mkdir(parents=True, exist_ok=True)
         probe = resolved / f".qtc-write-probe-{uuid.uuid4().hex[:8]}"
@@ -953,7 +961,7 @@ def _qtc_validate_dir(raw: str, label: str) -> Path:
 
 
 def _qtc_paths_info() -> dict[str, Any]:
-    cfg = _qtc_read_path_cfg()
+    _, _, cfg = _qtc_resolve_paths()
     def_data, _, _ = _qtc_resolve_paths({})
     _, def_img, _ = _qtc_resolve_paths({"data_dir": str(_QTC_DATA_DIR)})
     return {
@@ -1037,6 +1045,26 @@ def _qtc_pick_directory(initial: str = "", title: str = "选择法典安装目�
     return {"ok": True, "cancelled": False, "path": picked}
 
 
+def _qtc_previous_images() -> Path:
+    # 只读旧版默认库自己的记录，不搜索其他磁盘，不在导入时创建或写入目录。
+    home = _PLUGIN_DATA_DIR / "quicktagcloud-sync"
+    if (_QTC_DEFAULT_DATA_DIR / "codexes.json").is_file():
+        for name in ("status.json", "installed.json"):
+            try:
+                saved = json.loads((home / name).read_bytes())
+                if isinstance(saved, dict) and isinstance(saved.get("imagesDir"), str):
+                    raw = saved["imagesDir"].strip().strip('"').strip("'")
+                    if raw.replace(chr(92), "/").startswith("//"):
+                        continue
+                    previous = _qtc_validate_dir(raw, "原配图目录", existing_only=True)
+                    if previous != _QTC_DEFAULT_DATA_DIR.resolve():
+                        return previous
+            except (ValueError, OSError):
+                continue
+    return _qtc_default_img_dir()
+
+
+_QTC_LEGACY_IMG_ROOT = _qtc_previous_images()
 _QTC_DATA_DIR, _QTC_IMG_ROOT, _ = _qtc_resolve_paths()
 _QTC_CACHE: dict[str, dict[str, Any]] = {}
 _QTC_META_CACHE: dict[str, Any] = {"mtime": -1, "books": [], "base_url": "https://assets.quicktagcloud.com", "img_prefix": "images"}
