@@ -33,21 +33,13 @@ const EXT_WB_DATA = process.env.LORA_MENU_WB_DATA
 // 图库：本地出图目录（优先环境变量，否则落回 ComfyUI/output 或插件数据 out 目录）
 const GALLERY_DIR = process.env.LORA_MENU_GALLERY_DIR
   || ((EXT_COMFY_ROOT && fs.existsSync(path.join(EXT_COMFY_ROOT, 'output'))) ? path.join(EXT_COMFY_ROOT, 'output') : path.join(DATA, 'out'));
-const FFMPEG_BIN = (() => {
-  const cands = [
-    process.env.LORA_MENU_FFMPEG,
-    path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
-    'ffmpeg',
-  ].filter(Boolean);
-  for (const c of cands) {
-    try {
-      if (c === 'ffmpeg') return c;
-      if (fs.existsSync(c)) return c;
-    } catch (e) {}
-  }
-  return '';
-})();
-const gallery = createGallery({ root: GALLERY_DIR, dataDir: DATA, send, body, ffmpegCmd: FFMPEG_BIN });
+// 图库、预设和模型预览使用同一套查找规则。
+const FFMPEG = [
+  process.env.LORA_MENU_FFMPEG, process.env.FFMPEG_PATH,
+  process.platform === 'win32' && path.join(HERE, 'bin', 'ffmpeg.exe'),
+  path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
+].find(f => f && fs.existsSync(f)) || 'ffmpeg';
+const gallery = createGallery({ root: GALLERY_DIR, dataDir: DATA, send, body, ffmpegCmd: FFMPEG });
 const ITEMS_F = path.join(DATA, 'items.json');
 const ACCEL_F = path.join(DATA, 'auto_accel.json');
 const SEL_F = path.join(DATA, 'selected.json');
@@ -130,18 +122,17 @@ function acquireDataLock() {
 }
 acquireDataLock();
 
-// 缩略图要缩一下再用（81 张原图合起来两百多兆，直接当缩略图滚动会卡）
-// 系统里本来就有这个 ffmpeg，不额外装东西
-const FFMPEG = process.env.LORA_MENU_FFMPEG || process.env.FFMPEG_PATH
-  || path.join(os.homedir(), '.dsh', 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe');
-let HAS_FF = false;
-try { HAS_FF = fs.existsSync(FFMPEG); } catch { HAS_FF = false; }
+let HAS_FF = FFMPEG !== 'ffmpeg';
+if (!HAS_FF) {
+  try {
+    execFileSync(FFMPEG, ['-version'], { timeout: 3000, stdio: 'ignore', windowsHide: true });
+    HAS_FF = true;
+  } catch {}
+}
 // 缩略图缓存目录（和上传的图放一起，但名字带 .thumb 后缀区分开）
 const TCACHE = path.join(THUMBS, '_cache');
-// 预设的预览图放在 D:\Lora\预览图（本机存在时优先沿用；新环境落回 DATA/preset-gallery）
-// 老的那套在 data/thumbs/_presets/ 里只存一张，启动时会自动搬过来
 const GALLERY = process.env.LORA_MENU_GALLERY || process.env.LORA_GALLERY_DIR
-  || (fs.existsSync('D:\\Lora\\预览图') ? 'D:\\Lora\\预览图' : path.join(DATA, 'preset-gallery'));
+  || path.join(DATA, 'preset-gallery');
 
 // 一个预设一个文件夹（用预设名，爸在资源管理器里能直接对号入座）
 // 里面放几张都行，文件名就是顺序
@@ -213,7 +204,7 @@ function migrateOldThumbs() {
 // 提示词库（爸 2026-11-23 那份 manifest），提示词页用
 const PROMPT_F = path.join(EXT_PROMPT_LIB, 'manifest-NSFW-Part01.json');
 // 爸自己导进来的资源包（Gallery 导出格式，一份一个文件）
-const PIMP_DIR = path.join(EXT_PROMPT_LIB, 'imported');
+const PIMP_DIR = path.join(DATA, 'prompt-imports');
 const PSEL_F = path.join(DATA, 'selected_prompt.json');
 const UI_PREFS_F = path.join(DATA, 'ui-prefs.json');
 
@@ -262,9 +253,10 @@ function saveUiPrefsPatch(patch) {
 // 提示词页的数据源 = 内置那份 + imported/ 下所有包
 function promptFiles() {
   const out = [PROMPT_F];
-  let ns = [];
-  try { ns = fs.readdirSync(PIMP_DIR); } catch (e) { ns = []; }
-  for (const n of ns.sort()) if (/\.json$/i.test(n)) out.push(path.join(PIMP_DIR, n));
+  for (const dir of [path.join(EXT_PROMPT_LIB, 'imported'), PIMP_DIR]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const n of fs.readdirSync(dir).sort()) if (/\.json$/i.test(n)) out.push(path.join(dir, n));
+  }
   return out;
 }
 
@@ -281,7 +273,11 @@ function reloadPromptsIfChanged() {
 }
 
 // ComfyUI 真正读 lora 的目录。外面的目录必须挂 junction 进来才认。
-const LORAS = EXT_LORAS;
+const LORAS = EXT_LORAS || (EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'models', 'loras') : '');
+function requireLoraRoot() {
+  if (!LORAS || !path.isAbsolute(LORAS) || !fs.statSync(LORAS, {throwIfNoEntry:false})?.isDirectory())
+    throw Error('请在插件配置中填写有效的 comfy_root 或 loras_dir，保存并重载插件');
+}
 const EXT = new Set(['.safetensors', '.pt', '.ckpt']);
 
 const MIME = {
@@ -309,7 +305,13 @@ let PDUPS = 0;      // 撞名被加后缀的条数
 // 中文对照：{ "条名": "中文" }，增量补，不动原 manifest
 const ZH_F = path.join(EXT_PROMPT_LIB, 'zh.json');
 let ZH = {};
-function reloadZh() { ZH = readJSON(ZH_F, {}); }
+const ZH_AUTO = path.join(DATA, 'translations.json');
+function reloadZh() {
+  ZH = readJSON(ZH_F, {});
+  for (const [key, val] of Object.entries(readJSON(ZH_AUTO, {}))) {
+    if (!zhText(key) || [1, 2].includes(zhAuto(key))) ZH[key] = val;
+  }
+}
 // zh.json 一个值可能是裸字符串（人工写的）或 {t,a} 对象（a=1 表示机器翻的）
 function zhText(name) {
   const v = ZH[name];
@@ -534,9 +536,10 @@ function walkWeights(root, depth = 0, out = [], seenDir = new Set()) {
   return out;
 }
 
-const CFT_ROOT = process.env.CFT_DATA_DIR || 'F:\\CivitaiFreeTool\\CivitaiFreeToolWeb';
+const CFT_ROOT = process.env.CFT_DATA_DIR || '';
 function loadCftThumbIndex() {
   const byFile = new Map(), byModelId = new Map();
+  if (!CFT_ROOT) return { byFile, byModelId };
   const haDir = path.join(CFT_ROOT, 'history_assets');
   if (!fs.existsSync(haDir)) return { byFile, byModelId };
   try {
@@ -1232,41 +1235,35 @@ function pageArgs(u) {
 }
 
 
-// ── 一键自动翻译：后台跑 prompt-lib/autozh.py，前端轮询 /api/auto-zh/status ──
-const AZ_SCRIPT = path.join(EXT_PROMPT_LIB, 'autozh.py');
+// 离线补译复用详情页的词表。只写插件数据目录，保留人工翻译。
 let AZ = { running: false, done: 0, total: 0, failed: 0, last: '', startedAt: 0, code: null };
-
-function startAutoZh(extra, model) {
-  if (AZ.running) return AZ;
-  if (!fs.existsSync(AZ_SCRIPT)) throw Error('未找到 autozh.py');
-  reloadZh();
-  const items = (readJSON(PROMPT_F, null) || { prompts: [] }).prompts || [];
-  const todo = items.filter(x => !zhText(x.name)).length;
-  AZ = { running: true, done: 0, total: todo, failed: 0, last: '启动中…', startedAt: Date.now(), code: null };
-  const py = process.env.PYTHON || 'python';
-  // 爸 2026-11-23 15:27：不用本地 ollama。所以按钮只做「查已有短语库拼装」，
-  // 库里没有的短语不翻、留空，等人工补。--offline 就是不调模型。
-  const a = [AZ_SCRIPT, '--offline'];
-  for (const x of (extra || [])) a.push(x);
-  const ch = spawn(py, a, {
-    cwd: path.dirname(AZ_SCRIPT),
-    env: Object.assign({}, process.env, { PYTHONIOENCODING: 'utf-8' }),
-    windowsHide: true,
-  });
-  let buf = '';
-  ch.on('error', e=>{AZ.running=false;AZ.last=e.message;});
-  ch.stdout.setEncoding('utf8');
-  ch.stdout.on('data', d => {
-    buf += d.toString('utf8');
-    const lines = buf.split(String.fromCharCode(10)); buf = lines.pop() || '';
-    for (const ln of lines) {
-      const m = ln.match(/\[(\d+)\/(\d+)\]\s+(OK|ERR)\s+(\S+)/);
-      if (m) { AZ.done = +m[1]; AZ.total = +m[2]; if (m[3] === 'ERR') AZ.failed++; AZ.last = ln.trim(); continue; }
-      if (ln.includes('[DONE]')) AZ.last = ln.trim();
+function startAutoZh({mode, limit}) {
+  reloadPromptsIfChanged();
+  const todo = PLIST.filter(({n}) => !zhText(n) || (mode === 'all' && [1,2].includes(zhAuto(n))));
+  if (Number.isSafeInteger(limit) && limit > 0) todo.length = Math.min(todo.length, limit);
+  AZ = { running: true, done: 0, total: todo.length, failed: 0, last: '', startedAt: Date.now(), code: null };
+  const output = Object.assign(Object.create(null), readJSON(ZH_AUTO, {}));
+  function batch() {
+    try {
+      const end = Math.min(AZ.done + 100, todo.length);
+      while (AZ.done < end) {
+        const {n} = todo[AZ.done++];
+        const parts = pairsOf(PBY.get(n)?.value).map(pair => pair.zh).filter(Boolean);
+        if (parts.length) output[n] = { t: [...new Set(parts)].join('，'), a: 2 };
+        else AZ.failed++;
+      }
+      if (AZ.done < todo.length) return setImmediate(batch);
+      writeJSON(ZH_AUTO, output);
+      reloadZh();
+      for (const row of PLIST) row.zl = zhText(row.n).length;
+      AZ.code = 0;
+    } catch (e) {
+      AZ.last = e.message;
+      AZ.code = 1;
     }
-  });
-  ch.stderr.on('data', d => { AZ.last = String(d.toString('utf8')).slice(-300); });
-  ch.on('close', c => { AZ.running = false; AZ.code = c; if (!AZ.last.includes('[DONE]')) AZ.last = '退出 code=' + c; });
+    AZ.running = false;
+  }
+  setImmediate(batch);
   return AZ;
 }
 
@@ -1275,9 +1272,11 @@ function startAutoZh(extra, model) {
 const STUDIO_F = path.join(HERE, 'studio.html');
 const FORGE_F = path.join(DATA, 'forge.json');
 const LMETA_F = path.join(DATA, 'loras_meta.json');
-const SKILLS_D = path.join(DATA, 'model-skills');
+const SKILLS_D = fs.existsSync(path.join(DATA, 'model-skills', 'manifest.json'))
+  ? path.join(DATA, 'model-skills') : path.join(HERE, 'data', 'model-skills');
 const CKPT_D = path.join(EXT_COMFY_ROOT, 'models', 'checkpoints');
-const WF_D = path.join(EXT_COMFY_ROOT, 'user', 'default', 'workflows');
+const WF_D = process.env.LORA_MENU_WORKFLOW_DIR
+  || (EXT_COMFY_ROOT ? path.join(EXT_COMFY_ROOT, 'user', 'default', 'workflows') : '');
 const UNET_D = path.join(EXT_COMFY_ROOT, 'models', 'diffusion_models');
 const OUT_D = path.join(EXT_COMFY_ROOT, 'output');
 let COMFY = EXT_COMFY;
@@ -1396,7 +1395,14 @@ function widgetNames(info) {
 }
 function extractWorkflowSteps(wfObj) {
   try {
-    const nodes = Array.isArray(wfObj && wfObj.nodes) ? wfObj.nodes : [];
+    if (!Array.isArray(wfObj?.nodes)) {
+      for (const node of Object.values(wfObj || {})) {
+        const steps = Number(node?.inputs?.steps);
+        if (/KSampler|SamplerCustom/i.test(node?.class_type) && steps > 0 && steps <= 200) return steps;
+      }
+      return 0;
+    }
+    const nodes = wfObj.nodes;
     for (const n of nodes) {
       if (n && /KSampler|SamplerCustom/i.test(String(n.type || '')) && Array.isArray(n.widgets_values)) {
         const idx = typeof n.widgets_values[1] === 'string' ? 2 : 1;
@@ -1450,7 +1456,7 @@ async function readRemoteWorkflow(name, timeoutMs = 4000, target = COMFY) {
   }
 }
 async function remoteWfFiles() {
-  if (isLocalComfy(COMFY)) return [];
+  if (isLocalComfy(COMFY) && WF_D && fs.existsSync(WF_D)) return [];
   try {
     const r = await fetch(COMFY + '/userdata?dir=workflows', {signal:AbortSignal.timeout(3000),redirect:'error'});
     if (!r.ok) return [];
@@ -1467,6 +1473,15 @@ async function remoteWfFiles() {
   }
 }
 async function uiToApi(wf, target = COMFY, epoch = targetEpoch) {
+  // API exports already contain a graph keyed by node ID.
+  if (wf && typeof wf === 'object' && !Array.isArray(wf) && !Array.isArray(wf.nodes)) {
+    const nodes = Object.entries(wf);
+    if (nodes.length && nodes.every(([id, n]) =>
+      !Object.hasOwn(Object.prototype, id) && typeof n?.class_type === 'string' &&
+      n.class_type && n.inputs && typeof n.inputs === 'object' && !Array.isArray(n.inputs))) {
+      return wf;
+    }
+  }
   const SKIP = /^(Note|MarkdownNote|Reroute|Label \(rgthree\)|Fast Groups Bypasser \(rgthree\)|Fast Groups Muter \(rgthree\)|Bookmark \(rgthree\))$/;
   const nodes = Array.isArray(wf.nodes) ? wf.nodes : [];
   const byId = new Map(nodes.map(n => [String(n.id), n]));
@@ -2115,6 +2130,7 @@ async function startManga() {
     const env = Object.assign({}, process.env, {
       PORT: String(MANGA_PORT),
       HOST: '127.0.0.1',
+      LORA_MENU_COMFY: COMFY,
       MOSS_CONFIG: path.join(DATA, 'manga', 'config'),
       MOSS_ARCHIVE: ARCHIVE,
     });
@@ -2427,7 +2443,7 @@ import { createModelManager } from './model-manager.mjs';
 const modelManager = createModelManager({root:LORAS,data:DATA,reload:reloadItems,authorized:authorizedLoraRealPath,
   findThumb,findCftThumb,loadCftThumbIndex,isAccelName,limited,
   paths:{items:ITEMS_F,accel:ACCEL_F,sel:SEL_F,presets:PRESETS_F,removed:REMOVED_F}});
-import { createDiskDedup } from './disk-dedup.mjs';
+import { createDiskDedup } from './file-dedup.mjs';
 const diskDedup = createDiskDedup({loras:LORAS,reload:reloadItems,
   paths:{items:ITEMS_F,accel:ACCEL_F,sel:SEL_F,presets:PRESETS_F,removed:REMOVED_F}});
 const server = http.createServer(async (req, res) => {
@@ -2883,13 +2899,14 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/models/manage') {
     if (!localOperator) return send(res,403,JSON.stringify({ok:false,error:'仅限本机'}));
     try {
+      requireLoraRoot();
       const result=await modelManager(requestObject(await body(req,1024*1024)));
       return send(res,200,JSON.stringify({ok:true,...result}));
     } catch(e) { return send(res,400,JSON.stringify({ok:false,error:e.message})); }
   }
   if (p === '/api/items') {
     reloadItems();
-    return send(res, 200, JSON.stringify({ items: ITEMS, accel: ACCEL }));
+    return send(res, 200, JSON.stringify({ items: ITEMS, accel: ACCEL, lorasDir: localOperator ? LORAS : undefined }));
   }
 
   // 漫画工作台：拿到它的地址（顺手把子进程拉起来）
@@ -2909,10 +2926,7 @@ const server = http.createServer(async (req, res) => {
       catch (e) { return send(res, 400, JSON.stringify({ ok: false, error: '读取请求体失败：' + String(e.message || e) })); }
       let j = {};
       try { j = requestObject(rawBody); } catch (e) {}
-      const extra = [];
-      if (j && j.mode === 'all') extra.push('--all');
-      if (j && Number(j.limit) > 0) extra.push('--limit', String(Number(j.limit)));
-      const st = startAutoZh(extra, j && j.model ? String(j.model) : '');
+      const st = startAutoZh(j);
       return send(res, 200, JSON.stringify(Object.assign({ ok: true }, st)));
     }
     return send(res, 405, JSON.stringify({ ok: false, error: 'method' }));
@@ -3024,7 +3038,7 @@ const server = http.createServer(async (req, res) => {
   //   POST /preset-thumb/<预设id>          → 追加一张（raw 二进制或 JSON {data_b64|url, filename, mime}）
   //   POST /preset-thumb/<预设id>?del=<文件名> → 删那张
   //   POST /preset-thumb/<预设id>?del=1    → 整个文件夹清空
-  // 图落在 D:\Lora\预览图\<预设名>\<文件名>
+  // 图落在 预设图库\<预设名>\<文件名>
   if (p.startsWith('/preset-thumb/') || p.startsWith('/api/preset-thumb/')) {
     const rest = p.startsWith('/api/preset-thumb/')
       ? p.slice(18)
@@ -3455,7 +3469,7 @@ const server = http.createServer(async (req, res) => {
           const i = doc.presets.indexOf(presetById(id, doc.presets));
           if (i < 0) throw new Error('没这个预设：' + id);
           const gone = doc.presets.splice(i, 1)[0];
-          // 预设的预览图跟着走，别把孤儿图留在 D:\Lora\预览图 里
+          // 预设的预览图跟着走，别把孤儿图留在 预设图库 里
           clearPresetImages(gone);
           savePresetChanges(doc, gone.id);
           return send(res, 200, JSON.stringify({ ok: true, name: gone.name, left: doc.presets.length }));
@@ -3621,7 +3635,8 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/scan' && req.method === 'POST') {
     try {
       const j = requestObject(await body(req));
-      let dir = String(j.dir || '').trim().replace(/^"|"$/g, '');
+      requireLoraRoot();
+      let dir = String(j.dir || LORAS).trim().replace(/^"|"$/g, '');
       if (!dir) throw new Error('目录是空的');
       if (!path.isAbsolute(dir) || /^[\\/]{2}|[&|<>]/.test(dir)) throw Error('需要本地绝对路径');
       dir = path.resolve(dir);
@@ -3882,7 +3897,7 @@ const server = http.createServer(async (req, res) => {
 
   // 一键查重 / 一键去重：按精确文件内容（字节数 + 完整 MD5）识别重复 LoRA
   if (p === '/api/dedup/disk' && req.method === 'POST') {
-    try { return send(res, 200, JSON.stringify(diskDedup(await body(req, 256*1024)))); }
+    try { requireLoraRoot(); return send(res, 200, JSON.stringify(diskDedup(await body(req, 256*1024)))); }
     catch (e) { return send(res, 400, JSON.stringify({ok:false,error:e.message})); }
   }
   if (p === '/api/dedup') {
@@ -4835,7 +4850,8 @@ const server = http.createServer(async (req, res) => {
       const wfName = String(j.workflow ?? j.params?.workflow ?? F.workflow ?? pr.workflow ?? '');
       if (wfName && wfName !== F.workflow && !Object.hasOwn(j.params||{},'base')) {pr.base=''; pr.kind='';}
       if (wfName) {
-        let wfj = !isLocalComfy(target) ? await readRemoteWorkflow(wfName, 5000, target) : null;
+        let wfj = (!isLocalComfy(target) || !WF_D || !fs.existsSync(WF_D))
+          ? await readRemoteWorkflow(wfName, 5000, target) : null;
         if (!wfj) {
           const file = wfPath(wfName);
           if (!file) return send(res, 400, JSON.stringify({ ok: false, error: '工作流文件不在了：' + wfName }));

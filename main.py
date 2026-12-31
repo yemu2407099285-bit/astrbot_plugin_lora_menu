@@ -196,7 +196,7 @@ def _ensure_local_comfy(wait_s: int = 90) -> tuple[bool, str]:
                 fh.flush()
                 spawned = subprocess.Popen(
                     [str(LOCAL_COMFY_PY), str(LOCAL_COMFY_MAIN), *LOCAL_COMFY_ARGS],
-                    cwd=str(LOCAL_COMFY_DIR),
+                    cwd=str(LOCAL_COMFY_DIR or LOCAL_COMFY_MAIN.parent),
                     stdin=subprocess.DEVNULL,
                     stdout=fh,
                     stderr=subprocess.STDOUT,
@@ -291,7 +291,7 @@ def _get_active_cloud_id() -> str:
             return cid
     except Exception:
         pass
-    return "2"
+    return "2" if "2" in CLOUDSTUDIO_PROFILES else ""
 
 
 def _set_active_cloud_id(cid: str) -> None:
@@ -492,7 +492,9 @@ def _cloudstudio_stop_all() -> str:
 
 def _cloudstudio_power(start: bool, profile_id: str | None = None) -> str:
     """Start or stop a specific Cloud Studio GPU workspace using its saved session cookie/cURL."""
-    cid = profile_id if profile_id in CLOUDSTUDIO_PROFILES else _get_active_cloud_id()
+    cid = profile_id or _get_active_cloud_id()
+    if cid not in CLOUDSTUDIO_PROFILES:
+        return "未配置 CloudStudio 实例，请设置 LORA_MENU_CLOUDSTUDIO_PROFILES"
     prof = CLOUDSTUDIO_PROFILES[cid]
     cookie_file: Path = prof["cookie_file"]
     app_id: str = prof["app_id"]
@@ -569,6 +571,7 @@ DEFAULT_CONFIG = {
     # 留空 = 用插件自带的 _core/server.mjs；要指别处就填绝对路径
     "server_script": "",
     "node_path": "",
+    "owner_qq": "",
     "comfy_root": "",
     "loras_dir": "",
     "gallery_dir": "",
@@ -813,12 +816,13 @@ def _match_one(hay: str, needle: str) -> float:
     return 0.0
 
 
-@register(PLUGIN_NAME, "xixi", "绘图终端：聊天里换画风、调权重、直接出图", "1.2.1")
+@register(PLUGIN_NAME, "xixi", "绘图终端：聊天里换画风、调权重、直接出图", "1.2.7")
 class LoraMenuPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
         super().__init__(context)
         raw = config if isinstance(config, dict) else {}
         self.cfg: dict[str, Any] = {**DEFAULT_CONFIG, **raw}
+        self.owner_id = OWNER_QQ or str(self.cfg.get("owner_qq") or "").strip()
         self.base = str(self.cfg.get("base_url") or DEFAULT_CONFIG["base_url"]).rstrip("/")
         self.comfy_url = str(self.cfg.get("comfy_url") or DEFAULT_CONFIG["comfy_url"]).rstrip("/")
         try:
@@ -856,6 +860,16 @@ class LoraMenuPlugin(Star):
         self._secret_chat_proc: asyncio.subprocess.Process | None = None
         self._secret_chat_owned = False
         self._secret_chat_lock = asyncio.Lock()
+
+    def _is_owner(self, event: AstrMessageEvent) -> bool:
+        if self.owner_id:
+            return str(event.get_sender_id()) == self.owner_id
+        return bool(event.is_admin())
+
+    def _loras_dir(self) -> str:
+        explicit = str(self.cfg.get("loras_dir") or os.getenv("LORA_MENU_LORAS") or "").strip()
+        root = str(self.cfg.get("comfy_root") or os.getenv("LORA_MENU_COMFY_ROOT") or "").strip()
+        return explicit or (str(Path(root) / "models" / "loras") if root else "")
 
     # ---------- 生命周期 ----------
 
@@ -1059,11 +1073,11 @@ class LoraMenuPlugin(Star):
         dst_img = dst_root / "images"
         dst_data.mkdir(parents=True, exist_ok=True)
         dst_img.mkdir(parents=True, exist_ok=True)
-        for fn in ("defaults.json", "instances.json"):
-            s = src_data / fn
-            d = dst_data / fn
-            if s.is_file() and not d.is_file():
-                d.write_bytes(s.read_bytes())
+        # 不预填固定的 8188 实例。轮盘在没有自定义存档时直接跟随 COMFY。
+        src = src_data / "defaults.json"
+        dst = dst_data / src.name
+        if src.is_file() and not dst.exists():
+            dst.write_bytes(src.read_bytes())
 
     async def _roulette_probe(self) -> bool:
         try:
@@ -1091,6 +1105,7 @@ class LoraMenuPlugin(Star):
             env["PORT"] = str(self._roul_port)
             env["HOST"] = "127.0.0.1"
             env["COMFY"] = self.comfy_url
+            env.setdefault("ROULETTE_LORA_DIR", self._loras_dir())
             env.setdefault("LORA_MENU_BASE", self.base)
             env["ROULETTE_DATA_DIR"] = str(self._roulette_data_dir() / "data")
             env["ROULETTE_IMG_DIR"] = str(self._roulette_data_dir() / "images")
@@ -1675,9 +1690,9 @@ class LoraMenuPlugin(Star):
     def _node(self) -> str:
         cands = [
             str(self.cfg.get("node_path") or "").strip(),
+            os.getenv("LORA_MENU_NODE", ""),
             shutil.which("node") or "",
             str(Path.home() / ".astrbot_launcher" / "components" / "nodejs" / "node.exe"),
-            r"F:\Node.js\node.exe",
             r"C:\Program Files\nodejs\node.exe",
             r"C:\Program Files (x86)\nodejs\node.exe",
         ]
@@ -1697,22 +1712,20 @@ class LoraMenuPlugin(Star):
         return CORE_SCRIPT if CORE_SCRIPT.is_file() else None
 
     def _seed_data_dir(self) -> None:
-        """把插件自带的 _core/data 播种到插件数据目录（只在那边还没有 items.json 时做一次）。"""
+        """只补齐缺少的公共模板，避免复制漫画存档、运行锁或本机缓存。"""
         src = CORE_SCRIPT.parent / "data"
-        if (self.data_dir / "items.json").exists() or not src.is_dir():
-            return
-        try:
-            for item in src.iterdir():
-                dst = self.data_dir / item.name
-                if dst.exists():
-                    continue
+        for name in ("cats.json", "presets.json", "tags_custom.json", "model-skills"):
+            item = src / name
+            dst = self.data_dir / name
+            if dst.exists() or not item.exists():
+                continue
+            try:
                 if item.is_dir():
                     shutil.copytree(item, dst)
                 else:
                     shutil.copy2(item, dst)
-            logger.info(f"[{PLUGIN_NAME}] data 播种到 {self.data_dir}")
-        except OSError as e:
-            logger.warning(f"[{PLUGIN_NAME}] 播种 data 失败：{e}")
+            except OSError as e:
+                logger.warning(f"[{PLUGIN_NAME}] 初始化 {name} 失败：{e}")
 
     async def ensure_server(self) -> None:
         async with self._server_lock:
@@ -1728,6 +1741,8 @@ class LoraMenuPlugin(Star):
                 raise BridgeError("云端4 未返回在线地址，请先启动 Colab")
             url = status["url"]
         else:
+            if cid not in CLOUDSTUDIO_PROFILES:
+                raise BridgeError("未配置 CloudStudio 实例")
             url = CLOUDSTUDIO_PROFILES[cid]["comfy_url"]
         await asyncio.to_thread(_ensure_cloud_proxy,url)
 
@@ -1779,24 +1794,28 @@ class LoraMenuPlugin(Star):
         env["LORA_MENU_DATA"] = str(self.data_dir)
         env["LORA_MENU_COMFY"] = self.comfy_url
         comfy_root = str(self.cfg.get("comfy_root") or "").strip()
-        loras_dir = str(self.cfg.get("loras_dir") or "").strip()
+        loras_dir = self._loras_dir()
         gallery_dir = str(self.cfg.get("gallery_dir") or "").strip()
         preset_gal = str(self.cfg.get("preset_gallery_dir") or "").strip()
         ffmpeg_path = str(self.cfg.get("ffmpeg_path") or "").strip()
         if comfy_root:
             env["LORA_MENU_COMFY_ROOT"] = comfy_root
-            if not loras_dir:
-                auto_lora = Path(comfy_root) / "models" / "loras"
-                if auto_lora.is_dir():
-                    loras_dir = str(auto_lora)
         if loras_dir:
             env["LORA_MENU_LORAS"] = loras_dir
         if gallery_dir:
             env["LORA_MENU_GALLERY_DIR"] = gallery_dir
         if preset_gal:
             env["LORA_MENU_GALLERY"] = preset_gal
+        env.setdefault("LORA_MENU_PYTHON", sys.executable)
         if ffmpeg_path:
             env["LORA_MENU_FFMPEG"] = ffmpeg_path
+        elif not (env.get("LORA_MENU_FFMPEG") or env.get("FFMPEG_PATH")
+                  or (os.name == "nt" and (script.parent / "bin" / "ffmpeg.exe").is_file())):
+            try:
+                import imageio_ffmpeg
+                env["LORA_MENU_FFMPEG"] = await asyncio.to_thread(imageio_ffmpeg.get_ffmpeg_exe)
+            except (ImportError, RuntimeError, OSError):
+                logger.info("未找到 imageio-ffmpeg，尝试系统 ffmpeg")
         if self._closing:
             raise BridgeError("插件正在卸载")
         launch = asyncio.create_task(asyncio.create_subprocess_exec(
@@ -2259,7 +2278,7 @@ class LoraMenuPlugin(Star):
         rest = parts[1:]
         umo = event.unified_msg_origin
 
-        if sub in ("实例","实列","服务器","instances","目标","comfy","勾","设","权重","set","取消","去掉","删","unset") and str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
+        if sub in ("实例","实列","服务器","instances","目标","comfy","勾","设","权重","set","取消","去掉","删","unset") and not self._is_owner(event) and not event.is_admin():
             yield event.plain_result("仅主人或管理员可用")
             return
         try:
@@ -2286,7 +2305,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("重起", "重启", "restart"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可使用该指令。")
                     return
                 await self.restart_server()
@@ -2294,7 +2313,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("切colab", "colab", "切云端", "切云端1", "切云端2", "切云端3", "切云端4"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 if sub == "切云端1" or (sub == "切云端" and rest and rest[0] == "1"):
@@ -2317,7 +2336,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("启动云端", "启动云端1", "启动云端2", "启动云端3", "启动云端4"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 if sub in ("启动云端1", "启动云端2", "启动云端3", "启动云端4"):
@@ -2349,7 +2368,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("全停", "停所有", "停全部", "全部停止", "stopall"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 yield event.plain_result("正在停止全部云端并同步切回本机 8188（如本机未开将自动拉起）…")
@@ -2362,7 +2381,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("切本机", "本机", "local"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可使用切换/启停云端指令。")
                     return
                 yield event.plain_result("正在停止当前云端并切回本机 8188（如本机未开将自动拉起）…")
@@ -2371,7 +2390,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("机时", "算力", "余额", "quota"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可查询云端机时。")
                     return
                 res_txt = await asyncio.to_thread(_cloudstudio_quota_all)
@@ -2379,7 +2398,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("签到", "打卡", "领机时", "signin", "checkin"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可执行云端签到。")
                     return
                 res_txt = await asyncio.to_thread(_cloudstudio_checkin_all)
@@ -2387,7 +2406,7 @@ class LoraMenuPlugin(Star):
                 return
 
             if sub in ("状态", "云端状态", "status", "st"):
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可查看云端服务器状态。")
                     return
                 r = await self.api("GET","/api/comfy-target",timeout=5)
@@ -2924,7 +2943,7 @@ class LoraMenuPlugin(Star):
     @filter.command("y")
     async def cmd_y(self, event: AstrMessageEvent):
         """万能工作流/云端切换指令：支持查看并按序号/名字/步数切当前云端或本机的工作流。"""
-        if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
+        if not self._is_owner(event) and not event.is_admin():
             yield event.plain_result("仅主人/管理员可切换工作流。")
             return
         raw = (event.message_str or "").strip()
@@ -2940,7 +2959,7 @@ class LoraMenuPlugin(Star):
             cloud_target, wf_tokens = self._parse_y_target(parts)
             prefix_msg = ""
             if cloud_target:
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     yield event.plain_result("仅主人可使用切换云端指令。")
                     return
                 if cloud_target == "4":
@@ -3062,7 +3081,7 @@ class LoraMenuPlugin(Star):
             desc(string): 可选，预设说明
             prompt(string): 可选，预设附带的画师标签或触发词（如 "@kumiyabe, @4x0style"）。省略时保留原手填值，传空串恢复从备注提取，出图时自动前置并去重
         """
-        if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
+        if not self._is_owner(event) and not event.is_admin():
             return "仅主人/管理员可保存画风预设。"
         preset_name = (name or "").strip()
         if not preset_name:
@@ -3132,13 +3151,13 @@ class LoraMenuPlugin(Star):
             workflow(string): 工作流文件名、序号或关键词（如 "MOSS-Image-文生图-12步-Turbo-云端.json"、"24步"、"全家桶"），留空则仅切换云端并列出可用工作流
             cloud(string): 可选，先切换目标实例（"1"/"2"/"3"/"4" 或 "云端1"~"云端4" 或 "本机"）
         """
-        if str(event.get_sender_id()) != OWNER_QQ and not event.is_admin():
+        if not self._is_owner(event) and not event.is_admin():
             return "仅主人/管理员可切换工作流。"
         try:
             msgs: list[str] = []
             c_arg = (cloud or "").strip()
             if c_arg:
-                if str(event.get_sender_id()) != OWNER_QQ:
+                if not self._is_owner(event):
                     return "仅主人可切换云端。"
                 c_target, trailing = self._parse_y_target((c_arg if not c_arg.isdigit() else f"云端{c_arg}").split())
                 if not c_target or trailing:
@@ -3252,7 +3271,7 @@ class LoraMenuPlugin(Star):
             image_ref(string): 可选，指定公网图片链接；留空自动读取本轮或引用消息里的图片
         """
         try:
-            can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
+            can_write = self._is_owner(event) or bool(event.is_admin())
             hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_probe_and_save(
                 hub,
@@ -3288,7 +3307,7 @@ class LoraMenuPlugin(Star):
             gen_ref(string): 可选，生成图的公网链接；留空自动取第二张图
         """
         try:
-            can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
+            can_write = self._is_owner(event) or bool(event.is_admin())
             hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_diff_fix(
                 hub,
@@ -3312,7 +3331,7 @@ class LoraMenuPlugin(Star):
             card_id(string): 要删除的题材卡编号（如 "G-03"）
         """
         try:
-            can_write = str(event.get_sender_id()) == OWNER_QQ or bool(event.is_admin())
+            can_write = self._is_owner(event) or bool(event.is_admin())
             hub = await asyncio.to_thread(_get_pc_hub, self.base, self.cfg.get("comfy_root"))
             return await _genre_tools.run_genre_delete(hub, card_id=card_id, can_write=can_write)
         except Exception as e:

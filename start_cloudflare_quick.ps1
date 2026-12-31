@@ -42,7 +42,8 @@ if (-not $cf) {
   exit 2
 }
 
-$hostParts = @(); if ($LanIp) { $hostParts += $LanIp }; $hostParts += (if ($Domain) { $Domain } else { "*.trycloudflare.com" }); $allowHosts = $hostParts -join ","
+$domainHost = if ($Domain) { $Domain } else { "*.trycloudflare.com" }
+$allowHosts = if ($LanIp) { "$LanIp,$domainHost" } else { $domainHost }
 
 if ($RestartServer) {
   Write-Host "正在重启 5179 服务（AllowHosts=$allowHosts, TrustedProxies=127.0.0.1）..." -ForegroundColor Cyan

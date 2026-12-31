@@ -31,6 +31,18 @@ async function startServer() {
 function stop(child) { try { spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']); } catch {} }
 
 const WF = '02_Krea2_白垩光_GGUF_Q4_8G.json';
+// 可指定真实工作流目录。CI 使用等价的最小节点链，不依赖私人模型和存档。
+if (!process.env.LORA_MENU_WORKFLOW_DIR) {
+  process.env.LORA_MENU_WORKFLOW_DIR = TMP;
+  fs.writeFileSync(path.join(TMP, WF), JSON.stringify({
+    1: { class_type:'CheckpointLoaderSimple', inputs:{ckpt_name:'test.safetensors'} },
+    30: { class_type:'K2EditorialBuilder', inputs:{} },
+    12: { class_type:'CLIPTextEncode', inputs:{clip:['1',1], text:['30',0]} },
+    13: { class_type:'CLIPTextEncode', inputs:{clip:['1',1], text:['30',1]} },
+    21: { class_type:'easy cleanGpuUsed', inputs:{anything:['12',0]} },
+    22: { class_type:'KSampler', inputs:{model:['1',0], positive:['21',0], negative:['13',0]} },
+  }));
+}
 const s = await startServer();
 try {
   const wf = await req(s.port, '/api/workflows');

@@ -100,7 +100,7 @@ model: 'MOSS\\moss_image_sft_int8_convrot.safetensors',
 
 ---
 
-## 4. 必须替换：LoRA 前缀过滤
+## 4. 可选的 LoRA 同步筛选
 
 **位置**：设置项 `settings.loraPrefix`，默认 `'moss'`
 
@@ -109,11 +109,11 @@ model: 'MOSS\\moss_image_sft_int8_convrot.safetensors',
 loraPrefix: 'moss',
 ```
 
-同步 LoRA 列表时，只保留文件名以 `moss\` 开头的。这样避免把 SDXL / Flux 的 LoRA 混进当前工作流。
+同步时默认匹配 moss 分类或名称，避免将不兼容的 LoRA 混入当前工作流。
 
 **改法**：
 
-- 界面里目前没有暴露，直接改 `DEFAULT_SETTINGS`，或者手动编辑 `data/records.json` 的 `settings.loraPrefix`
+- 在「抽卡设置 → 同步筛选」修改，保存后重新同步 LoRA 列表
 - 设成空字符串 `''` = 不过滤，全部同步进来
 
 ---

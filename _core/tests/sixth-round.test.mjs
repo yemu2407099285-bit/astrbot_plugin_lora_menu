@@ -35,6 +35,9 @@ console.log('== H1. P1-3 pLoad 远程优先恢复 remotePromptDraft / 主动取�
   const ctx = vm.createContext({ window: { __SERAPH_REMOTE_RESTRICTED__: true }, PL: [], PC: [], PC_DIRTY: false,
     $: id => dom[id], fillPval: () => {}, pRender: () => {}, pAutoLabel: () => {}, seraphLoadDraft: k => (k in store ? store[k] : null),
     fetch: async (u) => ({ json: async () => u === '/api/prompts' ? {items:[{name:'x'}],cats:[]} : u === '/api/prompt-selected' ? {item:{name:'server-default',cat:'s',value:'sv'}} : {name:decodeURIComponent(String(u).split('name=')[1]),cat:'d',value:'dv',zh:'',auto:0,pairs:[]} }) });
+  ctx.promptRevision = ctx.promptListRevision = 0;
+  ctx.promptWrites = Promise.resolve();
+  ctx.getJSON = async url => (await ctx.fetch(url)).json();
   ctx.PSEL = null; ctx.getPSEL = () => ctx.PSEL;
   vm.runInContext(src + ';globalThis.pLoad=pLoad;', ctx);
   store['seraph:remotePromptDraft'] = 'draft-item'; await ctx.pLoad(); assert.equal(ctx.PSEL.name, 'draft-item'); assert.equal(dom.pstate.textContent, 'draft-item');
@@ -77,8 +80,10 @@ console.log('== H4. P1-5 remote saveActivePageState 只本地，无只读 toast 
   const src=sliceFn(html,'function saveActivePageState(');
   let n=0,toast=0; const mem={}; const storeObj={setItem(k,v){mem[k]=v}};
   const c=vm.createContext({ window:{__SERAPH_REMOTE_RESTRICTED__:true}, PAGES:['lora','cat'], localStorage:storeObj, toast:()=>toast++, fetch:()=>{n++; return Promise.resolve({})} });
+  c.savePageQueue = Promise.resolve();
+  vm.runInContext(sliceFn(html,'function isCraftFrame('),c);
   vm.runInContext(src,c); c.saveActivePageState('lora'); assert.equal(n,0); assert.equal(toast,0); assert.equal(mem['loraMenu:lastPage'],'lora');
-  c.window.__SERAPH_REMOTE_RESTRICTED__=false; c.saveActivePageState('cat'); assert.equal(n,1); assert.equal(toast,0);
+  c.window.__SERAPH_REMOTE_RESTRICTED__=false; c.saveActivePageState('cat'); await c.savePageQueue; assert.equal(n,1); assert.equal(toast,0);
   ok('H4 saveActivePageState: remote writes only localStorage (0 fetch/0 toast), local still posts as before');
 }
 

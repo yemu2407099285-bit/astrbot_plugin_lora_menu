@@ -33,16 +33,22 @@ for (const s of ['isLocalOperator', 'isLocalOnlyBlocked', 'API_METHOD_RULES', 'G
 for (const s of ['LORA_MENU_TRUSTED_PROXIES', 'hashPasswordScrypt', 'timingSafeEqual']) assert.ok(ra.includes(s), s);
 assert.ok(server.includes('EADDRINUSE'));
 ok('server: permission gate / method / generation limit / binding error');
-const ma = read('F:/Antigravity  drawn/seraph-mobile-apk/app/src/main/java/com/seraph/mobile/MainActivity.java');
-for (const s of ['setAcceptThirdPartyCookies(webView, false)', 'setAllowFileAccess(false)', 'setAllowUniversalAccessFromFileURLs(false)', 'shouldInterceptRequest', 'isForMainFrame']) assert.ok(ma.includes(s), s);
-const net = read('F:/Antigravity  drawn/seraph-mobile-apk/app/src/main/java/com/seraph/mobile/NetPolicy.java');
-assert.ok(net.includes('100.64') && net.includes('isAllowedForServer'));
-ok('Android: origin gate / no third party cookie / file access off');
-const manifest = read('F:/Antigravity  drawn/seraph-mobile-apk/app/src/main/AndroidManifest.xml');
-assert.ok(!manifest.includes('usesCleartextTraffic'));
-ok('Android manifest: no global usesCleartextTraffic attribute');
-const gradle = read('F:/Antigravity  drawn/seraph-mobile-apk/app/build.gradle');
-assert.ok(gradle.includes('gradle.taskGraph.whenReady') && gradle.includes('SERAPH_VERSION_CODE'));
-ok('Android build: release signature fail gate + version code env');
+const ANDROID = process.env.SERAPH_ANDROID_DIR || '';
+if (ANDROID) {
+  const readApp = rel => read(path.join(ANDROID, 'app', rel));
+  const ma = readApp('src/main/java/com/seraph/mobile/MainActivity.java');
+  for (const s of ['setAcceptThirdPartyCookies(webView, false)', 'setAllowFileAccess(false)', 'setAllowUniversalAccessFromFileURLs(false)', 'shouldInterceptRequest', 'isForMainFrame']) assert.ok(ma.includes(s), s);
+  const net = readApp('src/main/java/com/seraph/mobile/NetPolicy.java');
+  assert.ok(net.includes('100.64') && net.includes('isAllowedForServer'));
+  ok('Android: origin gate / no third party cookie / file access off');
+  const manifest = readApp('src/main/AndroidManifest.xml');
+  assert.ok(!manifest.includes('usesCleartextTraffic'));
+  ok('Android manifest: no global usesCleartextTraffic attribute');
+  const gradle = readApp('build.gradle');
+  assert.ok(gradle.includes('gradle.taskGraph.whenReady') && gradle.includes('SERAPH_VERSION_CODE'));
+  ok('Android build: release signature fail gate + version code env');
+} else {
+  console.log('  SKIP Android (SERAPH_ANDROID_DIR not set)');
+}
 
 console.log('HARDENING PASS: ' + n);

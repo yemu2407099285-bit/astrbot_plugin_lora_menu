@@ -5,13 +5,14 @@
     "default": "http://127.0.0.1:5179"
   },
   "comfy_url": {
-    "description": "ComfyUI 运行端（下拉直接切本机 8188 / Colab 18188，无需手动输入）",
+    "description": "ComfyUI HTTP(S) 地址，例如本机 8188 或自己的远程服务（不含 /api）",
     "type": "string",
-    "options": [
-      "http://127.0.0.1:8188",
-      "http://127.0.0.1:18188"
-    ],
     "default": "http://127.0.0.1:8188"
+  },
+  "owner_qq": {
+    "description": "主人账号 ID，留空由 AstrBot 管理员管理。环境变量 LORA_MENU_OWNER_QQ 优先",
+    "type": "string",
+    "default": ""
   },
   "server_script": {
     "description": "server.mjs 绝对路径（留空 = 用插件自带的 _core/server.mjs）",
@@ -24,7 +25,7 @@
     "default": ""
   },
   "comfy_root": {
-    "description": "ComfyUI 根目录（留空用本机默认；新装请填对方 ComfyUI 根目录，会自动读工作流和默认 LoRA 目录）",
+    "description": "ComfyUI 根目录（包含 models、user 和 output，留空时需单独指定 LoRA 目录）",
     "type": "string",
     "default": ""
   },

@@ -154,6 +154,7 @@ def _model_json(text, kind=dict):
     return None
 
 PLUGIN_DIR = Path(__file__).resolve().parent
+BUNDLED_SKILL_DIR = PLUGIN_DIR / "prompt_craft_skill"
 BOT_SKILL_DIR = PLUGIN_DIR.parent.parent / "skills" / "prompt-craft"
 MIRROR_SKILL_DIR = Path.home() / ".gemini" / "config" / "skills" / "prompt-craft"
 VIEW_HTML = PLUGIN_DIR / "views" / "prompt-craft" / "index.html"
@@ -639,9 +640,26 @@ BRAINSTORM_MATRIX = {
 
 
 def _skill_dir() -> Path:
-    if BOT_SKILL_DIR.is_dir():
-        return BOT_SKILL_DIR
-    return MIRROR_SKILL_DIR
+    # 已安装的工作区继续使用原来的角色和风格。新装只初始化可编辑资料，
+    # 编译等可执行脚本始终使用随包版本，插件升级时会一同更新。
+    for external in (BOT_SKILL_DIR, MIRROR_SKILL_DIR):
+        if (external / "references").is_dir() and (external / "scripts" / "compile_prompt.py").is_file():
+            return external
+    dest = _PLUGIN_DATA_DIR / "prompt-craft"
+    refs = dest / "references"
+    if not refs.is_dir():
+        with _write_lock:
+            if not refs.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=dest) as tmp:
+                    staged = Path(tmp) / "references"
+                    shutil.copytree(BUNDLED_SKILL_DIR / "references", staged)
+                    try:
+                        staged.rename(refs)
+                    except OSError:
+                        if not refs.is_dir():
+                            raise
+    return dest
 
 
 def _python_exe() -> str:
@@ -836,15 +854,14 @@ def _refresh_character_readme(base_dir: Path) -> None:
 _CHAR_IMG_CACHE: dict[tuple[str, int, int], str] = {}
 _CHAR_IMG_EXTS = (".webp", ".png", ".jpg", ".jpeg")
 
-_PLUGIN_DATA_DIR = Path(__file__).resolve().parents[2] / "plugin_data" / "astrbot_plugin_lora_menu"
+_PLUGIN_DATA_DIR = Path(os.getenv("LORA_MENU_DATA") or
+                        PLUGIN_DIR.parents[1] / "plugin_data" / "astrbot_plugin_lora_menu")
 _QTC_PATHS_FILE = _PLUGIN_DATA_DIR / "qtc_paths.json"
 _QTC_DEFAULT_DATA_DIR = _PLUGIN_DATA_DIR / "quicktagcloud"
-_QTC_LEGACY_IMG_ROOT = Path(r"F:\quicktagcloud-images")
+_QTC_LEGACY_IMG_ROOT = _QTC_DEFAULT_DATA_DIR / "images"
 
 
 def _qtc_default_img_dir(data_dir: Path | None = None) -> Path:
-    if _QTC_LEGACY_IMG_ROOT.is_dir():
-        return _QTC_LEGACY_IMG_ROOT
     return (data_dir or _QTC_DEFAULT_DATA_DIR) / "images"
 
 
@@ -2124,7 +2141,10 @@ def _check_layout(draft):
 
 def _run_py_script(base_dir: Path, script_name: str, args: list[str], timeout: int = 30) -> tuple[int, str]:
     py = _python_exe()
-    script_path = base_dir / "scripts" / script_name
+    source = BUNDLED_SKILL_DIR if base_dir == _PLUGIN_DATA_DIR / "prompt-craft" else base_dir
+    script_path = source / "scripts" / script_name
+    if not script_path.is_file():
+        script_path = BUNDLED_SKILL_DIR / "scripts" / script_name
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -7467,11 +7487,13 @@ def _mix_random_slots(keys, rating, qs):
 
 
 def _ui_state_file() -> Path:
-    return PLUGIN_DIR / "_ui_state.json"
+    return _PLUGIN_DATA_DIR / "_ui_state.json"
 
 
 def _read_ui_state(*, strict=False) -> dict[str, Any]:
     p = _ui_state_file()
+    if not p.is_file():
+        p = PLUGIN_DIR / "_ui_state.json"
     if not p.is_file():
         return {}
     try:
@@ -7506,6 +7528,7 @@ def _save_ui_state(patch: dict[str, Any]) -> dict[str, Any]:
     if "ai_provider" in patch:
         cur["ai_provider"] = str(patch.get("ai_provider") or "").strip()[:120]
     p = _ui_state_file()
+    p.parent.mkdir(parents=True, exist_ok=True)
     _atomic(p, json.dumps(cur, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return cur
 

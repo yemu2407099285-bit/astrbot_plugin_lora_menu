@@ -39,15 +39,18 @@ function tmpData(tag) { const d = path.join(TMP, 'data-' + tag); fs.cpSync(path.
 
 console.log('== 1. P0-1 认证文件路径：setup / server 同源 + P0-2 中文口令 ==');
 {
-  // resolveDataDir(no env) must point to official plugin_data (items exist)
-  const dd = ra.resolveDataDir(CORE, {});
-  assert.equal(path.basename(dd), 'astrbot_plugin_lora_menu');
-  assert.ok(fs.existsSync(path.join(dd, 'items.json')), 'official data dir has items.json');
+  // 独立构造空目录和已扫描的正式数据目录，不依赖开发机存档。
+  const core = path.join(TMP, 'plugins', 'astrbot_plugin_lora_menu', '_core');
+  const official = path.join(TMP, 'plugin_data', 'astrbot_plugin_lora_menu');
+  assert.equal(ra.resolveDataDir(core, {}), path.join(core, 'data'));
+  fs.mkdirSync(official, {recursive:true});
+  fs.writeFileSync(path.join(official, 'items.json'), '[]');
+  assert.equal(ra.resolveDataDir(core, {}), official);
   assert.equal(ra.resolveDataDir(CORE, { LORA_MENU_DATA: 'D:/xdata' }), 'D:/xdata');
   assert.equal(ra.resolveAuthFile('D:/xdata', {}), path.join('D:/xdata', 'remote-auth.json'));
   assert.equal(ra.resolveAuthFile('D:/xdata', { LORA_MENU_AUTH_FILE: 'D:/custom-auth.json' }), path.resolve('D:/custom-auth.json'));
 
-  const env = Object.assign({}, process.env, { LORA_MENU_DATA: tmpData('path') });
+  const env = Object.assign({}, process.env, { LORA_MENU_NODE: process.execPath, LORA_MENU_DATA: tmpData('path') });
   const p1 = JSON.parse(spawnSync(process.execPath, [AUTH, 'print-paths'], { env, encoding: 'utf8' }).stdout);
   assert.equal(p1.authFile, path.join(env.LORA_MENU_DATA, 'remote-auth.json'));
   const ps = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-PrintPaths'], { env, encoding: 'utf8' });

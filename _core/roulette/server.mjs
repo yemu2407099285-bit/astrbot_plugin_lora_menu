@@ -1293,7 +1293,8 @@ async function fetchComfyLoras() {
   try {
     const res = await comfyFetch(`${baseUrl}/object_info/LoraLoader`);
     const info = await res.json();
-    const raw = info?.LoraLoader?.input?.required?.lora_name?.[0];
+    const spec = info?.LoraLoader?.input?.required?.lora_name;
+    const raw = Array.isArray(spec?.[0]) ? spec[0] : spec?.[1]?.options;
     if (!Array.isArray(raw)) throw new Error('无法从 ComfyUI 读取 LoRA 列表');
     return { list: filterAndDedupeLoras(raw), source: 'comfy' };
   } catch (err) {

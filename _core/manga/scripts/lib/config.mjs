@@ -5,7 +5,7 @@
 
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, readdir } from 'node:fs/promises';
 import { now } from '../../core/manga-doc.mjs';
 
 // 仓库根 = workspace 根：本文件在 <root>/scripts/lib/，上三级就是 root
@@ -28,7 +28,7 @@ export function defaultConfig() {
   return {
     version: 4,
     archive: '',
-    comfy: { url: 'http://127.0.0.1:8188', timeoutMs: 180000 },
+    comfy: { url: process.env.LORA_MENU_COMFY || 'http://127.0.0.1:8188', timeoutMs: 180000 },
     // 工作流：workflow 普通生图，snapref 可选人物参考生图，edit 修图（图生图）；互不影响
     workflow: { name: '' },
     snapref: { name: '' },
@@ -67,7 +67,25 @@ export async function writeJson(file, value) {
 
 export async function ensureConfig(configDir) {
   await mkdir(workflowsDir(configDir), { recursive: true });
-  if (!(await readJson(configPath(configDir), null))) await writeJson(configPath(configDir), defaultConfig());
+  const saved = await readJson(configPath(configDir), null);
+  const cfg = saved || defaultConfig();
+  // 只为插件中的空白工作台初始化示例，保留已有工作流与用户设置。
+  const dir = workflowsDir(configDir);
+  if (process.env.LORA_MENU_DATA && !cfg.workflow?.name && !cfg.edit?.name &&
+      !cfg.snapref?.name && !(await readdir(dir)).some(n => n.endsWith('.json'))) {
+    for (const [role, file, name] of [
+      ['workflow', 'MOSS_IMAGE_API.json', 'default.json'],
+      ['snapref', 'MOSS_IMAGE_SNAPREF_API.json', 'snapref.json'],
+      ['edit', 'QEWN_MANGA_API.json', 'edit.json'],
+    ]) {
+      const raw = await readFile(join(ROOT, 'examples', 'workflows', file));
+      await writeFile(join(dir, name), raw, { flag: 'wx' });
+      cfg[role] = { ...cfg[role], name };
+    }
+    await writeJson(configPath(configDir), cfg);
+  } else if (!saved) {
+    await writeJson(configPath(configDir), cfg);
+  }
   return configDir;
 }
 

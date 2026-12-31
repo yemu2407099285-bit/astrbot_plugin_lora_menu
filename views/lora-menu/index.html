@@ -6217,7 +6217,7 @@ function renderAccel(){
 
 // ─────────── 预设：相册堆叠库（对标 PromptCard-Studio #/library） ───────────
 let PS = [];
-let PS_ROOT = 'D:\\Lora\\预览图';
+let PS_ROOT = '预设图库';
 let PS_CUR = null;          // 当前打开的预设 id；null 为相册总览页
 let PS_Q = '';              // 顶栏搜索关键词
 let PS_SIDE_OFF = false;    // 详情页左栏是否收起
@@ -7301,6 +7301,7 @@ async function rmRestore(loaders){
           body: JSON.stringify({ dir: ($('dirIn') && $('dirIn').value) || '' })
         });
         const j2 = await r2.json();
+        if (!j2.ok) return toast('已解除移除，重新扫描失败：' + j2.error, true);
         await load(j2);
         const bits = [`放回 ${j.restored} 条`, `扫回来 ${j2.added + j2.addedAccel} 条`];
         if (j2.renamed) bits.push(`改名更新 ${j2.renamed}`);
@@ -7798,6 +7799,7 @@ async function pickThumb(it){
 
 async function load(keepChain=false){
   const j = await (await fetch('/api/items')).json();
+  if (j.lorasDir && !$('dirIn').value.trim()) $('dirIn').value = j.lorasDir;
   if(keepChain&&typeof keepChain==='object')remapDraft(keepChain.changes);
   ITEMS = Array.isArray(j) ? j : (j.items || []);
   ACCEL = Array.isArray(j) ? [] : (j.accel || []);
@@ -7973,7 +7975,6 @@ $('refresh').onclick=async()=>{
 
 $('dirGo').onclick = async () => {
   const dir = $('dirIn').value.trim();
-  if (!dir) return toast('先填一个目录', true);
   const btn = $('dirGo');
   btn.disabled = true; btn.textContent = '扫着…';
   try {
@@ -8237,7 +8238,7 @@ let AZT = null, AZTMR = 0;
 function pAutoLabel(){
   const btn = $('pauto');
   if (!btn) return;
-  const miss = PL.filter(x => !x.z).length;
+  const miss = PL.filter(x => !x.zl).length;
   btn.textContent = miss ? `一键翻译缺的 ${miss} 条` : '补齐检查';
 }
 function pAutoPoll(){
@@ -8253,7 +8254,8 @@ function pAutoPoll(){
       }
       if (AZT) {
         AZT = null;
-        $('pazstat').textContent = `翻完了，成功 ${j.done} 条` + (j.failed ? `，失败 ${j.failed}` : '');
+        $('pazstat').textContent = j.code ? '翻译失败：' + j.last
+          : `已补译 ${j.done - j.failed} 条，未命中词表 ${j.failed} 条`;
         await pLoad();
         pAutoLabel();
       }
@@ -8261,7 +8263,7 @@ function pAutoPoll(){
   }, 1500);
 }
 if ($('pauto')) $('pauto').onclick = async () => {
-  const miss = PL.filter(x => !x.z).length;
+  const miss = PL.filter(x => !x.zl).length;
   if (!miss) return toast('全都有中文了');
   const ok = typeof libConfirm === 'function'
     ? await libConfirm(`有 ${miss} 条还没中文。只查本地短语词表拼，不叫任何模型（不占显卡、不花钱）——翻过的会记住，下次不重复翻。跑起来很快。`, '开始翻译', false)
@@ -9691,7 +9693,6 @@ const diskUI = (()=>{
     $('diskCancel').disabled=true;
     try { await api({op:'cancel',id:job}); } catch(e) {state(e.message);}
   };
-  $('dirIn').value='D:\\Lora';
   $('dirIn').addEventListener('input',()=>{reset(); state('目录已变更，请点击「检测重复」');});
   $('libOnly').ontoggle=()=>{ if($('libOnly').open && !running) dedupPreview(true); };
   return {scan:()=>run(),busy:()=>running};
@@ -16642,7 +16643,7 @@ window.addEventListener('hashchange', _hashGo);
 </div>
 
 <script>
-/* ===== 图库（绘图终端 · 记忆/绘图） ===== */
+/* ===== 图库（绘图终端） ===== */
 const LIB = { items: [], dirs: [], dir: '', fav: false, q: '', sort: 'new', model: '', sampler: '', root: '', cur: null, inited: false, busy: false, sel: new Set(), selOn: false, lastIdx: -1, nsfwMode: 'blur', nsfwThreshold: 0.6, nsfwSt: null, nsfwPoll: null, scrolls: {}, _stateLoaded: false, _pendingRestore: null, _restoring: false, _saveT: null, _clearRestoreT: null, _switchReset: false, _inLoad: false, _mutSeq: 0, _reqSeq: 0, _loadedQueryKey: '', _delBusy: false };
 const LIB_VS_KEY = 'loraMenu:libViewState';
 function libViewKey() {

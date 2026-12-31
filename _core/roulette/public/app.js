@@ -114,7 +114,7 @@ function fmtTime(iso) {
 
 const SETTINGS_KEYS = [
   'countMin', 'countMax', 'weightMin', 'weightMax', 'biasMode', 'biasStrength',
-  'width', 'height', 'steps', 'cfg', 'model', 'prompt', 'negative', 'pinnedOnly',
+  'width', 'height', 'steps', 'cfg', 'model', 'prompt', 'negative', 'pinnedOnly', 'loraPrefix',
 ];
 
 function settingsToDraft(s) {
@@ -131,6 +131,7 @@ function settingsToDraft(s) {
     steps: src.steps != null ? String(src.steps) : '12',
     cfg: src.cfg != null ? String(src.cfg) : '1',
     model: String(src.model || ''),
+    loraPrefix: String(src.loraPrefix ?? 'moss'),
     prompt: String(src.prompt || ''),
     negative: String(src.negative || ''),
     pinnedOnly: !!src.pinnedOnly,
@@ -200,6 +201,7 @@ function validateDraftSettings(draft, batchRaw, needBatch = false) {
   }
 
   parsed.model = String(draft.model || '');
+  parsed.loraPrefix = String(draft.loraPrefix ?? '').trim();
   parsed.prompt = String(draft.prompt || '');
   parsed.negative = String(draft.negative || '');
   parsed.pinnedOnly = !!draft.pinnedOnly;
@@ -407,6 +409,14 @@ function SettingsPanel({
   const onField = (key) => (e) => onDraftChange(key, e.target.value);
   const errOf = (k) => fieldErrors?.[k] || '';
   const clsOf = (k) => (errOf(k) ? 'field-invalid' : '');
+  const filterField = html`
+    <div class=${isEmbedDesktop ? 'roul-pair' : 'field-row'}>
+      <label for="poolFilter">同步筛选</label>
+      <input id="poolFilter" type="text" placeholder="留空同步全部" value=${draft.loraPrefix}
+             onInput=${onField('loraPrefix')} />
+      <small>默认 moss。保存后重新同步，请确认模型兼容。</small>
+    </div>
+  `;
   const biasOff = (draft.biasMode || 'off') === 'off';
   const modelMissing = modelsState?.models?.length > 0 && draft.model && !modelsState.models.includes(draft.model);
 
@@ -493,6 +503,7 @@ function SettingsPanel({
             </div>
           `}
 
+          ${filterField}
           <div class="roul-pair">
             <label>额外随机数量</label>
             <div class="roul-row">
@@ -757,6 +768,7 @@ function SettingsPanel({
         </div>
       `}
 
+      ${filterField}
       <div class="field-row">
         <label>额外随机 LoRA 数量${draft.pinnedOnly ? html`<em class="lbl-note">（当前只跑固定组）</em>` : ''}</label>
         <div class="inline">
@@ -4079,7 +4091,11 @@ function App() {
       const srcLabel = res.source === 'menu' ? '（已同步 LoRA 界面）' : res.source === 'local' ? '（本地目录直扫）' : '';
       const pLabel = res.previewsSynced ? ` · 补图 ${res.previewsSynced}` : '';
       const clearNote = res.pinnedOnlyAutoCleared ? ' · 固定项已失效，已退出仅固定模式' : '';
-      showToast(`已同步 ${res.loras.length} 个 LoRA${srcLabel}${pLabel}${clearNote}`, 'ok');
+      if (!res.loras.length && res.settings?.loraPrefix) {
+        showToast('未匹配到 LoRA，请在抽卡设置中调整「同步筛选」，保存后再同步', 'err');
+      } else {
+        showToast(`已同步 ${res.loras.length} 个 LoRA${srcLabel}${pLabel}${clearNote}`, 'ok');
+      }
       refresh(false).catch(() => {});
     } catch (e) {
       showToast('同步失败: ' + e.message, 'err');

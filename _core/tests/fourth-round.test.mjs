@@ -63,7 +63,10 @@ console.log('== F1. P0-1 共享衣装提示词与共享配置写权限（HTTP）
 {
   const wb = path.join(TMP, 'wb'); fs.mkdirSync(path.join(wb, 'costumes'), { recursive: true });
   fs.writeFileSync(path.join(wb, 'costumes', 'catalog.json'), JSON.stringify({ items: [{ id: 'c1', keywords: 'orig-kw', name: '测试衣装', category: '测试' }] }));
-  const data = tmpData('shared'); fs.writeFileSync(path.join(data, 'costume_prompts.json'), '{}');
+  const data = tmpData('shared');
+  fs.writeFileSync(path.join(data, 'selected.json'), '{"chain":[]}');
+  fs.writeFileSync(path.join(data, 'forge.json'), '{}');
+  fs.writeFileSync(path.join(data, 'costume_prompts.json'), '{}');
   const p = await freePort(), mp = await freePort(), PASSWORD = '{{SECRET_fourth01pw}}';
   const s = await startServer({ LORA_MENU_PORT: String(p), LORA_MENU_MANGA_PORT: String(mp), LORA_MENU_DATA: data, LORA_MENU_WB_DATA: wb, LORA_MENU_HOST: '0.0.0.0', LORA_MENU_PASSWORD: PASSWORD, LORA_MENU_ALLOW_HOSTS: '100.100.100.100' });
   const H = '100.100.100.100:' + p; try {
@@ -122,7 +125,7 @@ console.log('== F3. P0-3 SetupPassword 用 ProcessStartInfo stdin（UTF-8 无临
 {
   const data = tmpData('setpw'); const pw = '  中文&口令 "q" 尾  ';
   const pwdir = path.join(TMP, 'setpw-temp'); fs.mkdirSync(pwdir, { recursive: true });
-  const env = Object.assign({}, process.env, { LORA_MENU_DATA: data, TMP: pwdir, TEMP: pwdir, TMPDIR: pwdir });
+  const env = Object.assign({}, process.env, { LORA_MENU_NODE: process.execPath, LORA_MENU_DATA: data, TMP: pwdir, TEMP: pwdir, TMPDIR: pwdir });
   const before = new Set(fs.readdirSync(pwdir).map(String));
   const ps = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-SetupPassword', '-SetupPasswordFromStdin'], { env, input: pw + '\r\n', encoding: 'utf8', timeout: 120000 });
   assert.equal(ps.status, 0, ps.stderr || ps.stdout);
