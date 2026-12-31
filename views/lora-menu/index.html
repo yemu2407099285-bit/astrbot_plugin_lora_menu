@@ -4776,6 +4776,8 @@ html body header #q,html body :is(header,header *,#subbar,#subbar *,.tabs,.seg,#
     return res;
   };
 
+  // AstrBot 内嵌页由宿主负责登录，独立服务才提供会话查询。
+  if (window.top !== window && !window.__SERAPH_CAPABILITIES__) return;
   nativeFetch('/api/auth/session', { cache: 'no-store' }).then(r => r.json()).then(j => {
     if (j && j.authRequired) {
       window.__SERAPH_REMOTE_RESTRICTED__ = !j.localOperator;

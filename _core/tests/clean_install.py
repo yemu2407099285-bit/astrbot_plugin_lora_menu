@@ -82,7 +82,17 @@ async def check(root, node):
                 response = await plugin._proxy()
                 result = await response.get_json()
                 assert response.status_code == 200 and (result.get("ok") or result.get("items")), path
-        print("PASS AstrBot proxy")
+        # Check an accelerator that the regular list alone need not expose.
+        (models / "moss-8step.safetensors").write_bytes(b"accelerator sample")
+        http(base + "/api/scan", {"dir": ""})
+        async with web.test_request_context("/proxy?p=/api/accel-loras"):
+            response = await plugin._proxy()
+            result = await response.get_json()
+            assert response.status_code == 200 and result["ok"], result
+            assert any(x["file"] == "moss-8step.safetensors" for x in result["items"]), result
+        assert not main._allowed_target("/api/accel-loras", media=True)
+        assert not main._allowed_target("/api/accel-loras/other")
+        print("PASS AstrBot proxy and accelerator list")
         hub.configure_runtime(base, str(comfy))
 
         def craft(action, payload=None):
@@ -108,8 +118,10 @@ async def check(root, node):
         files = demo_release(sync)
 
         async def qtc(action=None, token=None):
-            args = {"method": "POST", "json": {"action": action, "token": token}} if action else {}
-            async with web.test_request_context("/proxy?p=/api/prompt-craft/qtc-sync", **args):
+            path = "/api/prompt-craft/qtc-sync"
+            args = {"method": "POST", "json": {"__target": path,
+                    "__payload": {"action": action, "token": token}}} if action else {"query_string": {"p": path}}
+            async with web.test_request_context("/proxy", **args):
                 response = await plugin._proxy()
                 result = await response.get_json()
                 assert response.status_code == 200 and result["ok"], result

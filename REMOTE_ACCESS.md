@@ -21,6 +21,12 @@
 
 ### Cloudflare Tunnel / 其他 HTTPS 反代
 
+Windows 固定隧道启动器需要先安装 cloudflared，配置好自己的命名隧道，并按上文设置访问口令。隧道应指向本机的 `http://127.0.0.1:5179`。默认读取用户目录下的 `.cloudflared/config.yml`，默认隧道名为 `seraph`。
+
+- 在插件目录运行 `.\start_seraph_remote.ps1 -AllowHosts "你的实际域名" -CheckOnly` 可只检查路径，无需启动隧道。实际运行时去掉 `-CheckOnly`。双击批处理时也可按提示填写域名。
+- 允许域名、隧道名和配置文件路径可用 `LORA_MENU_ALLOW_HOSTS`、`LORA_MENU_TUNNEL` 和 `LORA_MENU_TUNNEL_CONFIG` 指定。程序不在 PATH 时，分别设置 `LORA_MENU_CLOUDFLARED`、`LORA_MENU_NODE` 和 `LORA_MENU_PYTHON` 为可执行文件的完整路径。Python 环境需安装本插件依赖。
+- 此启动器会启用扩展模块和强制口令登录。请勿与占用 5179 的普通 AstrBot 后端同时启动。启动器不会停止其他隧道或接管未启用口令的服务。仅检查路径无法验证登录、隧道凭据或公网连通性。
+
 隧道把 `https://seraph.example.com` 转给本机 `http://127.0.0.1:5179` 时，`LORA_MENU_HOST` 可以保持 `127.0.0.1`，
 但要 `-ForceAuth`（即 `LORA_MENU_REQUIRE_AUTH=1`）让本机绑定也强制登录（本机 loopback 直连仍免登录给 AstrBot 桥），
 并且 **必须把反代地址显式写进 `-TrustedProxies`**，否则不采信任何 X-Forwarded-*：

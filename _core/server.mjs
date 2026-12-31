@@ -2475,7 +2475,7 @@ const server = http.createServer(async (req, res) => {
 
   // ─── 安全远程接入：公开端点（健康检查 / 登录会话，无需登录）───
   if (p === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
-    return send(res, 200, JSON.stringify({ ok: true, name: 'lora-menu', authRequired: remoteAuth.authRequired }));
+    return send(res, 200, JSON.stringify({ ok: true, name: 'lora-menu', authRequired: remoteAuth.authRequired, studioModules: STUDIO_MODULES_ON }));
   }
   if ((p === '/api/auth/session' || p === '/api/auth/status') && req.method === 'GET') {
     return send(res, 200, JSON.stringify({ ok: true, authenticated: remoteAuth.isAuthenticated(req) || remoteAuth.isLocalOperator(req), authRequired: remoteAuth.authRequired, localOperator: remoteAuth.isLocalOperator(req) }));
