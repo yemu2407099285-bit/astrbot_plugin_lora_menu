@@ -1660,8 +1660,9 @@ function RankingPanel({
   isEmbedDesktop,
   onToast,
 }) {
-  const [search, setSearch] = useState('');
-  const [minSample, setMinSample] = useState('0');
+
+  const [search, setSearch] = useState(()=>window.frameMemory?.get("search")??'');
+  const [minSample, setMinSample] = useState(()=>window.frameMemory?.get("minSample")??'0');
   const [topN, setTopN] = useState('5');
   const [editName, setEditName] = useState(null);
   const [rMin, setRMin] = useState('');
@@ -1671,7 +1672,8 @@ function RankingPanel({
   const [comboSize, setComboSize] = useState(2);
   const [comboMinN, setComboMinN] = useState(1);
   const [comboData, setComboData] = useState(null);
-  const [viewTab, setViewTab] = useState('single');
+  const [viewTab, setViewTab] = useState(()=>window.frameMemory?.get("viewTab")??'single');
+  useEffect(()=>{for(const [k,v] of Object.entries({search,minSample,viewTab}))window.frameMemory?.update(k,v)},[search,minSample,viewTab]);
   const [openCombo, setOpenCombo] = useState(null);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [batchAction, setBatchAction] = useState('enable');
@@ -3282,7 +3284,7 @@ function App() {
   const [toast, setToast] = useState(null);
   const [activeJob, setActiveJob] = useState(null);
   const [openId, setOpenId] = useState(parseHashId);
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useState(window.frameMemory?.get('filters')||{
     sort: 'new',
     status: 'all',
     lora: '',
@@ -3361,7 +3363,7 @@ function App() {
   const [rankCollapsed, setRankCollapsed] = useState(() => {
     try { return localStorage.getItem('rank.collapsed') === '1'; } catch { return false; }
   });
-  const [settingsCollapsed, setSettingsCollapsed] = useState(false);
+  const [settingsCollapsed, setSettingsCollapsed] = useState(()=>window.frameMemory?.get("settingsCollapsed")??false);
   const toggleRankCollapsed = useCallback(() => {
     setRankCollapsed((v) => {
       const nv = !v;
@@ -3404,6 +3406,14 @@ function App() {
   const savedRef = useRef(savedSettings);
   const batchStrRef = useRef(batchStr);
   const deletedIdsRef = useRef(new Set());
+  const deskInit=useRef(false);
+  useEffect(()=>{
+    if(!window.frameMemory||!savedSettings||!data)return;
+    const patch=Object.fromEntries(dirtyKeys.map(k=>[k,draft[k]]));
+    window.frameMemory.update('draft',{instance:data.activeInstance||'',patch,batch:batchStr});
+    window.frameMemory.update('filters',filters);
+    window.frameMemory.update('settingsCollapsed',settingsCollapsed);
+  },[dirtyKeys,draft,batchStr,filters,settingsCollapsed,savedSettings,data]);
   const recordMutInflightRef = useRef(new Set());
   const startingBatchRef = useRef(false);
   useEffect(() => { draftRef.current = draft; }, [draft]);
@@ -3474,6 +3484,7 @@ function App() {
     const d = await api('/api/state');
     setData(d);
     syncSettingsPreservingDraft(d.settings, forceDraft);
+    if(!deskInit.current&&window.frameMemory){deskInit.current=true;const cached=window.frameMemory.get('draft');if(cached&&cached.instance===(d.activeInstance||'')){setDraft(old=>({...old,...cached.patch}));setBatchStr(cached.batch)}}
     if (d.activeJob && (d.activeJob.status === 'running' || d.activeJob.status === 'stopping')) {
       setActiveJob(d.activeJob);
     }

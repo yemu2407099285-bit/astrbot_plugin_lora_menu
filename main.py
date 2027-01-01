@@ -818,7 +818,7 @@ def _match_one(hay: str, needle: str) -> float:
     return 0.0
 
 
-@register(PLUGIN_NAME, "xixi", "绘图终端：聊天里换画风、调权重、直接出图", "1.2.9")
+@register(PLUGIN_NAME, "xixi", "绘图终端：聊天里换画风、调权重、直接出图", "1.2.10")
 class LoraMenuPlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
         super().__init__(context)

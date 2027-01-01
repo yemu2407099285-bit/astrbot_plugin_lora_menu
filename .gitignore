@@ -62,3 +62,4 @@ plugin_data/
 _core/data/translations.json
 _core/data/prompt-imports/
 _core/data/prompt-craft/
+_core/data/terminal-tasks-v1.json*

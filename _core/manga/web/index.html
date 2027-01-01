@@ -18,12 +18,61 @@
       if (d.type === 'amane-theme') {
         const mode = d.night ? 'dark' : 'light';
         document.documentElement.dataset.theme = mode;
-        try { localStorage.setItem('moss.theme', mode); } catch {}
+        if (!d.tsuki) try { localStorage.setItem('moss.theme', mode); } catch {}
       }
     });
   </script>
   <link rel="stylesheet" crossorigin="anonymous" href="/styles/storyboard.css" />
   <!--IMPORTMAP-->
+<style id="tkPaletteSheet">html[data-tk=dark]{color-scheme:dark;--tk-bg:#101126;--tk-side:#15162f;--tk-card:#1c1e3c;--tk-raised:#27294b;--tk-field:#141630;--tk-line:#303354;--tk-edge:#43486d;--tk-ink:#f6f4ff;--tk-body:#d4d4ef;--tk-dim:#aaafce;--tk-a:#bcbaff;--tk-tint:#34345e;--tk-pink:#ffaccb;--tk-fade:#191952;--tk-gold:#ffd69b;--tk-cta:linear-gradient(110deg,#ffd3dc,#ffacd4 70%,#f6b7ee);--tk-cta-text:#422040;--tk-star:#92e5fc;--tk-sheen:#262048;--tk-active:linear-gradient(110deg,#4c477f,#343466 60%,#333263)}
+html[data-tk=light]{color-scheme:light;--tk-bg:#f4f5fc;--tk-side:#fffafd;--tk-card:#fff;--tk-raised:#f6f3fc;--tk-field:#fbfbff;--tk-line:#e5e3f1;--tk-edge:#d6d6ea;--tk-ink:#272743;--tk-body:#434569;--tk-dim:#656887;--tk-a:#514bb5;--tk-tint:#eae8ff;--tk-pink:#b03068;--tk-fade:#cbe5ff;--tk-gold:#9e5261;--tk-cta:linear-gradient(112deg,#594ab8,#8251b4 78%,#9850a6);--tk-cta-text:#fff;--tk-star:#22769a;--tk-sheen:#f6edff;--tk-active:linear-gradient(110deg,#e0e4ff,#f1e4ff 70%,#ffe6f1)}html[data-tk] body,html[data-tk] {
+ --bg:var(--tk-bg)!important;--panel:var(--tk-card)!important;--panel2:var(--tk-raised)!important;--card:var(--tk-card)!important;--line:var(--tk-line)!important;--txt:var(--tk-ink)!important;--dim:var(--tk-dim)!important;--navy:var(--tk-ink)!important;--acc:var(--tk-a)!important;--field:var(--tk-field)!important;--hover:var(--tk-raised)!important;
+ --brand:var(--tk-a)!important;--brand-hover:var(--tk-a)!important;--brand-ink:var(--tk-ink)!important;--brand-soft:var(--tk-tint)!important;--accent:var(--tk-a)!important;--surface:var(--tk-card)!important;--surface-2:var(--tk-raised)!important;--text:var(--tk-ink)!important;--muted:var(--tk-body)!important;--faint:var(--tk-dim)!important;
+ --r-bg:var(--tk-bg)!important;--r-glass:var(--tk-card)!important;--r-panel:var(--tk-card)!important;--r-fg:var(--tk-ink)!important;--r-text:var(--tk-ink)!important;--r-dim:var(--tk-dim)!important;--r-accent:var(--tk-a)!important;--r-soft:var(--tk-tint)!important;--r-light:var(--tk-raised)!important;--r-line:var(--tk-line)!important;--r-border:var(--tk-edge)!important;--r-outline:var(--tk-edge)!important;
+ --bg-app:var(--tk-bg)!important;--bg-glow-1:transparent!important;--bg-glow-2:transparent!important;--bg-sidebar:var(--tk-side)!important;--bg-topbar:var(--tk-side)!important;--bg-composer:var(--tk-side)!important;--bg-surface:var(--tk-card)!important;--bg-surface-hover:var(--tk-raised)!important;--bg-modal:var(--tk-card)!important;--bg-active-item:var(--tk-tint)!important;--border-subtle:var(--tk-line)!important;--border-strong:var(--tk-edge)!important;--text-primary:var(--tk-ink)!important;--text-secondary:var(--tk-body)!important;--text-muted:var(--tk-dim)!important;--accent-strong:var(--tk-pink)!important;--accent-soft:var(--tk-tint)!important;--bubble-char-bg:var(--tk-card)!important;--bubble-char-border:var(--tk-edge)!important;
+ background:var(--tk-bg)!important;color:var(--tk-ink)!important;
+}
+html[data-tk] body :is(#pdDesk,#pane-gen,#pane-pc,#pane-probe,#pane-cover,#coverDesk,.cs-desk,.wrap,.cs-studio,#pane-layout,#pane-chars){
+ --pd-ink:var(--tk-ink)!important;--pd-paper:var(--tk-card)!important;--pd-soft:var(--tk-raised)!important;--pd-line:var(--tk-line)!important;--pd-sub:var(--tk-dim)!important;--pd-blue:var(--tk-a)!important;--pd-tint:var(--tk-tint)!important;
+ --cs-surface:var(--tk-card)!important;--cs-solid:var(--tk-card)!important;--cs-row:var(--tk-field)!important;--cs-tint:var(--tk-tint)!important;--cs-blue:var(--tk-a)!important;--cs-faint:var(--tk-field)!important;
+}
+html[data-tk] body #pgDesk:not(.pixel){background:var(--tk-bg)!important;color:var(--tk-ink)!important}
+html[data-tk] body #pgDesk:not(.pixel) :is(.px-win,.px-panel,.px-queue-dock,.px-box,.px-taskbar){background:var(--tk-card)!important;border-color:var(--tk-edge)!important;color:var(--tk-ink)!important;box-shadow:none!important}
+html[data-tk] body #pgDesk:not(.pixel) :is(.px-phead,.px-qhead,.px-wbar,.px-brand-ico,.px-base-seg button.on){background:linear-gradient(105deg,var(--tk-tint),var(--tk-raised))!important;color:var(--tk-a)!important;border-color:var(--tk-edge)!important;box-shadow:none!important}
+html[data-tk] body #pgDesk:not(.pixel) :is(.px-brand h2,.px-brand small){color:var(--tk-a)!important}
+html[data-tk] body #pgDesk:not(.pixel) .px-go{background:var(--tk-cta)!important;color:var(--tk-cta-text)!important;border-color:transparent!important}
+html[data-tk] body #pgDesk:not(.pixel) :is(.px-skyline,.px-snow),html[data-tk] body #pgDesk:not(.pixel)::before{display:none!important}
+html[data-tk] body :is(.wrap,.roul-page){background:var(--tk-bg)!important;color:var(--tk-ink)!important}
+html[data-tk] body :is(.roul-draw-btn,.roul-btn.primary,.btn.primary,button.primary){background:var(--tk-cta)!important;border-color:transparent!important;color:var(--tk-cta-text)!important;box-shadow:none!important}
+html[data-tk] body :is(.seg button.on,.tabs button.on,.base-sync-seg button.on){background:var(--tk-tint)!important;border-color:var(--tk-edge)!important;color:var(--tk-a)!important;box-shadow:none!important}
+html[data-tk] body :is(input[type=text],input[type=number],input[type=search],select,textarea){color:var(--tk-ink)!important;background-color:var(--tk-field)!important;border-color:var(--tk-edge)!important}html[data-tk] body :is(#pane-cover,#pane-chars,#pdDesk,.roul-shell,#pgDesk:not(.pixel)){
+ --cs-blue:var(--tk-a)!important;--cs-tint:var(--tk-tint)!important;--pd-blue:var(--tk-a)!important;
+}
+html[data-tk] body :is(.roul-panel,.roul-gallery,.cs-panel,.pd-card){border-radius:14px!important;border-color:var(--tk-line)!important;box-shadow:0 3px 10px #21153609!important}
+html[data-tk] body :is(.seg button.on,.tabs button.on,.base-sync-seg button.on,.px-base-seg button.on,.roul-seg button.active){background:var(--tk-active)!important;color:var(--tk-ink)!important;border-color:var(--tk-edge)!important}
+html[data-tk] body :is(.roul-draw-btn,.roul-btn.primary,.btn.primary,button.primary,#pgDesk:not(.pixel) .px-go){background:var(--tk-cta)!important;color:var(--tk-cta-text)!important;border:0!important;box-shadow:0 3px 10px #37216216!important}
+html[data-tk] body #pgDesk:not(.pixel) :is(.px-qhead,.px-wbar){background:var(--tk-active)!important;color:var(--tk-ink)!important}
+html[data-tk] body #pgDesk:not(.pixel) :is(.px-panel,.px-queue-dock,.px-win){border-radius:13px!important}
+html[data-tk] body :is(input,textarea)::placeholder{color:var(--tk-dim)!important}
+html[data-tk] body :focus-visible{outline-color:var(--tk-a)}
+</style><script>(function receiver(){
+  if(window.parent===window) return;
+  window.addEventListener('message',ev=>{
+    if(ev.source!==window.parent||ev.data?.type!=='tk-palette')return;
+    const mode=ev.data.theme, root=document.documentElement;
+    if(mode==='dark'||mode==='light')root.dataset.tk=mode;
+    else delete root.dataset.tk;
+  });
+})();</script>
+<script>
+  if (parent !== window && location.search === '?desk=1') {
+    const rememberRoute = () => parent.postMessage({
+      type: 'workspace-frame', kind: 'manga', value: {hash: location.hash || '#/projects'}
+    }, '*');
+    window.addEventListener('hashchange', rememberRoute);
+    rememberRoute();
+  }
+</script>
 </head>
 <body>
   <div id="app"></div>

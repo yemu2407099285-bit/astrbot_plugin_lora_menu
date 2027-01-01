@@ -425,6 +425,20 @@ export default function EditorPage({ projectId, pageId, config, onOpenSettings }
     saveTimer.current = setTimeout(() => saveNow(snapshot), delay);
   }
 
+  // AstrBot may remove the entire sandbox without unmounting Preact first.
+  useEffect(() => {
+    if (window.parent === window || location.search !== '?desk=1') return;
+    const flush = () => {if(saveTimer.current && dirtyRef.current) void saveNow()};
+    const notify = e => {if(e.source===parent && e.data?.type==='workspace-save') flush()};
+    window.addEventListener('blur',flush);
+    window.addEventListener('pagehide',flush);
+    window.addEventListener('message',notify);
+    return () => {
+      window.removeEventListener('blur',flush);
+      window.removeEventListener('pagehide',flush);
+      window.removeEventListener('message',notify);
+    };
+  }, [projectId,pageId]);
   function saveNow(snapshot = pageRef.current) {
     // onCommit 也可能收到 DOM 事件。延迟保存必须使用排队时的页面。
     const cur = snapshot?.items && snapshot.id ? snapshot : pageRef.current;

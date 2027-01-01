@@ -92,7 +92,13 @@ async def check(root, node):
             assert any(x["file"] == "moss-8step.safetensors" for x in result["items"]), result
         assert not main._allowed_target("/api/accel-loras", media=True)
         assert not main._allowed_target("/api/accel-loras/other")
-        print("PASS AstrBot proxy and accelerator list")
+        async with web.test_request_context("/proxy", method="POST", json={
+            "__target": "/api/gen/workspace", "__payload": {"op": "list"},
+        }):
+            response = await plugin._proxy()
+            result = await response.get_json()
+            assert response.status_code == 200 and result["rev"] and result["tasks"] == [], result
+        print("PASS AstrBot proxy, accelerator list and empty workspace queue")
         hub.configure_runtime(base, str(comfy))
 
         def craft(action, payload=None):
@@ -138,7 +144,13 @@ async def check(root, node):
                 assert not status["busy"] and not status.get("error"), status
             assert status["hasBooks"] and status["pending"] == 1
             assert craft("qtc-list?view=topics&q=blue")["total"] == 1
-        print("PASS QTC dashboard install and search")
+        with patch.object(hub, "_qtc_anima_bridge", return_value=None):
+            for source in ("anima_stable", "anima_hybrid"):
+                payload = dict(poolMode=source, plus={}, rating="safe", keys=["scene"])
+                status, _, body = await hub.handle_proxy_request(
+                    "POST", "/api/prompt-craft/local-draw", json.dumps(payload).encode(), context=object())
+                assert status == 400 and "comfy_root" in json.loads(body)["error"]
+        print("PASS QTC dashboard install, search and optional Anima dependency hints")
         marker = hub._skill_dir() / "references" / "user.txt"
         marker.write_text("custom", encoding="utf8")
         assert (hub._skill_dir() / "references" / marker.name).read_text() == "custom"
