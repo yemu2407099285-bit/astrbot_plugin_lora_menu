@@ -9958,6 +9958,18 @@ const pcRoutes = {
     'fetch-image probe genre-save genre-delete genre-analyze genre-diff-fix cover-analyze translate cover-ai-edit cover-texts-ai ' +
     'refine-prompt brain-resolve wf-import cloud-switch comfy-free comfy-cancel').split(' '))
 };
+function mixQueueSnapshot(raw) {
+  // 仅精简入队副本，保留编辑器内的原始卡片与历史。
+  const snap=JSON.parse(JSON.stringify(raw,(_,v)=>
+    typeof v==='string' && /^data:image\//i.test(v) ? '' : v));
+  if (JSON.stringify(snap).length>100000 && snap.mix?.match?.details) delete snap.mix.match.details;
+  if (JSON.stringify(snap).length>100000 && snap.mix?.slots) {
+    for (const slot of Object.values(snap.mix.slots)) {
+      if (typeof slot?.text==='string' && slot.text.length>4000) slot.text=slot.text.slice(0,4000);
+    }
+  }
+  return snap;
+}
 function pcRequestAllowed(method,path) {
   if (!Object.hasOwn(pcRoutes,method) || typeof path !== 'string' || /[#\x00-\x1f\\]/.test(path)) return false;
   const route = path.split('?')[0];
@@ -9994,7 +10006,13 @@ window.addEventListener('message', async (ev) => {
   if (d.type === 'pc-req') {
     try {
       if (!pcRequestAllowed(d.method,d.path)) throw Error('禁止访问此接口');
-      if(d.path==='/api/gen/workspace'&&d.body?.op==='add')for(const x of d.body.items||[]){if(x.meta?.mxId&&x.meta?.mxGen)x.meta.mxGen.snapshot=MX.ticketData(x.meta.mxId)}
+      if (d.path==='/api/gen/workspace' && d.body?.op==='add') {
+        for (const {meta} of d.body.items||[]) {
+          if (!meta?.mxId || !meta.mxGen) continue;
+          const raw=MX.ticketData(meta.mxId);
+          if (raw) meta.mxGen.snapshot=mixQueueSnapshot(raw);
+        }
+      }
       const init = { method: d.method || 'GET' };
       if (d.body != null) {
         init.headers = { 'Content-Type': 'application/json' };
@@ -12836,7 +12854,7 @@ function mixSanitizeSlot(key, rawText, activeKeys, engine, opt = {}) {
       removed.push('净词(体位与闭合下装冲突): ' + t);
       continue;
     }
-    if (key === 'pose' && opt.hasCostume && opt.outfitMode === 'replace' && /^(?:completely nude|completely naked|nude|naked)$/i.test(norm)) {
+    if (key !== 'costume' && opt.hasCostume && opt.outfitMode === 'replace' && (/^(?:completely nude|completely naked|nude|naked)$/i.test(norm) || /\b(?:completely nude|completely naked)\b/i.test(norm))) {
       removed.push('净词(覆盖衣装与全裸冲突): ' + t);
       continue;
     }
@@ -12999,9 +13017,15 @@ function mixMapPhrases(raw,phrase,onlyAccessories=false) {
   return clean(raw);
 }
 
+const MIX_POSE_DICTATES_OUTFIT_RE=/\b(?:completely nude|completely naked|nude|naked|topless|bottomless|no panties|no bra|undressing|naked shirt|naked apron|naked ribbon|open shirt|open clothes|clothes lift|shirt lift|skirt lift|panties aside|pulled down|wearing|dressed in|bikini|swimsuit|school swimsuit|lingerie|underwear|maid|kimono|yukata|cheongsam|china dress|bunny girl|leotard|bodysuit|school uniform|serafuku|sailor uniform|nurse|nun|miko|wedding dress|gym uniform|tracksuit|pajamas|nightgown|white shirt|black dress|white dress|red dress|blue dress|pleated skirt|mini skirt|pencil skirt|sport bra|tennis outfit)\b|全裸|裸体|半裸|脱光|脱衣|泳装|比基尼|死库水|内衣|女仆|旗袍|和服|浴衣|制服|水手服|护士|修女|婚纱|睡衣|衬衫|兔女郎|逆兔|体操服/i;
 function mixOutfitState() {
-  const {char,costume}=MIX.slots;
-  if (!costume?.text?.trim()) return 'original';
+  const {char,costume,pose}=MIX.slots;
+  if (MIX.outfitMode==='original') return 'original';
+  if (!costume?.text?.trim()) {
+    const poseTxt=(pose?.text||'')+' '+(pose?.title||'');
+    if (char && MIX.outfitMode==='replace' && MIX_POSE_DICTATES_OUTFIT_RE.test(poseTxt)) return 'replace';
+    return 'original';
+  }
   if (!char) return MIX.outfitMode==='layer'?'layer':'replace';
   return MIX.outfitMode;
 }
@@ -13023,7 +13047,7 @@ function mixLocalParts() {
     const projection=MIX.match?.details?.[key];
     let raw=projection?.text ?? item.text;
     if (key==='char' && projection) removed.push(...projection.cuts.filter(([why])=>why==='角色原装').map(x=>x[1]));
-    if (mode==='replace' && key!=='costume' && (key==='char'||MIX.cleanOthers)) {
+    if (mode==='replace' && key!=='costume' && (key==='char'||(hasCostume&&MIX.cleanOthers))) {
       const structured=key==='char' && typeof item.identity==='string';
       const base=structured?item.identity:raw;
       const result=mixCleanClothes(base,MIX.keepAccessories);
@@ -13198,9 +13222,12 @@ function mixBuildPrompt(resolved=mixParts()) {
   const isCouple=(castMode==='couple'&&allowCastForce)||autoCouple;
   const isMultiCast=castMode==='multi'&&allowCastForce;
   const isMulti=castMode!=='solo'&&(isCouple||isMultiCast||(MIX_MULTI_PARTNER_RE.test(rawJoined)&&!(MIX_TOY_SOLO_RE.test(rawJoined)&&!MIX_PARTNER_HARD_RE.test(rawJoined))));
-  const structOrder=((isCouple||isMultiCast)&&byKey.pose&&byKey.char)?['pose','char','costume','comp','scene']:MIX_STRUCT_ORDER;
-  const orderedKeys=structOrder.filter(k=>byKey[k]);
+  const orderedKeys=MIX_STRUCT_ORDER.filter(k=>byKey[k]);
+  const poseCamTxt=(byKey.pose||'').toLowerCase().replace(/_/g,' ');
+  const poseHasLowCam=/\b(?:from below|low[- ]angle|worm'?s[- ]eye)\b/.test(poseCamTxt);
+  const poseHasHighCam=/\b(?:from above|high[- ]angle|top[- ]down|bird'?s[- ]eye)\b/.test(poseCamTxt);
   const counts=[], countSeen=new Set(), seenTag=new Set(), items=[];
+  const prior={low:false,high:false,back:false,oral:false,fours:false,standing:false};
   for (const slotKey of orderedKeys) {
     const chunk=byKey[slotKey];
     for (const raw of chunk.replace(/[\u00a0\u200b\u3000]+/g,' ').split(/[,，\n]+/)) {
@@ -13215,7 +13242,25 @@ function mixBuildPrompt(resolved=mixParts()) {
         if (!countSeen.has(canon)) { countSeen.add(canon); counts.push(canon); }
         continue;
       }
+      if (/\b(?:rotational symmetry|symmetrical hand pose|kaleidoscope|fisheye|fish[- ]eye|split screen|multiple views|information sheet|multi[- ]panel)\b/.test(norm)) continue;
+      if (slotKey!=='pose') {
+        if (poseHasLowCam && /\b(?:from above|high[- ]angle|top[- ]down|bird'?s[- ]eye)\b/.test(norm)) continue;
+        if (poseHasHighCam && /\b(?:from below|low[- ]angle|worm'?s[- ]eye)\b/.test(norm)) continue;
+      }
       if (seenTag.has(norm)) continue;
+      const low=/\b(?:from below|low[- ]angle|worm'?s[- ]eye)\b/.test(norm);
+      const high=/\b(?:from above|high[- ]angle|top[- ]down|bird'?s[- ]eye)\b/.test(norm);
+      const back=/\b(?:missionary|on back)\b/.test(norm);
+      const oral=/\b(?:blowjob|fellatio|deepthroat)\b/.test(norm);
+      if ((prior.low&&high)||(prior.high&&low)||(prior.back&&oral)||(prior.oral&&back)) continue;
+      if (prior.fours && /\b(?:steepled fingers|facing up)\b/.test(norm)) continue;
+      if (prior.standing && /\blegs up\b/.test(norm)) continue;
+      prior.low ||= low;
+      prior.high ||= high;
+      prior.back ||= back;
+      prior.oral ||= oral;
+      prior.fours ||= /\ball fours\b/.test(norm);
+      prior.standing ||= /\bstanding\b/.test(norm);
       seenTag.add(norm);
       items.push({ key: slotKey, text: t, norm });
     }

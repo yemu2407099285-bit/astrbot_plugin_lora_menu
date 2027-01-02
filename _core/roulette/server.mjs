@@ -422,12 +422,12 @@ function loraEntry(name, weight) {
   };
 }
 
-function buildWorkflow({ prompt, negative, loras, settings, seed }) {
+function buildWorkflow({ prompt, negative, loras, fixedLoras = FIXED_LORAS, settings, seed }) {
   const base = readJSON(WF_PATH, null);
   if (!base) throw new Error('workflow.json 不存在或无法解析');
   const wf = JSON.parse(JSON.stringify(base));
 
-  const full = [...(loras || []), ...FIXED_LORAS];
+  const full = [...(loras || []), ...(fixedLoras || [])];
   const tags = full.map((l) => `<wlr:${l.name}:${l.weight}:1:1>`).join(', ');
 
   const loraStack = resolveNode(wf, 'lorastack');
@@ -436,7 +436,8 @@ function buildWorkflow({ prompt, negative, loras, settings, seed }) {
     const stackItems = full.map((l) => {
       const meta = state.loras.find((x) => x.name === l.name);
       const rawFile = l.file || meta?.file || `${l.name}.safetensors`;
-      const normFile = String(rawFile).replace(/\//g, '\\');
+      // 发送时保留目标实例返回的原始大小写和分隔符。
+      const normFile = String(rawFile);
       const w = Number(Number(l.weight).toFixed(2));
       return { name: normFile, strength: w, clip_strength: w };
     });
@@ -496,7 +497,9 @@ async function comfyFetch(url, options = {}, instance = activeInstance()) {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(`实例「${instance?.name || '默认'}」返回 ${res.status}\n${text.slice(0, 400)}`);
+    const error = new Error(`实例「${instance?.name || '默认'}」返回 ${res.status}\n${text.slice(0, 400)}`);
+    error.missingLora = MISSING_LORA_ERR_RE.test(text);
+    throw error;
   }
   return res;
 }
@@ -508,7 +511,7 @@ async function comfySubmit(workflow, instance) {
     body: JSON.stringify({ prompt: workflow, client_id: CLIENT_ID }),
   }, instance);
   const data = await res.json();
-  if (data?.error) throw new Error('ComfyUI 返回错误: ' + JSON.stringify(data).slice(0, 500));
+  if (data?.error) throw generationError('ComfyUI 返回错误: ', data);
   if (typeof data?.prompt_id !== 'string' || !data.prompt_id.trim()) throw Error('ComfyUI 未返回任务 ID');
   return data.prompt_id;
 }
@@ -547,7 +550,7 @@ async function comfyWait(promptId, instance, timeoutMs = 900000, shouldAbort = n
     if (entry) {
       if (entry.status && entry.status.status_str === 'error') {
         const msg = entry.status?.messages || entry.status;
-        throw new Error('生成失败: ' + JSON.stringify(msg).slice(0, 500));
+        throw generationError('生成失败: ', msg);
       }
       const images = extractImages(entry.outputs || {});
       if (images.length) return { entry, images };
@@ -722,6 +725,156 @@ function formatLoraData(loras) {
     .join('');
 }
 
+// 缓存每个 ComfyUI 实例的真实 LoRA 清单，避免批量连抽时重复查询 /object_info/LoraLoader
+const loraCatalogCache = new Map();
+const LORA_CATALOG_TTL_MS = 15000;
+
+function extractComfyLoraList(info) {
+  const spec = info?.LoraLoader?.input?.required?.lora_name;
+  if (Array.isArray(spec) && Array.isArray(spec[0])) return spec[0].map(String);
+  if (Array.isArray(spec) && Array.isArray(spec[1]?.options)) return spec[1].options.map(String);
+  return null;
+}
+
+function buildLoraCatalog(rawList) {
+  const exact = new Map();
+  const byBase = new Map();
+  for (const item of rawList) {
+    const raw = String(item || '').trim();
+    if (!raw) continue;
+    const norm = raw.replace(/\//g, '\\');
+    const low = norm.toLowerCase();
+    if (!exact.has(low)) exact.set(low, raw);
+    const base = low.split('\\').pop();
+    if (base) {
+      let arr = byBase.get(base);
+      if (!arr) { arr = []; byBase.set(base, arr); }
+      arr.push(raw);
+    }
+  }
+  return { paths: new Set(rawList), exact, byBase };
+}
+
+function matchComfyLoraPath(rawFile, name, catalog) {
+  if (!catalog) return null;
+  const candidate = String(rawFile || `${name}.safetensors`).replace(/\//g, '\\');
+  const low = candidate.toLowerCase();
+  if (catalog.exact.has(low)) {
+    if (catalog.paths.has(rawFile)) return rawFile;
+    return catalog.exact.get(low);
+  }
+
+  const baseCandidates = [];
+  const fileBase = low.split('\\').pop();
+  if (fileBase) baseCandidates.push(fileBase);
+  const nameBase = `${String(name || '').trim().toLowerCase()}.safetensors`;
+  if (nameBase && nameBase !== '.safetensors' && !baseCandidates.includes(nameBase)) {
+    baseCandidates.push(nameBase);
+  }
+
+  let hits = [];
+  for (const b of baseCandidates) {
+    const arr = catalog.byBase.get(b);
+    if (arr && arr.length) { hits = arr; break; }
+  }
+  if (!hits.length) return null;
+  if (hits.length === 1) return hits[0];
+
+  const origTop = low.includes('\\') ? low.split('\\')[0] : '';
+  const score = (f) => {
+    const fl = String(f).replace(/\//g, '\\').toLowerCase();
+    const top = fl.includes('\\') ? fl.split('\\')[0] : '';
+    let s = 10;
+    if (origTop && top === origTop) s -= 6;
+    if (fl.startsWith('d_lora\\')) s -= 3;
+    else if (!fl.includes('\\')) s -= 2;
+    return s;
+  };
+  const ranked = hits.slice().sort((a, b) => score(a) - score(b));
+  // 同名且无法区分时，避免把另一个模型写回用户的目录记录。
+  return score(ranked[0]) === score(ranked[1]) ? null : ranked[0];
+}
+
+async function fetchInstanceLoraCatalog(instance, force = false) {
+  const baseUrl = String(instance?.url || comfyBase() || '').replace(/\/$/, '');
+  if (!baseUrl) return null;
+  const now = Date.now();
+  const cached = loraCatalogCache.get(baseUrl);
+  if (!force && cached && now - cached.at < LORA_CATALOG_TTL_MS) return cached.catalog;
+  try {
+    const res = await comfyFetch(`${baseUrl}/object_info/LoraLoader`, { signal: AbortSignal.timeout(5000) }, instance);
+    const info = await res.json();
+    const raw = extractComfyLoraList(info);
+    if (!Array.isArray(raw) || !raw.length) return null;
+    const catalog = buildLoraCatalog(raw);
+    loraCatalogCache.set(baseUrl, { at: now, catalog });
+    return catalog;
+  } catch {
+    return null;
+  }
+}
+
+const MISSING_LORA_ERR_RE = /找不到\s*LoRA|lora[^\n]{0,80}(?:not found|does not exist|missing)|value_not_in_list[^\n]{0,120}lora/i;
+
+// 先识别完整错误，再截断显示内容。ComfyUI 的 node_errors 可能排在很后面。
+function generationError(prefix, data) {
+  const text = JSON.stringify(data);
+  const error = new Error(prefix + text.slice(0, 500));
+  error.missingLora = MISSING_LORA_ERR_RE.test(text);
+  return error;
+}
+
+async function resolveLorasForInstance(loras, instance) {
+  const catalog = await fetchInstanceLoraCatalog(instance, true);
+  if (!catalog) return { changed: false, loras, fixedLoras: FIXED_LORAS };
+
+  let anyRelocated = false;
+  const resolved = (loras || []).map((l) => {
+    const meta = state.loras.find((x) => x.name === l.name);
+    const rawFile = l.file || meta?.file || `${l.name}.safetensors`;
+    const matched = matchComfyLoraPath(rawFile, l.name, catalog);
+    if (!matched) {
+      throw new Error(`找不到 LoRA 文件「${l.name}」（原路径 ${rawFile}），可能已被删除或改名，请点击右上角「同步 LoRA」后重试`);
+    }
+    if (matched !== rawFile) anyRelocated = true;
+    return { ...l, file: matched };
+  });
+
+  const resolvedFixed = FIXED_LORAS.map((fl) => {
+    const matched = matchComfyLoraPath(fl.file, fl.name, catalog);
+    if (!matched || matched === fl.file) return fl;
+    anyRelocated = true;
+    return { ...fl, file: matched };
+  });
+
+  // 仅当目标就是当前活跃实例且检测到目录迁移时，顺手把 state.loras 里的过期相对路径全部自愈并落盘
+  const curActiveUrl = String(activeInstance()?.url || '').replace(/\/$/, '');
+  const instUrl = String(instance?.url || '').replace(/\/$/, '');
+  if (anyRelocated && curActiveUrl && curActiveUrl === instUrl && Array.isArray(state.loras) && state.loras.length) {
+    let changed = 0;
+    const nextLoras = state.loras.map((item) => {
+      if (!item || !item.name || item.missing) return item;
+      const curFile = item.file || item.name + '.safetensors';
+      const fixed = matchComfyLoraPath(curFile, item.name, catalog);
+      if (fixed && fixed !== curFile) {
+        changed++;
+        return { ...item, file: fixed };
+      }
+      return item;
+    });
+    if (changed > 0) {
+      try {
+        commitLoras(nextLoras);
+        console.log(`[roulette] 检测到 LoRA 目录移动，已自动修复 ${changed} 条路径`);
+      } catch (e) {
+        console.warn('[roulette] 自动写回修复后的 loras.json 失败:', e?.message || e);
+      }
+    }
+  }
+
+  return { changed: anyRelocated, loras: resolved, fixedLoras: resolvedFixed };
+}
+
 // 用给定 lora 组合跑一次工作流，图片存成 baseName
 async function runGeneration(loras, baseName, override = {}, frozenInstance = null, onSubmitted = null, shouldAbort = null) {
   const settings = { ...state.store.settings, ...override };
@@ -729,27 +882,42 @@ async function runGeneration(loras, baseName, override = {}, frozenInstance = nu
   const caps = inspectWorkflowCapabilities();
   const promptText = override.prompt != null ? override.prompt : settings.prompt;
   const negativeText = override.negative != null ? override.negative : settings.negative;
-  const wf = buildWorkflow({
-    prompt: promptText,
-    negative: negativeText,
-    loras,
-    settings,
-    seed,
-  });
-
-  const started = Date.now();
   const instance = frozenInstance || activeInstance();
-  const promptId = await comfySubmit(wf, instance);
-  if (typeof onSubmitted === 'function') onSubmitted({ promptId, instance });
-  const { images } = await comfyWait(promptId, instance, 900000, shouldAbort);
-  const imageUrl = await downloadImageAs(images[0], baseName, instance);
+
+  const executeOnce = async (curLoras, curFixed) => {
+    const wf = buildWorkflow({
+      prompt: promptText,
+      negative: negativeText,
+      loras: curLoras,
+      fixedLoras: curFixed,
+      settings,
+      seed,
+    });
+    const started = Date.now();
+    const promptId = await comfySubmit(wf, instance);
+    if (typeof onSubmitted === 'function') onSubmitted({ promptId, instance });
+    const { images } = await comfyWait(promptId, instance, 900000, shouldAbort);
+    const imageUrl = await downloadImageAs(images[0], baseName, instance);
+    return { imageUrl, image: images[0], promptId, elapsedMs: Date.now() - started };
+  };
+
+  let out;
+  try {
+    out = await executeOnce(loras, FIXED_LORAS);
+  } catch (err) {
+    if (!err?.missingLora && !MISSING_LORA_ERR_RE.test(String(err?.message || ''))) throw err;
+    const healed = await resolveLorasForInstance(loras, instance);
+    if (!healed.changed) throw err;
+    if (shouldAbort?.()) throw Object.assign(new Error('已中断当前生成任务'), { aborted: true });
+    out = await executeOnce(healed.loras, healed.fixedLoras);
+  }
 
   return {
-    imageUrl,
-    image: images[0],
-    promptId,
+    imageUrl: out.imageUrl,
+    image: out.image,
+    promptId: out.promptId,
     seed,
-    elapsedMs: Date.now() - started,
+    elapsedMs: out.elapsedMs,
     usedSettings: { ...settings, prompt: promptText, negative: negativeText },
     negativeApplied: !!caps.negativeSupported,
     effectiveNegative: caps.negativeSupported ? String(negativeText || '') : '',
@@ -1190,7 +1358,7 @@ function filterAndDedupeLoras(raw) {
 
   const byName = new Map();
   const rank = (f) => {
-    const low = f.toLowerCase();
+    const low = f.replace(/\//g, '\\').toLowerCase();
     if (low.startsWith('d_lora\\')) return 0;
     if (!low.includes('\\')) return 1;
     return 2;
@@ -1201,7 +1369,7 @@ function filterAndDedupeLoras(raw) {
     const base = normalized.split('\\').pop().replace(/\.safetensors$/i, '');
     const prev = byName.get(base);
     if (!prev || rank(normalized) < rank(prev.file)) {
-      byName.set(base, { file: normalized, name: base });
+      byName.set(base, { file: String(file), name: base });
     }
   }
   return [...byName.values()];
@@ -1230,7 +1398,7 @@ function scanLocalLoraFiles() {
       }
       if (isDir) walk(full, depth + 1);
       else if (/\.safetensors$/i.test(e.name)) {
-        out.push(path.relative(LOCAL_LORA_DIR, full).replace(/\//g, '\\'));
+        out.push(path.relative(LOCAL_LORA_DIR, full));
       }
     }
   };
@@ -1260,7 +1428,7 @@ async function fetchMenuLoras() {
 
   const byName = new Map();
   const rank = (f) => {
-    const low = f.toLowerCase();
+    const low = f.replace(/\//g, '\\').toLowerCase();
     if (low.startsWith('d_lora\\')) return 0;
     if (!low.includes('\\')) return 1;
     return 2;
@@ -1285,7 +1453,17 @@ async function fetchComfyLoras() {
   if (isLocal) {
     try {
       const list = await fetchMenuLoras();
-      if (list.length) return { list, source: 'menu' };
+      if (list.length) {
+        // 顺带用 ComfyUI 实时 LoraLoader 列表校准路径，避免 items.json 未重扫导致子目录过期
+        const catalog = await fetchInstanceLoraCatalog(activeInstance(), true);
+        if (catalog) {
+          for (const it of list) {
+            const matched = matchComfyLoraPath(it.file, it.name, catalog);
+            if (matched) it.file = matched;
+          }
+        }
+        return { list, source: 'menu' };
+      }
     } catch (e) {
       console.warn('[sync] 无法从 LoRA 界面读取，回退 ComfyUI / 本地目录:', e?.message || e);
     }
@@ -1293,8 +1471,7 @@ async function fetchComfyLoras() {
   try {
     const res = await comfyFetch(`${baseUrl}/object_info/LoraLoader`);
     const info = await res.json();
-    const spec = info?.LoraLoader?.input?.required?.lora_name;
-    const raw = Array.isArray(spec?.[0]) ? spec[0] : spec?.[1]?.options;
+    const raw = extractComfyLoraList(info);
     if (!Array.isArray(raw)) throw new Error('无法从 ComfyUI 读取 LoRA 列表');
     return { list: filterAndDedupeLoras(raw), source: 'comfy' };
   } catch (err) {

@@ -6099,7 +6099,7 @@ _GRADE_STRONG = _GRADE_EXPLICIT
 _GRADE_MEDIUM = re.compile(
     r"\b(?:nude|nudity|naked|completely nude|topless|bottomless|nipples?|areolae?|"
     r"bare breasts|exposed breasts|sideboob|underboob|no panties|no bra|see through|"
-    r"transparent clothing|wet clothes|clothes pull|torn clothes|wardrobe malfunction|"
+    r"transparent clothing|wet clothes|wet t shirt|wet shirt|wet dress|wet top|wet blouse|wet swimsuit|clothes pull|torn clothes|wardrobe malfunction|"
     r"nipple slip|cameltoe|pubic hair|bare ass|ass|butt|steam censor|light censor|bar censor)\b"
     r"|全裸|裸体|半裸|露点|露乳|乳头|乳晕|无内衣|无内裤|真空|透视装|湿身|爆衣|走光|露臀|裸背", re.I)
 _GRADE_LIGHT = re.compile(
@@ -6150,7 +6150,11 @@ def _grade_raw(text,title="",topic=""):
     if score:
         if hint>=80 and score<80:
             return min(100,max(score+8,80))
-        return min(100,score+(5 if hint else 0))
+        if hint:
+            # Never let a +5 title/topic bump push a card across a band boundary (e.g. 24 -> 29 light to medium)
+            ceil=100 if score>=80 else 79 if score>=55 else 54 if score>=25 else 24
+            return min(ceil,score+5)
+        return score
     return min(22,hint) if hint<80 else 80
 
 
@@ -6504,8 +6508,8 @@ _MIX_COUPLE_BAD_COMP_RE=re.compile(
     r"\b(?:ass focus|ass close[- ]up|focus ass|pussy focus|crotch focus|navel focus|nipple focus|breastfeeding pov|head out of frame|out[- ]of[- ]frame censoring|feet focus|foot focus|soles focus|macro shot|close-up of feet|close up of feet|close-up of soles|cropped|camel.?taur|quadrupedal|centaur)\b"
     r"|足底特写|足部特写|大特写|乳头特写|哺乳特写|头部出框",re.I)
 _MIX_BAD_COMP_CARD_RE=re.compile(
-    r"\b(?:multiple views|two views|zoom layer|full body on one side|itasha|vehicle focus|oval vignette|elliptical dark vignette|vignette border|pov from shoes|2koma|3koma|4koma|comic|expression bubble|guro)\b"
-    r"|差分|多视角|痛车|四格|鞋内视角|照片对比|对比图|斩首",re.I)
+    r"\b(?:multiple views|two views|zoom layer|full body on one side|itasha|vehicle focus|oval vignette|elliptical dark vignette|vignette border|pov from shoes|2koma|3koma|4koma|comic|expression bubble|guro|information sheet|multi[- ]panel|split screen|reference sheet|character sheet|fisheye|fish[- ]eye|rotational symmetry|symmetrical hand pose)\b"
+    r"|差分|多视角|痛车|四格|鞋内视角|照片对比|对比图|斩首|信息表|文档|鱼眼",re.I)
 _MIX_NONHUMAN_CHAR_RE=re.compile(
     r"\b(?:1cat|1dog|animal focus|meme|furry|crystal body|crystal skin|gemstone|green gemstone|monster girl|jack-o' challenge|no humans|no human|"
     r"futanari|futa with female|implied futanari|"
@@ -6732,8 +6736,11 @@ def _mx_tick(db,step=0):
 def _mx_commit_selected(slots):
     if not slots:
         return
+    qtc_only={k:v for k,v in slots.items() if str(v.get("source") or "qtc")=="qtc"}
+    if not qtc_only:
+        return
     for r in _MIX_LOCKS:
-        group={k:v for k,v in slots.items() if v["rating"]==r}
+        group={k:v for k,v in qtc_only.items() if v["rating"]==r}
         if group:
             _mix_commit(r,group)
     with _mx_db() as db:
@@ -6745,8 +6752,9 @@ _MX_PENDING_LOCK=threading.Lock()
 
 
 def _mx_release(data):
-    return {**data,"slots":{k:{field:v for field,v in item.items() if not field.startswith("_")}
-                          for k,item in data["slots"].items()}}
+    return {**{k:v for k,v in data.items() if not k.startswith("_")},
+            "slots":{k:{field:v for field,v in item.items() if not field.startswith("_")}
+                     for k,item in data["slots"].items()}}
 
 
 def _mx_choose_batch(token,choices,accept):
@@ -6826,14 +6834,151 @@ def _mx_choose_batch(token,choices,accept):
 _ANIMA_BROKEN_NL_RE=re.compile(r"\bshe is (?:while|with|and with|in the|on the|at the)\b|\bthe scene focuses on her with\b",re.I)
 _ANIMA_NOISE_TAG_RE2=re.compile(
     r"^(?:2d|no text|watermark|signature|artist name|absurdres|highres|masterpiece|best quality|"
-    r"game cg|cg|nihonga|anime coloring|anime screenshot|intricate linework|vibrant colors|rich saturation|"
+    r"cg|comic|manga|dated|copyright name|anon|location)$"
+    r"|\b(?:game cg|nihonga|anime coloring|anime screenshot|intricate linework|vibrant colors|rich saturation|"
     r"official art|official style|cel shading|flat color|oil painting|watercolor|sketch|monochrome|greyscale|"
     r"retro artstyle|1980s \(style\)|1990s \(style\)|2000s \(style\)|visual novel|novel illustration|"
-    r"comic|manga|patreon username|twitter username|web address|pixiv id|english text|japanese text|chinese text|"
-    r"speech bubble|sound effects|artist logo|dated|copyright name|clear linework|clear lines|thin lines|bold lines|black outlines|colored outlines|soft outlines|rough lines|colored lines|oekaki|acolored|dot nose|anon)$"
-    r"|^(?:artists?|by|style)\s*:|^(?:series|character|artist)\s*\(|^year\s+\d{4}$",
+    r"patreon username|twitter username|web address|pixiv id|english text|japanese text|chinese text|"
+    r"speech bubble|sound effects|artist logo|clear linework|clear lines|thin lines|bold lines|thick outlines|"
+    r"black outlines|colored outlines|soft outlines|rough lines|colored lines|oekaki|acolored|dot nose|"
+    r"potorealistic|photorealistic|photo background|expert shading|soft shading|motion lines?|even shadows?|black background|hatching \(texture\)|crosshatching)\b"
+    r"|\b(?:artists?|by|style)\s*:|\b(?:series|character|artist)\s*\(|\byear\s+\d{4}\b",
     re.I,
 )
+_ANIMA_SCRIPT_LINE_RE=re.compile(r"\b(?:text|male line|female line|dialogue|speech)\s*:|[“”\"「」『』].{12,}[“”\"「」『』]|……!!|\.\.\.!!",re.I)
+_ANIMA_FOREIGN_APPEAR_RE=re.compile(
+    r"\b(?:(?:light |dark |pale |bright |long |short |very long |medium |wavy |curly |straight |messy |loose )?"
+    r"(?:blonde|blond|black|brown|white|silver|grey|gray|red|blue|pink|green|purple|orange|yellow|aqua|cyan|pastel)\s+hair|"
+    r"twin braids?|twintails?|twin tails?|ponytail|hime cut|bob cut|pixie cut|ahoge|wispy bangs|blunt bangs|sidelocks|"
+    r"(?:blue|red|green|brown|yellow|purple|pink|amber|gold|golden|silver|grey|gray|orange|aqua)\s+eyes|"
+    r"star[- ]shaped pupils?|heart[- ]shaped pupils?|slit pupils?|glowing\s+\w+\s+pupils?|"
+    r"round face|oval face|small nose|small lips|rosy cheeks|long eyelashes|petite soft body|"
+    r"huge breasts|gigantic breasts|enormous breasts|massive breasts|large breasts|flat chest|small breasts|medium breasts)\b",
+    re.I,
+)
+_COSTUME_OUTER_TOP_RE=re.compile(r"\b(?:shirt|t-?shirt|blouse|sweater|hoodie|jacket|coat|cardigan|dress|uniform|kimono|yukata|tunic|vest)\b",re.I)
+_COSTUME_OUTER_BOT_RE=re.compile(r"\b(?:pants|jeans|shorts|skirt|trousers|leggings)\b",re.I)
+_COSTUME_UNDER_ONLY_RE=re.compile(r"\b(?:underwear only|apron only|lingerie only|bra only|panties only|naked apron|naked shirt|naked ribbon)\b",re.I)
+_SCENE_NIGHT_RE=re.compile(r"\b(?:night|midnight|evening|dark|dim|moonlight|starry|candlelight|neon|streetlights?|twilight|dusk)\b",re.I)
+_SCENE_DAY_SUN_RE=re.compile(r"\b(?:sunlight|strong sunlight|day|daytime|sunny|clear blue sky|blue sky|morning|noon|bright sun|sunbeams?)\b",re.I)
+_SCENE_INDOOR_RE=re.compile(r"\b(?:indoors|bedroom|room|bathroom|kitchen|classroom|office|hotel|love hotel|curtains|bed|tatami|sofa|changing room|massage)\b",re.I)
+_SCENE_OUTDOOR_WEATHER_RE=re.compile(r"\b(?:snow|snowing|rain|raining|outdoors|outdoor|sky|clouds|blue sky|windy|meadow|beach|seaside|forest)\b",re.I)
+
+
+def _mx_pose_dedup_guard(p_list, count_str="", has_fixed_char=False):
+    c_low=str(count_str or "").lower()
+    is_not_group=not re.search(r"\b(?:multiple boys|group sex|orgy|gangbang|2boys|3boys)\b",c_low)
+    out=[]
+    nl_kept=0
+    tag_kept=0
+    blob_so_far=""
+    for seg in p_list:
+        t=seg.strip()
+        if not t:
+            continue
+        # Drop comic script / dialogue paragraphs
+        if _ANIMA_SCRIPT_LINE_RE.search(t) or len(t)>260:
+            continue
+        low=t.lower().replace("_"," ")
+        is_sentence=(" " in t and (len(t)>=45 or "." in t))
+        # When fixed character is present, strip foreign hair/eye/face/breast-size tags and neutralize bust size in NL
+        if has_fixed_char:
+            if not is_sentence and _ANIMA_FOREIGN_APPEAR_RE.search(low):
+                continue
+            if is_sentence:
+                t=re.sub(r"\b(?:huge|gigantic|enormous|massive|large|flat|small)\s+breasts\b","breasts",t,flags=re.I)
+                low=t.lower()
+        # Cast-count sanity: single male / solo must never carry multiple penises or group actions
+        if is_not_group and re.search(r"\b(?:multiple penises|surrounded by penises|gangbang|group sex|orgy|double penetration|spitroast|another's (?:bra|panties|leg|arm|breast|neck))\b",low):
+            continue
+        # Physical pose mutual-exclusion guards
+        if re.search(r"\b(?:missionary|on back|lying on her back)\b",blob_so_far) and re.search(r"\b(?:blowjob|fellatio|deepthroat|from behind|doggystyle|doggy style|on stomach|all fours)\b",low):
+            continue
+        if re.search(r"\b(?:all fours|doggystyle|doggy style|on stomach|lying on her stomach)\b",blob_so_far) and re.search(r"\b(?:steepled fingers|facing up|missionary|on back|cum in mouth|blowjob|fellatio|legs up)\b",low):
+            continue
+        if re.search(r"\b(?:standing|stands)\b",blob_so_far) and re.search(r"\b(?:legs up|lying|on back|on stomach|sitting|kneeling|all fours)\b",low):
+            continue
+        if re.search(r"\b(?:breasts hold|holds?|holding|grabs?|grabbing|strokes?|stroking|arms behind back|arms up)\b",blob_so_far) and re.search(r"\b(?:steepled fingers|double peace|peace sign|arms at side|clenched hands)\b",low):
+            continue
+        # Keep cast anchors without consuming tag budget
+        if re.fullmatch(r"(?:1girl|2girls|multiple girls|1boy|2boys|multiple boys|solo|hetero|yuri|group sex|orgy|mature female)",low):
+            out.append(t)
+            blob_so_far+=" "+low
+            continue
+        if is_sentence:
+            if nl_kept>=1:
+                continue
+            nl_kept+=1
+            out.append(t)
+            blob_so_far+=" "+low
+        else:
+            if tag_kept>=10:
+                continue
+            tag_kept+=1
+            out.append(t)
+            blob_so_far+=" "+low
+    return out
+
+
+def _mx_costume_dedup_guard(o_list):
+    joined=" ".join(o_list).lower()
+    under_only=bool(_COSTUME_UNDER_ONLY_RE.search(joined))
+    out=[]
+    seen_top=False
+    seen_bot=False
+    for seg in o_list:
+        t=seg.strip()
+        if not t:
+            continue
+        low=t.lower().replace("_"," ")
+        if re.search(r"\b(?:pulling|grabbing|lifting|removing)\s+another's\b",low):
+            continue
+        is_top=bool(_COSTUME_OUTER_TOP_RE.search(low)) and not _COSTUME_UNDER_ONLY_RE.search(low)
+        is_bot=bool(_COSTUME_OUTER_BOT_RE.search(low)) and not _COSTUME_UNDER_ONLY_RE.search(low)
+        if under_only and (is_top or is_bot):
+            continue
+        if is_top:
+            if seen_top:
+                continue
+            seen_top=True
+        if is_bot:
+            if seen_bot:
+                continue
+            seen_bot=True
+        out.append(t)
+    return out
+
+
+def _mx_scene_consistency_guard(s_list, context_blob=""):
+    ctx=str(context_blob or "").lower().replace("_"," ")
+    has_night=bool(_SCENE_NIGHT_RE.search(ctx))
+    has_day=bool(_SCENE_DAY_SUN_RE.search(ctx)) and not has_night
+    has_indoor=bool(_SCENE_INDOOR_RE.search(ctx))
+    has_outdoor=not has_indoor and bool(_SCENE_OUTDOOR_WEATHER_RE.search(ctx))
+    out=[]
+    for seg in s_list:
+        t=seg.strip()
+        if not t:
+            continue
+        low=t.lower().replace("_"," ")
+        if has_night and _SCENE_DAY_SUN_RE.search(low):
+            continue
+        if has_day and _SCENE_NIGHT_RE.search(low):
+            continue
+        if has_indoor and _SCENE_OUTDOOR_WEATHER_RE.search(low):
+            continue
+        if has_outdoor and _SCENE_INDOOR_RE.search(low):
+            continue
+        if _SCENE_OUTDOOR_WEATHER_RE.search(low):
+            has_outdoor=True
+        if _SCENE_NIGHT_RE.search(low):
+            has_night=True
+        elif _SCENE_DAY_SUN_RE.search(low):
+            has_day=True
+        if _SCENE_INDOOR_RE.search(low):
+            has_indoor=True
+        out.append(t)
+    return out
 
 
 def _mx_anima_clean_list(items, drop_tags=None):
@@ -6842,7 +6987,10 @@ def _mx_anima_clean_list(items, drop_tags=None):
     for raw in items:
         if not raw:
             continue
-        for seg in str(raw).split(","):
+        raw_s=_MIX_NEG_NAI_RE.sub("",str(raw))
+        raw_s=re.sub(r"-?\d+(?:\.\d+)?::","",raw_s).replace("::","")
+        raw_s=re.sub(r"[\[\]{}]","",raw_s)
+        for seg in raw_s.split(","):
             t=re.sub(r"[\u00a0\u200b\u3000]+"," ",seg).strip()
             if not t:
                 continue
@@ -6885,6 +7033,57 @@ def _mx_anima_scene_bands(R):
         out[sid]=(_grade_band(sc), sc, mlv)
     _ANIMA_SCENE_BAND_CACHE[key]=out
     return out
+
+
+_POSE_NUDE_OR_OUTFIT_RE=re.compile(
+    r"\b(?:completely nude|completely naked|nude|naked|topless|bottomless|no panties|no bra|undressing|naked shirt|naked apron|naked ribbon|"
+    r"open shirt|open clothes|clothes lift|shirt lift|skirt lift|panties aside|pulled down|"
+    r"wearing|dressed in|clothed sex|with clothes still on|"
+    r"bikini|swimsuit|school swimsuit|lingerie|underwear|maid|kimono|yukata|cheongsam|china dress|bunny girl|leotard|bodysuit|"
+    r"school uniform|serafuku|sailor uniform|nurse|nun|miko|wedding dress|gym uniform|tracksuit|pajamas|nightgown|"
+    r"white shirt|black dress|white dress|red dress|blue dress|pleated skirt|mini skirt|pencil skirt|sport bra|tennis outfit|china dress)\b"
+    r"|全裸|裸体|半裸|脱光|脱衣|泳装|比基尼|死库水|内衣|女仆|旗袍|和服|浴衣|制服|水手服|护士|修女|婚纱|睡衣|衬衫|兔女郎|逆兔|体操服",
+    re.I,
+)
+
+
+def _mx_anima_pick_wardrobe(R, rng, rating, max_band):
+    # Pick a clean Anima-V6 wardrobe outfit compatible with rating & max_band
+    if rating=="safe" or (max_band is not None and max_band<=0):
+        o_keys=("outfit","cloth_color","cloth_mat","socks")
+    elif max_band==1:
+        o_keys=("outfit","cloth_mat","n_fabric","socks")
+    else:
+        o_keys=("n_fabric","outfit","n_exposure","socks") if rng.random()<0.55 else ("outfit","cloth_color","cloth_mat","socks")
+    parts=[]
+    main_title=""
+    for idx_k, fk in enumerate(o_keys):
+        if idx_k>0 and rng.random()<0.45:
+            continue
+        _,fld=R.field_by_key(fk)
+        vals=[]
+        for x in (fld.get("opts") or []):
+            v=x[1] if isinstance(x,(list,tuple)) and len(x)>=2 else x
+            if isinstance(v,str) and v.strip():
+                vals.append(v.strip())
+        if not vals:
+            continue
+        rng.shuffle(vals)
+        for v in vals[:20]:
+            if max_band is not None and _grade_band(_grade_evidence(v))>max_band:
+                continue
+            if rating=="safe" and _grade_band(_grade_evidence(v))>0:
+                continue
+            if re.search(r"\b(?:nude|naked|completely nude|bottomless|topless)\b",v,re.I):
+                continue
+            parts.append(v)
+            if not main_title:
+                main_title=v
+            break
+    cleaned=_mx_anima_clean_list(parts)
+    if not cleaned:
+        return None
+    return (main_title[:24] or cleaned[0][:24], ", ".join(cleaned))
 
 
 def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_mode, rating, intensity, avoid_mask, priv_solo_char):
@@ -7023,6 +7222,19 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
                 if cl not in ("","1girl, solo","1girl, solo, mature female","1girl, 1boy, hetero"):
                     continue
             cand_sids.append(k_sid)
+    # Fallback for sparse combo (e.g. multi + medium/light): relax count_lock while keeping exact tier
+    if not cand_sids and scene_pick and eff_rating!="safe" and target_band is not None:
+        for k_sid,meta in scene_idx.items():
+            s_band,s_score,mlv=scene_bands.get(k_sid,(0,0,0))
+            if mlv==0 or s_band!=target_band:
+                continue
+            if target_band==0 and s_score<=0:
+                continue
+            if cast_mode=="solo":
+                cl=str(meta.get("count_lock") or "").strip().lower()
+                if cl not in ("","1girl, solo","1girl, solo, mature female"):
+                    continue
+            cand_sids.append(k_sid)
 
     best_res=None
     for attempt in range(10):
@@ -7060,12 +7272,21 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
         if "pose" in keys:
             p_probe=[]
             nl_p=str(st.get("_scene_nl") or st.get("nl") or "").strip()
-            if nl_p and not _ANIMA_BROKEN_NL_RE.search(nl_p):
+            has_good_nl_p=bool(nl_p and not _ANIMA_BROKEN_NL_RE.search(nl_p) and not _ANIMA_SCRIPT_LINE_RE.search(nl_p) and len(nl_p)<=260)
+            if has_good_nl_p:
                 p_probe.append(nl_p)
-            for fk in ("pose_base","arms_hands","action","pose_risque","n_act","n_pos","n_body","n_orgasm","n_cum","n_fluid","n_theme","emotion","eye_gaze","mouth","n_extra"):
+            if eff_rating!="safe" and target_band is not None and target_band<=1:
+                probe_fks=("emotion","eye_gaze","mouth","n_extra") if has_good_nl_p else ("pose_base","arms_hands","action","pose_risque","emotion","eye_gaze","mouth","n_extra")
+            else:
+                probe_fks=("n_pos","n_body","n_orgasm","n_cum","n_fluid","emotion","eye_gaze","mouth","n_extra") if has_good_nl_p else ("pose_base","arms_hands","action","pose_risque","n_act","n_pos","n_body","n_orgasm","n_cum","n_fluid","n_theme","emotion","eye_gaze","mouth","n_extra")
+            for fk in probe_fks:
                 if st.get(fk):
                     p_probe.append(st[fk])
-            p_clean=_mx_anima_clean_list(p_probe, drop_tags=char_drop_tags)
+            p_clean=_mx_pose_dedup_guard(
+                _mx_anima_clean_list(p_probe, drop_tags=char_drop_tags),
+                count_str=st.get("count") or "",
+                has_fixed_char=("char" in fixed_set),
+            )
             if not p_clean and attempt<8:
                 continue
             if eff_rating!="safe" and target_band is not None and attempt<8:
@@ -7147,7 +7368,14 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
         for fk in ("outfit","cloth_color","cloth_mat","cloth_state_sfw","top","bottom","socks","sock_color","shoes","accessory","n_state","n_exposure","n_fabric","n_shoes_keep"):
             if st.get(fk):
                 o_parts.append(st[fk])
-        o_list=_mx_anima_clean_list(o_parts, drop_tags=char_drop_tags)
+        o_list=_mx_costume_dedup_guard(_mx_anima_clean_list(o_parts, drop_tags=char_drop_tags))
+        # Drop contradictory completely nude inside costume slot (nude belongs to pose, not garment slot!)
+        o_list=[x for x in o_list if not re.search(r"\b(?:completely nude|completely naked)\b",x,re.I)]
+        if o_list:
+            o_text=", ".join(o_list)
+            o_cap=0 if eff_rating=="safe" else target_band
+            if o_cap is not None and _grade_band(_grade_evidence(o_text))>o_cap:
+                o_list=[]
         if o_list:
             o_text=", ".join(o_list)
             o_title=str(st.get("outfit") or st.get("n_fabric") or st.get("n_state") or o_list[0])[:24]
@@ -7178,15 +7406,27 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
                     continue
                 p_parts.append(s)
         nl=str(st.get("_scene_nl") or st.get("nl") or "").strip()
-        if nl and not _ANIMA_BROKEN_NL_RE.search(nl):
+        has_good_nl=bool(nl and not _ANIMA_BROKEN_NL_RE.search(nl) and not _ANIMA_SCRIPT_LINE_RE.search(nl) and len(nl)<=260)
+        if has_good_nl:
             p_parts.append(nl)
-        for fk in ("pose_base","arms_hands","action","pose_risque","n_act","n_pos","n_body","n_orgasm","n_cum","n_fluid","n_theme","emotion","eye_gaze","mouth"):
+        # Knife 1: when scene NL already defines body/hand geometry, skip random pose_base/arms_hands/action/n_act to prevent pose clashes
+        # And for light/medium tiers (target_band<=1), never inject random heavy/explicit n_body/n_orgasm/n_cum/n_fluid tags
+        if eff_rating!="safe" and target_band is not None and target_band<=1:
+            pose_fks=("emotion","eye_gaze","mouth") if has_good_nl else ("pose_base","arms_hands","action","pose_risque","emotion","eye_gaze","mouth")
+        else:
+            pose_fks=("n_pos","n_body","n_orgasm","n_cum","n_fluid","emotion","eye_gaze","mouth") if has_good_nl else ("pose_base","arms_hands","action","pose_risque","n_act","n_pos","n_body","n_orgasm","n_cum","n_fluid","n_theme","emotion","eye_gaze","mouth")
+        for fk in pose_fks:
             if st.get(fk):
                 p_parts.append(st[fk])
         if st.get("n_extra"):
             # Keep clean pose/expression tags from n_extra, skip foreign role/work & style leaks
             p_parts.append(st["n_extra"])
-        p_list=_mx_anima_clean_list(p_parts, drop_tags=char_drop_tags)
+        has_fixed_c=("char" in fixed_set)
+        p_list=_mx_pose_dedup_guard(
+            _mx_anima_clean_list(p_parts, drop_tags=char_drop_tags),
+            count_str=st.get("count") or "",
+            has_fixed_char=has_fixed_c,
+        )
         if p_list:
             p_text=", ".join(p_list)
             slots["pose"]={
@@ -7222,7 +7462,8 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
 
     if "scene" in keys:
         sc_parts=[st.get(fk) for fk in ("place","prop","weather","texture_fx","light_fx") if st.get(fk)]
-        sc_list=_mx_anima_clean_list(sc_parts, drop_tags=char_drop_tags)
+        pose_ctx_s=str((slots.get("pose") or fixed.get("pose") or {}).get("text") or "")
+        sc_list=_mx_scene_consistency_guard(_mx_anima_clean_list(sc_parts, drop_tags=char_drop_tags), pose_ctx_s)
         if sc_list:
             sc_text=", ".join(sc_list)
             slots["scene"]={
@@ -7237,6 +7478,35 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
                 "source":"anima_stable",
                 "width":0,"height":0,
             }
+
+    # Proactive wardrobe injection for non-nude / non-outfit-locked poses (fixes 90% empty costume slot!)
+    # When a private char is fixed, reserve ~20% chance to keep costume empty so character's default outfit can shine.
+    has_priv_char_in=isinstance(fixed.get("char"),dict) and fixed["char"].get("source") in ("private","priv","manual","edited")
+    keep_priv_orig=False
+    if "costume" in keys and not single_non_pose:
+        pose_now=str((slots.get("pose") or fixed.get("pose") or {}).get("text") or "")+" "+sc_title
+        pose_dictates_outfit=bool(_POSE_NUDE_OR_OUTFIT_RE.search(pose_now))
+        rng_o=random.Random(cur_seed ^ 0x5A3C91)
+        if not pose_dictates_outfit and has_priv_char_in and rng_o.random()<0.22:
+            keep_priv_orig=True
+            slots.pop("costume",None)
+        elif "costume" not in slots and not pose_dictates_outfit:
+            w_max=0 if eff_rating=="safe" else target_band
+            picked_w=_mx_anima_pick_wardrobe(R, rng_o, eff_rating, w_max)
+            if picked_w:
+                o_title,o_text=picked_w
+                slots["costume"]={
+                    "id":f"anima_stable/costume/{cur_seed}",
+                    "title":f"⚡ {o_title}",
+                    "category":"costume",
+                    "text":o_text,
+                    "rating":rating,
+                    "topic":"Anima-V6 稳态衣柜",
+                    "_fp":_mix_signature(o_text),
+                    "_cycle":1,
+                    "source":"anima_stable",
+                    "width":0,"height":0,
+                }
 
     # Resolve aspect
     sc_asp=str(sc_meta.get("aspect") or "").strip().lower()
@@ -7271,7 +7541,7 @@ def _mx_anima_draw_one(b, R, keys, fixed, seed, used_scenes, cast_mode, aspect_m
         notes.append("按防崩坏规则留空："+"、".join(omitted_labels))
     intensity_summary=_grade_summary(slots,fixed,report,{"targets":{}}) if rating=="nsfw" else None
     return {
-        "ok":True,"rating":rating,"slots":slots,"missing":[],"omitted":omitted,
+        "ok":True,"rating":rating,"slots":slots,"missing":[],"omitted":omitted,"_keep_priv_orig":keep_priv_orig,
         "notes":notes,
         "warnings":[],"review":"Anima-V6 稳态体检",
         "match":report,"intensity":intensity_summary,"aspect":aspect,
@@ -7309,11 +7579,245 @@ _HYBRID_SCENE_LOCK_RE=re.compile(
 )
 _HYBRID_CLOSEUP_RE=re.compile(r"\b(?:close-up|closeup|face focus|mouth close-up|eye focus|pussy focus|foot focus|feet focus|breast focus|pov)\b|特写|近景|局部",re.I)
 
+# 8 cinematic zero-collapse composition schools (each entry: (school_id, zh_name, tags, guard_kind))
+# guard_kind: "any" (zero geometry conflict), "indoor" (mirror/framing), "angle_free" (needs unlocked camera angle),
+#             "non_closeup" (needs medium/wide room), "wide_ok" (rule-of-thirds / negative space)
+_COMP_CINEMA_PACKS=(
+    # 1. Cinematic Depth & Rim Light (zero geometry conflict)
+    ("dof_rim","电影景深与轮廓光","shallow depth of field, foreground bokeh, dramatic rim light","any"),
+    ("dof_rim","柔焦暗调明暗对比","chiaroscuro lighting, soft focus background, volumetric shadows","any"),
+    ("dof_rim","电影胶片纵深","cinematic lighting, shallow depth of field, warm key light, subtle film grain","any"),
+    ("dof_rim","逆光空气透视","atmospheric perspective, backlit haze, crisp subject focus, soft background blur","any"),
+    ("dof_rim","前景虚化层次","out-of-focus foreground, layered depth, rim lighting, subtle lens bokeh","any"),
+    # 2. Frame-within-Frame / Voyeuristic Occlusion (adds depth without altering pose geometry)
+    ("frame_peek","门框纵深偷窥","framed by doorway, foreground door frame blur, intimate candid framing","non_closeup"),
+    ("frame_peek","微撩窗帘窥视","peeking through parted curtains, soft foreground curtain fabric, voyeuristic framing","non_closeup"),
+    ("frame_peek","雾气玻璃透视","seen through steamed glass, soft condensation foreground, moody depth of field","indoor"),
+    ("frame_peek","床柱前景框景","bedpost in blurred foreground, layered bedroom framing, dim atmospheric depth","indoor"),
+    ("frame_peek","百叶窗光栅框景","venetian blind light stripes, framed composition, dramatic shadow lines","any"),
+    # 3. Mirror & Reflection Composition (indoor/bedroom/bath boost)
+    ("mirror_ref","镜面反射构图","mirror reflection, seen partially in vanity mirror, layered depth","indoor"),
+    ("mirror_ref","浴室水雾镜影","steamed bathroom mirror reflection, soft rim light, humid atmospheric glow","indoor"),
+    ("mirror_ref","湿润地面倒影","subtle reflective surface, glossy floor reflection, low key cinematic lighting","non_closeup"),
+    ("mirror_ref","玻璃窗夜色倒影","subtle window glass reflection, twilight rim light, atmospheric interior depth","indoor"),
+    # 4. Dynamic Perspective & Dutch Tilt (strictly guarded: only when pose doesn't lock angle/closeup)
+    ("dyn_persp","倾斜张力构图","dutch angle, dynamic diagonal composition, shallow depth of field","angle_free"),
+    ("dyn_persp","透视压缩张力","dramatic foreshortening, dynamic perspective, crisp foreground focus","angle_free"),
+    ("dyn_persp","电影广角空间","cinematic wide-angle framing, strong spatial depth, leading lines","angle_free"),
+    ("dyn_persp","对角线动势构图","diagonal composition, tilted camera frame, dramatic lighting","angle_free"),
+    # 5. Intimate Macro / Emotional Focus (great for close-up or upper body, skipped on full body)
+    ("intimate_focus","情绪极近焦","intimate close framing, razor-sharp eye focus, creamy background bokeh","non_fullbody"),
+    ("intimate_focus","微距肤质光影","macro cinematic focus, soft skin highlight, shallow depth of field","non_fullbody"),
+    ("intimate_focus","低噪点电影特写","cinematic close framing, delicate highlight rim, moody shadowed backdrop","non_fullbody"),
+    # 6. High / Low Angle Dominance (strictly guarded: skipped if pose already locks viewpoint!)
+    ("angle_power","俯拍压迫视角","high-angle view, camera looking down, dramatic overhead depth","angle_free"),
+    ("angle_power","低机位仰拍张力","dramatic low-angle view, camera looking up, imposing perspective","angle_free"),
+    ("angle_power","斜侧俯瞰电影机位","elevated three-quarter camera angle, cinematic depth of field","angle_free"),
+    ("angle_power","贴地低机位透视","low camera placement, strong foreground depth, cinematic angle","angle_free"),
+    # 7. Rule of Thirds & Negative Space (breaks centered "ID photo" monotony)
+    ("thirds_space","三分法偏心构图","rule of thirds, off-center subject placement, balanced negative space","non_closeup"),
+    ("thirds_space","电影宽银幕构图","cinematic widescreen framing, off-center composition, atmospheric headroom","non_closeup"),
+    ("thirds_space","留白叙事构图","asymmetrical composition, negative space, soft ambient backdrop","non_closeup"),
+    ("thirds_space","引导线构图","leading lines composition, off-center framing, deep environmental perspective","non_closeup"),
+    # 8. Backlit Silhouette & Translucent Rim (stunning atmospheric contrast)
+    ("backlit_sil","强逆光发丝轮廓","strong backlighting, glowing rim silhouette, translucent light through hair","any"),
+    ("backlit_sil","暖色逆光晕染","golden backlight, soft halation glow, luminous skin edge light","any"),
+    ("backlit_sil","冷暖双色电影打光","split color lighting, warm rim light with cool ambient shadows, depth of field","any"),
+    ("backlit_sil","窗边剪影光束","window shaft lighting, dramatic side backlight, floating dust motes","any"),
+)
+_COMP_ANGLE_LOCK_RE=re.compile(
+    r"\b(?:from behind|from above|from below|from side|high angle|high-angle|low angle|low-angle|top-down|bird'?s[- ]eye|worm'?s[- ]eye|"
+    r"pov|first[- ]person|facesitting|between legs|upskirt|underneath|dutch angle|straight-on|profile|over the shoulder|side view)\b"
+    r"|俯视|仰视|第一人称|背后视角|顶拍|底拍|腿间视角|过肩|侧面",
+    re.I,
+)
+_COMP_INDOOR_HINT_RE=re.compile(
+    r"\b(?:indoors|room|bedroom|bed|bathroom|shower|bath|toilet|office|classroom|kitchen|hotel|sofa|tatami|changing room|curtain|window|wall|mirror|massage)\b"
+    r"|室内|床|卧室|浴室|厕所|马桶|办公室|教室|厨房|酒店|沙发|榻榻米|试衣间|窗|镜|按摩",
+    re.I,
+)
+_COMP_DANGER_RE=re.compile(
+    r"\b(?:fisheye|fish-eye|split screen|multiple views|panorama|panoramic|2koma|4koma|comic|panel|reference sheet|character sheet|information sheet|orthographic|turnaround|collage|inset|picture-in-picture|pov crotch|pov feet|foot focus|feet focus|mouth close-up|rotational symmetry|symmetrical hand pose|kaleidoscope|mirror symmetry)\b",
+    re.I,
+)
+_COMP_PURE_PHOTO_KEEP_RE=re.compile(
+    r"\b(?:depth of field|bokeh|foreshortening|perspective|vanishing point|rule of thirds|negative space|dutch angle|dynamic angle|"
+    r"cinematic|framing|composition|rim light|backlighting|chiaroscuro|lens flare|vignette|foreground|blurred foreground|soft focus|"
+    r"mirror reflection|reflection|silhouette|shadow|dramatic angle|wide-angle|telephoto|leading lines|off-center|asymmetry|asymmetrical|symmetry|symmetrical|"
+    r"high contrast|volumetric|lighting|sunbeam|god rays|window light|golden hour|moody|ambient|film grain|motion)\b",
+    re.I,
+)
+
+
+def _mx_comp_clean_qtc_tags(raw_text, pose_blob, max_tags=3):
+    cleaned=_MIX_NEG_NAI_RE.sub("",str(raw_text or ""))
+    cleaned=re.sub(r"-?\d+(?:\.\d+)?::","",cleaned).replace("::","")
+    cleaned=_MIX_ZH_BRACKET_RE.sub(r"\1",cleaned)
+    cleaned=re.sub(r"[\[\]{}]","",cleaned)
+    angle_locked=bool(_COMP_ANGLE_LOCK_RE.search(pose_blob))
+    is_close=bool(_HYBRID_CLOSEUP_RE.search(pose_blob))
+    out=[]
+    seen=set()
+    for seg in re.split(r"[,，\n]+",cleaned):
+        t=re.sub(r"[\u00a0\u200b\u3000]+"," ",seg).strip()
+        if not t or len(t)>48:
+            continue
+        low=t.lower().replace("_"," ")
+        if _MIX_STYLE_POLLUTE_RE.search(low) or _ANIMA_NOISE_TAG_RE2.search(low) or _MIX_SEX_ACT_RE.search(low) or _COMP_DANGER_RE.search(low):
+            continue
+        if not _COMP_PURE_PHOTO_KEEP_RE.search(low):
+            continue
+        if angle_locked and _COMP_ANGLE_LOCK_RE.search(low):
+            continue
+        if is_close and re.search(r"\b(?:wide-angle|wide shot|full body|negative space|vanishing point|distant)\b",low):
+            continue
+        if low in seen:
+            continue
+        seen.add(low)
+        out.append(t)
+        if len(out)>=max_tags:
+            break
+    return out
+
+
+def _mx_pick_cinema_comp(pose_blob, scene_blob, comp_blob, rng, used_schools, qtc_comp_pool=None, meta=None, used_qtc_ids=None, prefer_qtc=False):
+    full_blob=(pose_blob+" "+comp_blob).strip().replace("_"," ")
+    angle_locked=bool(_COMP_ANGLE_LOCK_RE.search(full_blob))
+    is_close=bool(_HYBRID_CLOSEUP_RE.search(full_blob))
+    is_fullbody=bool(re.search(r"\b(?:full body|wide shot|full shot)\b",full_blob,re.I))
+    is_indoor=bool(_COMP_INDOOR_HINT_RE.search(pose_blob+" "+scene_blob))
+
+    # Hybrid mode may also use photography tags from the installed safe composition cards.
+    if prefer_qtc and qtc_comp_pool and rng.random()<0.48:
+        cands=list(qtc_comp_pool.values())
+        if cands:
+            sample=rng.sample(cands, min(len(cands), 40)) if len(cands)>40 else cands
+            for c in sample:
+                if used_qtc_ids is not None and c.uid in used_qtc_ids:
+                    continue
+                if _COMP_DANGER_RE.search(c.text+" "+c.row.title):
+                    continue
+                tags=_mx_comp_clean_qtc_tags(c.text, full_blob, max_tags=3)
+                if len(tags)>=2:
+                    if used_qtc_ids is not None:
+                        used_qtc_ids.add(c.uid)
+                    card=_mix_card("comp", c, 1)
+                    if meta:
+                        card.update(_qtc_image_info(meta, c.book, c.row))
+                    card["title"]=("🎬 " if not card["title"].startswith("🎬") else "")+card["title"]
+                    return ("qtc_comp", card["title"], tags, card)
+
+    # Option B: 8-school cinematic roulette with geometry-conflict guards + batch school rotation
+    eligible=[]
+    for sid,zh,tags,gkind in _COMP_CINEMA_PACKS:
+        if gkind=="angle_free" and (angle_locked or is_close):
+            continue
+        if gkind=="non_closeup" and is_close:
+            continue
+        if gkind=="non_fullbody" and is_fullbody:
+            continue
+        if gkind=="indoor" and not is_indoor:
+            continue
+        eligible.append((sid,zh,tags,gkind))
+    if not eligible:
+        eligible=[x for x in _COMP_CINEMA_PACKS if x[3]=="any"]
+    fresh=[x for x in eligible if x[0] not in used_schools]
+    if not fresh:
+        used_schools.clear()
+        fresh=eligible
+    sid,zh,tags,_=rng.choice(fresh)
+    used_schools.add(sid)
+    tag_list=[t.strip() for t in tags.split(",") if t.strip()]
+    return (sid, zh, tag_list, None)
+
+
+def _mx_enhance_comp_slot(res, keys, fixed, rng, used_schools, qtc_comp_pool=None, meta=None, used_qtc_ids=None, prefer_qtc=False, rating="nsfw"):
+    if "comp" not in keys or "comp" in fixed:
+        return False
+    slots=res["slots"]
+    pose_slot=slots.get("pose") or fixed.get("pose") or {}
+    scene_slot=slots.get("scene") or fixed.get("scene") or {}
+    comp_slot=slots.get("comp") or {}
+    pose_blob=str(pose_slot.get("text") or "")+" "+str(pose_slot.get("title") or "")
+    scene_blob=str(scene_slot.get("text") or "")
+    cur_comp=str(comp_slot.get("text") or "")
+
+    # Merge existing safe camera tags (keep max 2 base anchors like cowboy shot/from side) + cinematic layer (2-4 tags)
+    pose_low=pose_blob.lower().replace("_"," ")
+    pose_has_low=bool(re.search(r"\b(?:from below|low[- ]angle|worm'?s[- ]eye)\b",pose_low))
+    pose_has_high=bool(re.search(r"\b(?:from above|high[- ]angle|top[- ]down|bird'?s[- ]eye)\b",pose_low))
+    base_tags=[]
+    seen=set()
+    for seg in cur_comp.split(","):
+        t=seg.strip()
+        low=t.lower().replace("_"," ")
+        if not t or low in seen or _COMP_DANGER_RE.search(low) or _MIX_SEX_ACT_RE.search(low):
+            continue
+        if pose_has_low and re.search(r"\b(?:from above|high[- ]angle|top[- ]down|bird'?s[- ]eye)\b",low):
+            continue
+        if pose_has_high and re.search(r"\b(?:from below|low[- ]angle|worm'?s[- ]eye)\b",low):
+            continue
+        seen.add(low)
+        base_tags.append(t)
+        if len(base_tags)>=2:
+            break
+
+    sid,zh,add_tags,qtc_card=_mx_pick_cinema_comp(
+        pose_blob, scene_blob, cur_comp, rng, used_schools,
+        qtc_comp_pool=qtc_comp_pool, meta=meta, used_qtc_ids=used_qtc_ids, prefer_qtc=prefer_qtc
+    )
+    merged=list(base_tags)
+    for t in add_tags:
+        low=t.lower().replace("_"," ")
+        if low in seen:
+            continue
+        # Avoid redundant angle duplication against existing base_tags
+        if _COMP_ANGLE_LOCK_RE.search(low) and _COMP_ANGLE_LOCK_RE.search(" ".join(base_tags)):
+            continue
+        seen.add(low)
+        merged.append(t)
+        if len(merged)>=5:
+            break
+    if not merged:
+        return False
+    final_text=", ".join(merged)
+    if qtc_card is not None:
+        qtc_card["text"]=final_text
+        qtc_card["topic"]=(qtc_card.get("topic") or "电影构图")+" · 零冲突融合"
+        slots["comp"]=qtc_card
+    elif "comp" in slots:
+        slots["comp"]["text"]=final_text
+        slots["comp"]["title"]=f"🎬 {zh}"
+        slots["comp"]["topic"]="电影构图轮盘"
+    else:
+        slots["comp"]={
+            "id":f"anima_stable/comp/{sid}/{rng.randint(100000,999999)}",
+            "title":f"🎬 {zh}",
+            "category":"comp",
+            "text":final_text,
+            "rating":rating,
+            "topic":"电影构图轮盘",
+            "_fp":_mix_signature(final_text),
+            "_cycle":1,
+            "source":"anima_stable",
+            "width":0,"height":0,
+        }
+    if "comp" in res.get("omitted",[]):
+        res["omitted"]=[x for x in res["omitted"] if x!="comp"]
+        prefix="按防崩坏规则留空："
+        res["notes"]=[n for n in res.get("notes",[]) if not n.startswith(prefix)]
+        if res["omitted"]:
+            res["notes"].append(prefix+"、".join(_QTC_LABELS.get(k,k) for k in res["omitted"]))
+    if res.get("match") and isinstance(res["match"].get("details"),dict):
+        sc=res["match"].get("score",96)
+        res["match"]["details"]["comp"]={"score":sc,"hints":[f"🎬 构图增强 · {zh}"],"cuts":[],"text":final_text}
+    return True
+
 
 def _mx_hybrid_trim_tags(raw_text, slot_k, max_tags, only_lighting=False):
     # Strip NAI weight wrappers & negative weights before splitting
     cleaned=_MIX_NEG_NAI_RE.sub("",str(raw_text or ""))
-    cleaned=re.sub(r"\b\d+(?:\.\d+)?::([^:]+?)::",r"\1",cleaned)
+    cleaned=re.sub(r"-?\d+(?:\.\d+)?::","",cleaned).replace("::","")
     cleaned=_MIX_ZH_BRACKET_RE.sub(r"\1",cleaned)
     cleaned=re.sub(r"[\[\]{}]","",cleaned)
     out=[]
@@ -7333,10 +7837,11 @@ def _mx_hybrid_trim_tags(raw_text, slot_k, max_tags, only_lighting=False):
             # Drop full English action sentences inside char slot (e.g. "A woman sprays breast milk...")
             if len(t.split())>=5 and re.search(r"\b(?:a woman|a girl|she |he |is |are |was |with |while |from |into |on the )\b",low):
                 continue
-        if slot_k=="costume" and _HYBRID_COSTUME_DROP_RE.search(low):
-            continue
+        if slot_k=="costume":
+            if _HYBRID_COSTUME_DROP_RE.search(low) or _ANIMA_FOREIGN_APPEAR_RE.search(low) or re.search(r"\b(?:full nelson|stomach bulge|cum|semen|pussy juice)\b",low):
+                continue
         if slot_k=="scene":
-            if re.search(r"\b(?:against wall|on bed|on floor|sitting on|lying on|standing on)\b",low):
+            if _ANIMA_FOREIGN_APPEAR_RE.search(low) or re.search(r"\b(?:against wall|on bed|on floor|sitting on|lying on|standing on|nude|naked|completely nude|completely naked|topless|bottomless)\b",low):
                 continue
             if only_lighting and not _HYBRID_LIGHTING_KEEP_RE.search(low):
                 continue
@@ -7369,6 +7874,10 @@ def _mx_hybrid_pick_qtc(pool, meta, slot_k, rng, used_ids, max_tags, only_lighti
         min_need=2 if (slot_k=="scene" and only_lighting) else (2 if slot_k=="costume" else 3)
         if len(tags)<min_need:
             continue
+        if slot_k=="costume":
+            tags=_mx_costume_dedup_guard(tags)
+            if len(tags)<min_need:
+                continue
         joined_t=", ".join(tags)
         if max_band is not None and _grade_band(_grade_evidence(joined_t))>max_band:
             continue
@@ -7384,7 +7893,7 @@ def _mx_hybrid_pick_qtc(pool, meta, slot_k, rng, used_ids, max_tags, only_lighti
     return None
 
 
-def _mx_hybrid_apply_one(res, b, keys, fixed, pools, meta, rng, used_ids):
+def _mx_hybrid_apply_one(res, b, keys, fixed, pools, meta, rng, used_ids, used_schools):
     slots=res["slots"]
     fixed_set=set(fixed)
     pose_txt=str((slots.get("pose") or fixed.get("pose") or {}).get("text") or "")
@@ -7420,12 +7929,18 @@ def _mx_hybrid_apply_one(res, b, keys, fixed, pools, meta, rng, used_ids):
             slots["char"]=c_card
             replaced.append("角色")
 
-    # Guard 2: costume -> ONLY swap if Anima skeleton allowed costume (not nude / not outfit-locked in pose)
-    pose_has_outfit=bool(re.search(r"\b(?:wearing|dressed in|in a [a-z ]*(?:dress|skirt|shirt|uniform|bikini|swimsuit|kimono|yukata|maid|lingerie|jacket|shorts|outfit)|nude|naked|bottomless|topless)\b", pose_txt, re.I))
-    if "costume" in keys and "costume" not in fixed_set and ("costume" in slots) and not pose_has_outfit and pools.get("costume"):
+    # Guard 2: costume -> smart 3-state wardrobe for hybrid mode:
+    #   - If pose is nude or explicitly dictates an outfit -> keep costume empty (frontend strips private defaultOutfit!)
+    #   - If private char rolled the ~22% "keep original outfit" slot -> keep costume empty so defaultOutfit shines!
+    #   - Otherwise -> actively draw from 80k codex wardrobe (within max_band)!
+    pose_has_outfit=bool(_POSE_NUDE_OR_OUTFIT_RE.search(pose_txt+" "+pose_title))
+    keep_priv=bool(res.pop("_keep_priv_orig",False))
+    if "costume" in keys and "costume" not in fixed_set and not pose_has_outfit and not keep_priv and pools.get("costume"):
         o_card=_mx_hybrid_pick_qtc(pools["costume"], meta, "costume", rng, used_ids, max_tags=10, max_band=h_max_band)
         if o_card:
             slots["costume"]=o_card
+            if "costume" in res.get("omitted",[]):
+                res["omitted"]=[x for x in res["omitted"] if x!="costume"]
             replaced.append("衣装")
 
     # Guard 3: scene -> dual-track isolation
@@ -7442,24 +7957,37 @@ def _mx_hybrid_apply_one(res, b, keys, fixed, pools, meta, rng, used_ids):
                     slots["scene"]=l_card
                     replaced.append("光影")
         elif is_loc_locked:
-            # Pose locked to indoor/specific place -> merge Anima place + codex pure lighting (<=6)
+            # Pose locked to indoor/specific place -> merge Anima place + codex pure lighting (<=6) with day/night consistency
             l_card=_mx_hybrid_pick_qtc(pools["scene"], meta, "scene", rng, used_ids, max_tags=6, only_lighting=True, max_band=h_max_band)
             if l_card:
-                if scene_txt:
-                    base_place=", ".join(_mx_anima_clean_list([scene_txt])[:4])
-                    l_card["text"]=(base_place+", "+l_card["text"]) if base_place else l_card["text"]
-                slots["scene"]=l_card
-                if "scene" in res.get("omitted",[]):
-                    res["omitted"]=[x for x in res["omitted"] if x!="scene"]
-                replaced.append("光影")
+                base_list=_mx_anima_clean_list([scene_txt])[:4] if scene_txt else []
+                add_list=[x.strip() for x in l_card["text"].split(",") if x.strip()]
+                merged_s=_mx_scene_consistency_guard(base_list+add_list, pose_txt+" "+scene_txt)
+                if merged_s:
+                    l_card["text"]=", ".join(merged_s[:8])
+                    slots["scene"]=l_card
+                    if "scene" in res.get("omitted",[]):
+                        res["omitted"]=[x for x in res["omitted"] if x!="scene"]
+                    replaced.append("光影")
         else:
-            # Open location -> full codex scene card (<=10)
+            # Open location -> full codex scene card (<=10) with day/night & indoor/outdoor consistency
             s_card=_mx_hybrid_pick_qtc(pools["scene"], meta, "scene", rng, used_ids, max_tags=10, only_lighting=False, max_band=h_max_band)
             if s_card:
-                slots["scene"]=s_card
-                if "scene" in res.get("omitted",[]):
-                    res["omitted"]=[x for x in res["omitted"] if x!="scene"]
-                replaced.append("场景")
+                merged_s=_mx_scene_consistency_guard([x.strip() for x in s_card["text"].split(",") if x.strip()], pose_txt)
+                if merged_s:
+                    s_card["text"]=", ".join(merged_s[:10])
+                    slots["scene"]=s_card
+                    if "scene" in res.get("omitted",[]):
+                        res["omitted"]=[x for x in res["omitted"] if x!="scene"]
+                    replaced.append("场景")
+
+    # Guard 4: comp -> cinematic photography roulette + safe codex comp fusion (zero angle/geometry conflict)
+    if _mx_enhance_comp_slot(
+        res, keys, fixed, rng, used_schools,
+        qtc_comp_pool=pools.get("comp"), meta=meta, used_qtc_ids=used_ids,
+        prefer_qtc=True, rating=b.get("rating") or "nsfw"
+    ):
+        replaced.append("构图")
 
     # Update report/notes cleanly
     sc=res["match"]["score"]
@@ -7536,23 +8064,41 @@ async def _mx_draw_anima_stable(b,context,hybrid=False):
                 mx_sub,_=_mx_setup({**b,"keys":hyb_keys,"poolMode":"mixed"})
                 qtc_pools=mx_sub.get("pools") or {}
                 qtc_meta=mx_sub.get("meta")
+            if "comp" in keys and "comp" not in fixed:
+                try:
+                    mx_comp,_=_mx_setup({**b,"rating":"safe","keys":["comp"],"poolMode":"native"})
+                    if mx_comp.get("pools",{}).get("comp"):
+                        qtc_pools["comp"]=mx_comp["pools"]["comp"]
+                        if qtc_meta is None:
+                            qtc_meta=mx_comp.get("meta")
+                except Exception:
+                    pass
         base_seed=random.randint(100000,999999999)
         rng=random.Random(base_seed)
         used_scenes=set(prev_scenes)
         used_qtc_ids=set(str(x) for x in (b.get("previous") or []) if x)
+        used_schools=set()
         if not count:
             r=_mx_anima_draw_one(b,R,keys,fixed,base_seed,used_scenes,cast_mode,aspect_mode,rating,intensity,avoid_mask,priv_solo_char)
-            return _mx_hybrid_apply_one(r,b,keys,fixed,qtc_pools,qtc_meta,rng,used_qtc_ids) if hybrid else r
+            if hybrid:
+                return _mx_hybrid_apply_one(r,b,keys,fixed,qtc_pools,qtc_meta,rng,used_qtc_ids,used_schools)
+            _mx_enhance_comp_slot(r,keys,fixed,rng,used_schools,prefer_qtc=False,rating=rating)
+            return r
         results=[]
         for i in range(count):
             r=_mx_anima_draw_one(b,R,keys,fixed,base_seed+i*104729,used_scenes,cast_mode,aspect_mode,rating,intensity,avoid_mask,priv_solo_char)
             if hybrid:
-                r=_mx_hybrid_apply_one(r,b,keys,fixed,qtc_pools,qtc_meta,rng,used_qtc_ids)
+                r=_mx_hybrid_apply_one(r,b,keys,fixed,qtc_pools,qtc_meta,rng,used_qtc_ids,used_schools)
+            else:
+                _mx_enhance_comp_slot(r,keys,fixed,rng,used_schools,prefer_qtc=False,rating=rating)
             results.append(r)
         return results
 
     out=await asyncio.to_thread(_run)
     if not count:
+        # 单抽即时采用，批量预览则留到用户确认后才写入法典历史。
+        if hybrid:
+            await asyncio.to_thread(_mx_commit_selected,out["slots"])
         return _mx_release(out)
     token=uuid.uuid4().hex
     pm="anima_hybrid" if hybrid else "anima_stable"
@@ -7579,20 +8125,94 @@ async def _mx_draw(b,context):
         if not isinstance(b["plus"],dict):
             raise ValueError("无效的本地匹配设置")
         return await _mix_choose({**b,"_mx":{"settings":b["plus"]}},context,pref,{})
-    if b.get("poolMode") in ("anima_stable","anima_hybrid"):
-        return await _mx_draw_anima_stable(b,context,hybrid=(b.get("poolMode")=="anima_hybrid"))
+    pool_mode=b.get("poolMode")
+    if pool_mode=="anima_stable" or (pool_mode=="anima_hybrid" and count):
+        return await _mx_draw_anima_stable(b,context,hybrid=pool_mode=="anima_hybrid")
     locks=[]
     try:
         for lock in _MIX_LOCKS.values():
             if not lock.acquire(False):
                 raise ValueError("另一个抽取任务正在运行")
             locks.append(lock)
+        if pool_mode=="anima_hybrid":
+            return await _mx_draw_anima_stable(b,context,hybrid=True)
         mx,hist=await asyncio.to_thread(_mx_setup,b)
         body={**b,"_mx":mx,"deep":False if count else b.get("deep") is True}
+        def _wild_polish_comp(res, rng_w, used_sc):
+            sl=res.get("slots") or {}
+            if "comp" not in (b.get("keys") or []) or "comp" in (b.get("fixed") or {}):
+                return
+            fixed_in=b.get("fixed") or {}
+            p_blob=str((sl.get("pose") or fixed_in.get("pose") or {}).get("text") or "")
+            s_blob=str((sl.get("scene") or fixed_in.get("scene") or {}).get("text") or "")
+            opts_chk=dict(threshold=b.get("threshold") or 90,clean=b.get("clean",True),outfit=b.get("outfit","replace"),
+                          rating=rating,mode=b.get("mode","smart"),mx=mx)
+            old_sc=(res.get("match") or {}).get("score",90)
+            old_veto=bool((res.get("match") or {}).get("veto"))
+            if "comp" not in sl:
+                sid,zh,add_tags,_=_mx_pick_cinema_comp(p_blob, s_blob, "", rng_w, used_sc, prefer_qtc=False)
+                for cand_tags in (add_tags[:4] if add_tags else [], ["shallow depth of field","cinematic lighting"]):
+                    if not cand_tags:
+                        continue
+                    txt_new=", ".join(cand_tags)
+                    cand_comp={
+                        "id":f"anima_stable/comp/{sid}/{rng_w.randint(100000,999999)}",
+                        "title":f"🎬 {zh}",
+                        "category":"comp",
+                        "text":txt_new,
+                        "rating":rating,
+                        "topic":"电影构图轮盘",
+                        "_fp":_mix_signature(txt_new),
+                        "_cycle":1,
+                        "source":"anima_stable",
+                        "width":0,"height":0,
+                    }
+                    rep_try=_mix_assess({**fixed_in,**sl,"comp":cand_comp},opts_chk,fixed_in)
+                    if (not rep_try["veto"] or old_veto) and rep_try["score"]>=min(opts_chk["threshold"],old_sc):
+                        sl["comp"]=cand_comp
+                        if "comp" in (res.get("missing") or []):
+                            res["missing"]=[x for x in res["missing"] if x!="comp"]
+                        res["match"]=rep_try
+                        if isinstance(rep_try.get("details",{}).get("comp"),dict):
+                            rep_try["details"]["comp"].setdefault("hints",[]).append(f"🎬 电影构图补位 · {zh}")
+                        break
+                return
+            c_txt=str(sl["comp"].get("text") or "")
+            # If the wild comp card already has rich cinema/lighting/depth cues (>4 tags + photo keywords), keep pure
+            if len([x for x in c_txt.split(",") if x.strip()])>=6 and _COMP_PURE_PHOTO_KEEP_RE.search(c_txt):
+                return
+            p_blob=(p_blob+" "+c_txt).strip()
+            _,zh,add_tags,_=_mx_pick_cinema_comp(p_blob, s_blob, c_txt, rng_w, used_sc, prefer_qtc=False)
+            seen_w={x.strip().lower().replace("_"," ") for x in c_txt.split(",") if x.strip()}
+            extra=[]
+            for t in add_tags:
+                tl=t.lower().replace("_"," ")
+                if tl in seen_w:
+                    continue
+                if _COMP_ANGLE_LOCK_RE.search(tl) and _COMP_ANGLE_LOCK_RE.search(p_blob):
+                    continue
+                seen_w.add(tl)
+                extra.append(t)
+                if len(extra)>=3:
+                    break
+            if extra:
+                cand_txt=c_txt.rstrip(", ")+", "+", ".join(extra)
+                cand_comp={**sl["comp"],"text":cand_txt}
+                rep_try=_mix_assess({**fixed_in,**sl,"comp":cand_comp},opts_chk,fixed_in)
+                if (not rep_try["veto"] or old_veto) and rep_try["score"]>=min(opts_chk["threshold"],old_sc):
+                    sl["comp"]["text"]=cand_txt
+                    res["match"]=rep_try
+                    det_c=(rep_try.get("details") or {}).get("comp")
+                    if isinstance(det_c,dict):
+                        det_c.setdefault("hints",[]).append(f"🎬 电影构图增色 · {zh}")
+
+        rng_wild=random.Random(random.randint(100000,999999999))
+        used_wild_schools=set()
         if not count:
             if mx.get("aspectMode")=="random":
                 mx["aspectTarget"]=_mx_pick_random_aspect()
             result=await _mix_choose(body,context,pref,hist)
+            _wild_polish_comp(result, rng_wild, used_wild_schools)
             await asyncio.to_thread(_mx_commit_selected,result["slots"])
             for k,item in result["slots"].items():
                 if item["_cycle"]>hist.get(k,{}).get("round",1):
@@ -7611,6 +8231,7 @@ async def _mx_draw(b,context):
             if key in combos:
                 continue
             combos.add(key)
+            _wild_polish_comp(result, rng_wild, used_wild_schools)
             mx["held"].update(v["id"] for v in slots.values())
             det=(result.get("match") or {}).get("details") or {}
             for _sk in ("scene","comp","costume"):

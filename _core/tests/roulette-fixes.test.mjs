@@ -347,4 +347,49 @@ c.fetch = async (url, opts = {}) => {
   ok('14: interrupt breaks out of hanging comfyWait promptly & jobs/start bounds enforced');
 }
 
+// 15 目录迁移、大小写、跨平台分隔符与实例隔离
+{
+  const normalFetch = c.fetch;
+  const active = c.activeInstance();
+  const fixed = vm.runInContext('FIXED_LORAS[0].file', c);
+  const requested = [{ name: 'alpha', weight: 0.8 }];
+  state.loras = [{ name: 'alpha', file: 'new\\alpha.safetensors', pinned: true }];
+  const submitted = [];
+  let catalogReads = 0;
+  c.fetch = async (url, opts) => {
+    if (url.endsWith('/object_info/LoraLoader')) {
+      catalogReads++;
+      const options = ['New/Alpha.safetensors', 'speed/' + fixed];
+      return { ok: true, json: async () => ({ LoraLoader: { input: { required: { lora_name: ['COMBO', { options }] } } } }) };
+    }
+    if (url.endsWith('/prompt')) {
+      const wf = JSON.parse(opts.body).prompt;
+      const stack = Object.values(wf).find(n => n.inputs?.lora_stack);
+      submitted.push(JSON.parse(stack.inputs.lora_stack).loras.map(l => l.name));
+      if (submitted.length === 1) {
+        const error = { error: { message: 'x'.repeat(500) }, node_errors: { 1: { errors: [
+          { type: 'value_not_in_list', details: 'lora_name: unknown' }
+        ] } } };
+        return { ok: false, status: 400, text: async () => JSON.stringify(error) };
+      }
+    }
+    return normalFetch(url, opts);
+  };
+  const result = await c.runGeneration(requested, 'moved', { seed: 123 }, active);
+  assert.equal(result.seed, 123);
+  assert.equal(submitted.length, 2);
+  assert.deepEqual(submitted[1], ['New/Alpha.safetensors', 'speed/' + fixed]);
+  assert.equal(state.loras[0].file, 'New/Alpha.safetensors');
+  assert.equal(state.loras[0].pinned, true);
+  assert.equal(catalogReads, 1);
+  const info = { LoraLoader: { input: { required: { lora_name: [['win\\alpha.safetensors']] } } } };
+  c.fetch = async () => ({ ok: true, json: async () => info });
+  const other = await c.resolveLorasForInstance(requested, { url: 'http://localhost:43210' });
+  assert.equal(other.loras[0].file, 'win\\alpha.safetensors');
+  assert.equal(state.loras[0].file, 'New/Alpha.safetensors');
+  await assert.rejects(c.resolveLorasForInstance([{ name: 'absent' }], active), /找不到 LoRA/);
+  c.fetch = normalFetch;
+  ok('15: LoRA path repair preserves case, separators, weights, fixed model and active instance');
+}
+
 console.log('\nROULETTE FIXES PASS: ALL');
